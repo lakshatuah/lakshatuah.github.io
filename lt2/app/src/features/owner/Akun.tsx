@@ -445,7 +445,7 @@ export function Akun() {
               <li>Buka <strong>console.cloud.google.com</strong> dengan akun Google Owner, buat/pilih proyek (mis. “Laksha Tuah”).</li>
               <li>Menu <strong>APIs &amp; Services → OAuth consent screen</strong>: pilih <strong>External</strong>, nama aplikasi <strong>Laksha Tuah</strong>, isi email dukungan, simpan. Bila statusnya masih “Testing”, tambahkan email staf sebagai <strong>Test users</strong> — atau tekan <strong>Publish app</strong> supaya semua staf bisa masuk.</li>
               <li>Menu <strong>APIs &amp; Services → Credentials → Create credentials → OAuth client ID</strong>: tipe <strong>Web application</strong>, nama bebas (mis. “Laksha Tuah Web”).</li>
-              <li>Di <strong>Authorized JavaScript origins</strong> tambahkan persis: <strong>https://lakshatuah.github.io</strong> — lalu <strong>Create</strong>.</li>
+              <li>Di <strong>Authorized JavaScript origins</strong> tambahkan persis keduanya: <strong>https://lakshatuah.github.io</strong> dan <strong>https://lakshatuah.web.id</strong> — lalu <strong>Create</strong>.</li>
               <li>Salin <strong>Client ID</strong> yang muncul (berakhiran .apps.googleusercontent.com) dan tempel di kolom di atas, lalu Simpan. Client Secret tidak dibutuhkan dan jangan ditempel di mana pun.</li>
             </ol>
             <p className="text-[11px] leading-relaxed text-slate-400">Email akun Google staf harus sama persis dengan email di daftar Akun Staf di bawah. Keamanan login ikut verifikasi dua langkah akun Google masing-masing staf.</p>
