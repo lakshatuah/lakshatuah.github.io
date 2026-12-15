@@ -3770,6 +3770,116 @@ test('loadGasState: bootstrap publik satu panggilan; bootstrap gagal fallback hi
   }
 })
 
+
+test('loadGasState: bootstrap eventDetails kosong = belum ada event (valid, tanpa fallback)', async () => {
+  // Backend resmi baru: bootstrap membalas eventDetails=[] — state kosong
+  // yang sah, BUKAN kegagalan. Menolaknya dulu memicu fallback legacy
+  // getEvent error "Event tidak ditemukan" dan seed/cache tampil palsu.
+  const actions: string[] = []
+  const { restore } = withMockGasFetchByAction({
+    bootstrap: () => {
+      actions.push('bootstrap')
+      return {
+        ok: true, bootstrapVersion: 1, role: 'PUBLIC', eventDetails: [],
+        gallery: { items: [] }, testimonials: { items: [] },
+        winners: { announced: false, winners: [] }, announcements: { items: [] },
+        announcedWinners: { events: [], winners: [] },
+      }
+    },
+    getEvent: () => { actions.push('getEvent'); return { ok: false, error: 'Event tidak ditemukan' } },
+  }, false)
+  try {
+    const h = await loadGasState(null)
+    assert.deepEqual(actions, ['bootstrap'], 'bootstrap kosong tidak boleh fallback ke legacy')
+    assert.deepEqual(h.patch.events, [])
+    assert.equal(h.patch.activeEventId, 0)
+    // Diterapkan ke state berisi seed/cache: event palsu harus hilang.
+    const applied = applyGasHydration(demoState(), h)
+    assert.deepEqual(applied.events, [], 'seed/cache tidak boleh tampil sebagai event palsu')
+    assert.equal(applied.activeEventId, 0)
+  } finally {
+    restore()
+  }
+})
+
+test('loadGasState legacy publik: getEvent "Event tidak ditemukan" = kosong, bukan error', async () => {
+  const actions: string[] = []
+  const { restore } = withMockGasFetchByAction({
+    bootstrap: () => { actions.push('bootstrap'); return { ok: false, error: 'Aksi tidak dikenal: bootstrap' } },
+    getEvent: () => { actions.push('getEvent'); return { ok: false, error: 'Event tidak ditemukan' } },
+    listAnnouncedWinners: () => { actions.push('listAnnouncedWinners'); return { ok: true, events: [], winners: [] } },
+    listGallery: () => { actions.push('listGallery'); return { ok: true, items: [] } },
+  }, false)
+  try {
+    const h = await loadGasState(null)
+    assert.deepEqual(h.patch.events, [])
+    assert.equal(h.patch.activeEventId, 0)
+    assert.equal(actions.includes('listGallery'), false, 'aksi per-event tidak boleh dipanggil dengan eventId 0')
+  } finally {
+    restore()
+  }
+})
+
+test('loadGasState legacy Owner: tabel Events kosong = kosong, tabel Owner tetap dimuat', async () => {
+  const actions: string[] = []
+  const { restore } = withMockGasFetchByAction({
+    bootstrap: () => { actions.push('bootstrap'); return { ok: false, error: 'Aksi tidak dikenal: bootstrap' } },
+    getEvent: () => { actions.push('getEvent'); return { ok: false, error: 'Event tidak ditemukan' } },
+    listTable: (b) => { actions.push(`listTable:${String(b.table)}`); return { ok: true, items: [] } },
+  }, true)
+  try {
+    const h = await loadGasState('OWNER')
+    assert.deepEqual(h.patch.events, [])
+    assert.equal(h.patch.activeEventId, 0)
+    assert.ok(actions.includes('getEvent'), 'Events kosong dipastikan lewat getEvent; "Event tidak ditemukan" = memang belum ada event')
+    assert.ok(actions.includes('listTable:Users'), 'tabel Owner tetap dimuat agar Owner bisa buat event pertama')
+  } finally {
+    restore()
+  }
+})
+
+test('belum ada event: Beranda/Daftar jujur kosong, Dashboard Owner arahkan buat event pertama', () => {
+  const empty = demoState()
+  empty.events = []
+  empty.activeEventId = 0
+  empty.registrations = []
+  empty.winners = []
+  remountWith(empty)
+  try {
+    const render = (path: string, Component: () => ReactElement) => renderToString(
+      <MemoryRouter initialEntries={[path]}>
+        <StoreProvider><ToastProvider><Component /></ToastProvider></StoreProvider>
+      </MemoryRouter>,
+    )
+    const beranda = render('/public/beranda', Beranda)
+    assert.ok(beranda.includes('Belum ada event yang dibuka'), 'Beranda harus menampilkan keadaan kosong jujur')
+    const daftar = render('/public/daftar', Daftar)
+    assert.ok(daftar.includes('Belum ada event yang dibuka'), 'Daftar harus menampilkan keadaan kosong jujur')
+    assert.equal(daftar.includes('Gagal memuat'), false, 'Daftar kosong bukan error')
+    const dash = render('/owner/dashboard', OwnerDashboard)
+    assert.ok(dash.includes('Buat event pertama'), 'Dashboard Owner harus mengarahkan buat event pertama')
+    assert.equal(dash.includes('Memuat…'), false, 'Dashboard Owner tidak boleh macet Memuat saat event kosong')
+  } finally {
+    resetDemo()
+  }
+})
+
+test('jargon internal tidak tampil: Histori tanpa cara kotor/buildFinance/duplikasi Giveaway, Template tanpa mesin prototipe', () => {
+  resetDemo()
+  const render = (path: string, Component: () => ReactElement) => renderToString(
+    <MemoryRouter initialEntries={[path]}>
+      <StoreProvider><ToastProvider><Component /></ToastProvider></StoreProvider>
+    </MemoryRouter>,
+  )
+  const histori = render('/owner/histori', Histori)
+  assert.ok(histori.includes('Laba / Rugi Event'))
+  assert.equal(histori.includes('cara kotor'), false)
+  assert.equal(histori.includes('buildFinance'), false)
+  assert.equal(/Giveaway:\s*(<!-- -->)?<strong>Giveaway/.test(histori), false, 'tidak boleh ada "Giveaway: Giveaway ..."')
+  const template = render('/owner/template', Template)
+  assert.equal(template.includes('mesin prototipe'), false)
+})
+
 test('REGRESI Beranda blank: cache lama tanpa kunci faqs + hidrasi GAS tetap merender Beranda (5 FAQ GAS)', async () => {
   // Simulasi cache HP user era ccab4ea: state seed live TANPA kunci `faqs`
   // (hanya `faqItems`); di main 722811b Beranda throw "Cannot read
@@ -8791,7 +8901,8 @@ test('Template Designer frame: tanpa Baca Layer, font per unit tampil, pratinjau
     assert.ok(!text.includes('Baca Layer'), 'Designer frame tidak boleh menampilkan Baca Layer')
     assert.ok(!text.includes('Petakan Token'), 'Designer frame tidak boleh menampilkan pemetaan token')
     assert.ok(text.includes('Font per Unit Teks'), 'Designer frame harus menampilkan Font per Unit Teks')
-    assert.ok(text.includes('Dari mesin prototipe'), 'Designer frame harus menandai pratinjau mesin prototipe')
+    assert.ok(text.includes('Dari desain bawaan'), 'Designer frame harus menandai pratinjau desain bawaan')
+    assert.equal(text.includes('mesin prototipe'), false, 'jargon internal mesin prototipe tidak boleh tampil ke user')
     const nameFont = r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'Playfair Display')
     assert.ok(nameFont, 'select font nama harus menampilkan nilai tersimpan (Playfair Display)')
     const subFont = r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'Montserrat')
