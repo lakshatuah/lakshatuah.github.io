@@ -30,6 +30,7 @@ import { isCostQtyBasis } from './costBasis'
 import { gas, getGasSession, isGasEnabled, resizeImageToJpeg, uploadPhotoToGas } from './gas'
 import { parseSpecialOfferDisplayTypes, parseSpecialOfferFrequency } from './specialOffer'
 import { normalizePaymentMethodType } from './paymentMethod'
+import { canonicalEventTitle } from './eventTitle'
 
 /** Satu baris Sheet apa adanya (nilai sel sudah di-JSON-kan Apps Script). */
 export type GasRow = Record<string, unknown>
@@ -301,7 +302,9 @@ export const mapGasPackageToLegacy = (row: GasRow, numericId: number): EventPack
 export const mapGasEventToLocal = (row: GasRow): ContestEvent => ({
   id: toNum(row.id),
   eventNumber: toNum(row.eventNumber),
-  title: toStr(row.title),
+  // Judul disusun dari nomor event (identitas asli), bukan teks bebas di
+  // Sheet — judul lama yang beda nomor terkoreksi sendiri saat tampil.
+  title: canonicalEventTitle(toNum(row.eventNumber), toStr(row.title)),
   theme: toStr(row.theme),
   description: toStr(row.description),
   openDate: toStr(row.openDate),
@@ -817,7 +820,7 @@ export const mapGasWinnerListItemToLocal = (
 export const eventToGasRow = (e: ContestEvent): GasRow => ({
   id: e.id,
   eventNumber: e.eventNumber,
-  title: e.title,
+  title: canonicalEventTitle(e.eventNumber, e.title),
   theme: e.theme,
   description: e.description,
   openDate: e.openDate,

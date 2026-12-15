@@ -10,6 +10,7 @@ import { GasHydrationGate, RequireStaff } from '../src/App'
 import { Accordion, AnimatedNumber, Button, Lightbox as UiLightbox, Modal, Select, ToastProvider } from '../src/components/ui'
 import { isValidGoogleClientId, shouldShowGoogleLogin } from '../src/lib/googleLogin'
 import { eventFormDirty, registrationDays, validateEventForm } from '../src/lib/eventForm'
+import { canonicalEventTitle, eventNumberConflict, nextEventNumber } from '../src/lib/eventTitle'
 import { activeSpecialOfferFor, dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive, normalizeSpecialOfferDisplayTypes, offerBarFrequency, offerHasDisplayType, offerPopupFrequency, parseSpecialOfferDisplayTypes, parseSpecialOfferFrequency, resolvePromoCoupon, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup, specialOfferCountdown, specialOfferDiscount } from '../src/lib/specialOffer'
 import { canWaPaymentReminder, canWaPrizeShipped, canWaWinnerCongrats, normalizeWaNumber, waPaymentReminder, waPrizeShipped, waWinnerCongrats } from '../src/lib/waMessages'
 import { frameShareAvailability, frameShareFileName, frameShareText } from '../src/lib/shareFrame'
@@ -7455,6 +7456,30 @@ test('menu event owner: ringkasan sekilas + validasi edit event', () => {
   }
 })
 
+test('nomor event identitas: judul disusun dari nomor, tidak bisa beda', () => {
+  // Judul kanonik dari nomor; penanda TEST dipertahankan.
+  assert.equal(canonicalEventTitle(4), 'Laksha Tuah Photo Contest Event Ke-4')
+  assert.equal(canonicalEventTitle(4, 'Judul bebas apa pun'), 'Laksha Tuah Photo Contest Event Ke-4')
+  assert.equal(canonicalEventTitle(7, 'Event Ke-7 — TEST (Data Dummy)'), 'Laksha Tuah Photo Contest Event Ke-7 — TEST (Data Dummy)')
+  // Data server lama yang judulnya beda nomor terkoreksi saat dipetakan.
+  const mapped = mapGasEventToLocal({ id: 1, eventNumber: 4, title: 'Laksha Tuah Photo Contest Event Ke-1', theme: 'Sadar Kamera' })
+  assert.equal(mapped.title, 'Laksha Tuah Photo Contest Event Ke-4')
+  assert.equal(eventToGasRow({ ...mapped, title: 'Event Ke-9 bebas' }).title, 'Laksha Tuah Photo Contest Event Ke-4')
+  // Nomor boleh melompat (resmi langsung Ke-4): saran berikutnya 5, bukan jumlah+1.
+  assert.equal(nextEventNumber([{ eventNumber: 4 }]), 5)
+  assert.equal(nextEventNumber([]), 1)
+  assert.ok(eventNumberConflict([{ id: 1, eventNumber: 4 }], 4))
+  assert.equal(eventNumberConflict([{ id: 1, eventNumber: 4 }], 4, 1), null)
+  const ev = demoState().events[0]
+  assert.ok(validateEventForm({ ...ev, eventNumber: 0 }).eventNumber?.includes('Nomor event'))
+  assert.ok(validateEventForm({ ...ev, eventNumber: 2.5 }).eventNumber?.includes('Nomor event'))
+  assert.equal(validateEventForm({ ...ev, eventNumber: 4, title: '' }).title, undefined)
+  // Form edit tidak lagi punya isian judul bebas.
+  const src = readFileSync('src/features/owner/Event.tsx', 'utf8')
+  assert.ok(!src.includes('label="Judul event'), 'isian judul bebas harus hilang')
+  assert.ok(src.includes('Judul otomatis'), 'pratinjau judul otomatis harus ada')
+})
+
 test('paket: 12 ikon + Otomatis tersedia', () => {
   assert.equal(PACKAGE_ICON_OPTIONS.length, 12)
   assert.deepEqual(PACKAGE_ICON_OPTIONS.map((i) => i.key), ['camera', 'sparkles', 'crown', 'trophy', 'medal', 'gift', 'star', 'heart', 'gem', 'ticket', 'baby', 'rocket'])
@@ -8288,7 +8313,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v84'), 'CACHE sw.js belum naik ke v78')
+  assert.ok(sw.includes('laksha-tuah-v86'), 'CACHE sw.js belum naik ke v86')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10917,7 +10942,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v84'), 'CACHE sw.js belum naik ke v78')
+  assert.ok(sw.includes('laksha-tuah-v86'), 'CACHE sw.js belum naik ke v86')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
