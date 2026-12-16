@@ -14,6 +14,8 @@ import { PhotoImg } from '../../components/PhotoImg'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { GeneratedThumb } from '../../components/GeneratedThumb'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
+import { LukisDesignEditor } from '../../components/LukisDesignEditor'
+import { isLukisDesign } from '../../lib/lukisEngine'
 import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, loadRenderSetup, templateHasMaster, valuesOf } from '../../lib/assetGenerator'
 import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
 import { loadLukisMasterScene, renderLukisFrame } from '../../lib/lukisEngine'
@@ -554,7 +556,9 @@ export function AsetPeserta() {
           )}
 
         </Card>
-        <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+        {editingDesign && isLukisDesign(editingDesign)
+          ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+          : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
       </div>
     )
   }
@@ -689,7 +693,9 @@ export function AsetPeserta() {
           </>
         )}
       </Card>
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+      {editingDesign && isLukisDesign(editingDesign)
+          ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+          : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
     </div>
   )
 }

@@ -6,6 +6,8 @@ import { useToast } from '../../components/ui'
 import { cleanupOrphanArtwork, resolveArtwork } from '../../lib/assetStore'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
+import { LukisDesignEditor } from '../../components/LukisDesignEditor'
+import { isLukisDesign } from '../../lib/lukisEngine'
 import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { buildRowsDetailed, downloadAllZip, downloadTypeZip, effectiveTemplate, generateType, templateHasMaster, TEMPLATE_LABELS } from '../../lib/assetGenerator'
 import { designLabelForTemplate, designsForType, isBundledAssetKey } from '../../assets/masterPsd'
@@ -248,7 +250,9 @@ export function AsetSemua() {
         danger
         onConfirm={() => void cleanupOrphans()}
       />
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+      {editingDesign && isLukisDesign(editingDesign)
+          ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+          : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
     </div>
   )
 }

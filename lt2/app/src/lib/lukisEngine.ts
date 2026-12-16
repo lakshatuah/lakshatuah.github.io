@@ -71,26 +71,33 @@ export const parseLukisMaster = (text: string): LukisScene => {
 let masterCache: { text: string; scene: LukisScene } | null = null
 
 /**
- * Master efektif untuk generate: tersimpan di server bila ada (staf
- * Owner/Admin boleh membaca; simpan tetap Owner), selain itu master
- * bawaan statis. `overrideText` = seam test/verifikasi.
+ * Teks master efektif: tersimpan di server bila ada (staf Owner/Admin
+ * boleh membaca; simpan tetap Owner), selain itu master bawaan statis.
+ * `overrideText` = seam test/verifikasi.
  */
-export const loadLukisMasterScene = async (overrideText?: string): Promise<LukisScene> => {
-  let text = overrideText
-  if (!text && isGasEnabled()) {
+export const loadLukisMasterText = async (overrideText?: string): Promise<string> => {
+  if (overrideText) return overrideText
+  if (isGasEnabled()) {
     const saved = await gasGetLukisMaster()
-    if (saved.exists && saved.lukis) text = saved.lukis
+    if (saved.exists && saved.lukis) return saved.lukis
   }
-  if (!text) {
-    const res = await fetch('/studio/master-frame-peserta.lukis')
-    if (!res.ok) throw new Error('Master frame Lukis bawaan tidak termuat dari situs.')
-    text = await res.text()
-  }
+  const res = await fetch('/studio/master-frame-peserta.lukis')
+  if (!res.ok) throw new Error('Master frame Lukis bawaan tidak termuat dari situs.')
+  return res.text()
+}
+
+/** Master efektif untuk generate (scene portrait pertama). */
+export const loadLukisMasterScene = async (overrideText?: string): Promise<LukisScene> => {
+  const text = await loadLukisMasterText(overrideText)
   if (masterCache?.text === text) return masterCache.scene
   const scene = parseLukisMaster(text)
   masterCache = { text, scene }
   return scene
 }
+
+/** Hasil generate bermesin Lukis? (badge Lukis; editornya Studio). */
+export const isLukisDesign = (design: Pick<GeneratedDesign, 'designId' | 'psdStatus'>): boolean =>
+  design.designId === 'lukis' || design.psdStatus === 'none'
 
 // Font Lukis yang dipakai master (Playfair sudah ada di public/fonts;
 // DM Sans + JetBrains Mono disalin dari repo Lukis, lisensi OFL).
@@ -342,4 +349,78 @@ export const generateLukisRows = async (
     }
   }
   return { files, failed, psdPending: false, warnings }
+}
+
+/**
+ * Bangun file .lukis SATU peserta dari master: token teks terisi data
+ * peserta, layer foto terisi foto peserta (sudah crop-fill + sudut
+ * melengkung supaya tampilan Studio sama dengan hasil generate),
+ * label area foto disembunyikan. File ini yang dibuka di Studio saat
+ * Edit hasil generate bermesin Lukis — bukan editor PSD lama.
+ */
+export const buildFilledLukisText = (
+  masterText: string,
+  values: Record<string, string>,
+  photoDataUrl: string,
+  title: string,
+): string => {
+  const doc = JSON.parse(masterText) as {
+    name?: string
+    scenes?: Record<string, LukisScene>
+  }
+  const scene = doc.scenes ? Object.values(doc.scenes).find((s) => Array.isArray(s?.layers)) : undefined
+  if (!scene) throw new Error('Master .lukis tidak punya layer — simpan ulang dari Studio.')
+  for (const layer of scene.layers) {
+    if (layer.id === 'foto') {
+      layer.kind = 'image'
+      layer.text = photoDataUrl
+      layer.hidden = false
+    } else if (layer.id === 'foto-label') {
+      layer.hidden = true
+    } else if ((LUKIS_TOKENS as readonly string[]).includes(layer.id)) {
+      layer.text = values[layer.id] ?? layer.text ?? ''
+    }
+  }
+  doc.name = title
+  return JSON.stringify(doc)
+}
+
+/**
+ * Crop-fill foto ke aspek kotak foto master + sudut melengkung,
+ * dikembalikan sebagai PNG data URL seukuran kotak. Studio menggambar
+ * layer image secara contain, jadi foto yang sudah pas aspek kotak
+ * tampil penuh seperti hasil generate (bukan letterbox).
+ */
+export const cropPhotoForLukisBox = async (photoDataUrl: string, boxW: number, boxH: number): Promise<string> => {
+  const img = await loadImage(photoDataUrl)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(2, Math.round(boxW))
+  canvas.height = Math.max(2, Math.round(boxH))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas tidak tersedia di perangkat ini.')
+  const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight)
+  const dw = img.naturalWidth * scale
+  const dh = img.naturalHeight * scale
+  roundRectPath(ctx, 0, 0, canvas.width, canvas.height, Math.min(canvas.width, canvas.height) * 0.086)
+  ctx.clip()
+  ctx.drawImage(img, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh)
+  return canvas.toDataURL('image/png')
+}
+
+/**
+ * Render ulang file .lukis hasil Save Studio (edit satu peserta)
+ * menjadi PNG: teks token + foto dibaca dari file itu sendiri, jadi
+ * semua editan (teks, posisi, warna, layer baru yang didukung)
+ * ikut tampil. Dipakai saat menyimpan hasil edit menggantikan aset.
+ */
+export const renderEditedLukis = async (text: string): Promise<LukisRenderResult> => {
+  const scene = parseLukisMaster(text)
+  const values: Record<string, string> = {}
+  let photo = ''
+  for (const layer of scene.layers) {
+    if (layer.id === 'foto') photo = layer.text ?? ''
+    else if ((LUKIS_TOKENS as readonly string[]).includes(layer.id)) values[layer.id] = layer.text ?? ''
+  }
+  if (!photo) throw new Error('File .lukis hasil edit tidak punya foto pada layer foto — periksa di Studio lalu Save lagi.')
+  return renderLukisFrame(scene, values, photo)
 }

@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121608
-export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
+export const WEBAPP_REVISION = 2026121701
+export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-edit-lukis-studio",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Edit hasil generate Lukis membuka Studio Lukis",
+    items: [
+      "Hasil Frame Peserta bermesin Lukis (badge Lukis) bila diedit kini membuka panel Studio Lukis, bukan editor PSD lama: unduh file .lukis yang sudah terisi nama/nomor/kategori/tema/foto peserta, edit di Studio, lalu unggah hasil edit (PNG ekspor atau file .lukis hasil Save) untuk menggantikan frame peserta.",
+      "Sesudah hasil edit tersimpan, folder aset dan Bagikan IG memakai frame terbaru. Hasil mesin PSD tetap membuka editor lama seperti sebelumnya.",
+    ],
+  },
   {
     id: "webapp-2026-12-16-generate-lukis",
     date: "2026-12-16",

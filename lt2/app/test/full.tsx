@@ -64,7 +64,7 @@ import { FabricDesignEditor } from '../src/components/FabricDesignEditor'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
-import { fitFontPx, parseLukisMaster } from '../src/lib/lukisEngine'
+import { buildFilledLukisText, fitFontPx, isLukisDesign, parseLukisMaster } from '../src/lib/lukisEngine'
 import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
@@ -8351,7 +8351,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v94'), 'CACHE sw.js belum naik ke v94')
+  assert.ok(sw.includes('laksha-tuah-v95'), 'CACHE sw.js belum naik ke v95')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10983,7 +10983,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v94'), 'CACHE sw.js belum naik ke v94')
+  assert.ok(sw.includes('laksha-tuah-v95'), 'CACHE sw.js belum naik ke v95')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12474,6 +12474,33 @@ test('lukis tahap 3: parse master bertoken + nama panjang mengecil sampai muat',
   assert.equal(evLukis.frameEngine, 'lukis', 'frameEngine lukis terbaca dari server')
   const evLama = mapGasEventToLocal({ id: 8, eventNumber: 8, title: 'E8', theme: 'X', status: 'DRAFT' } as never)
   assert.equal(evLama.frameEngine, 'psd', 'event lama tanpa frameEngine = mesin PSD')
+})
+
+test('lukis edit hasil generate: file terisi peserta + routing editor Studio', () => {
+  const master = JSON.stringify({ name: 'Master', scenes: { s: { bg: '#FFFDF8', layers: [
+    { id: 'tema_event', kind: 'text', text: 'Tema', x: 0, y: 0, w: 700, h: 72 },
+    { id: 'foto', kind: 'image', text: 'data:image/png;base64,placeholder', x: 0, y: 0, w: 840, h: 512 },
+    { id: 'foto-label', kind: 'text', text: 'Foto peserta di sini', x: 0, y: 0, w: 600, h: 52 },
+    { id: 'nama_anak', kind: 'text', text: 'Nama Anak', x: 0, y: 0, w: 880, h: 92 },
+    { id: 'nomor_peserta', kind: 'button', text: '#001', x: 0, y: 0, w: 210, h: 78 },
+    { id: 'kategori', kind: 'button', text: 'KIDS', x: 0, y: 0, w: 250, h: 78 },
+  ] } } })
+  const filled = buildFilledLukisText(master,
+    { nama_anak: 'Aisyah Putri', nomor_peserta: '#007', kategori: 'BABY', tema_event: 'Sadar Kamera' },
+    'data:image/png;base64,fotopesaerta', 'Frame Aisyah Putri #007')
+  const scene = parseLukisMaster(filled)
+  const byId = Object.fromEntries(scene.layers.map((l) => [l.id, l]))
+  assert.equal(byId.nama_anak.text, 'Aisyah Putri')
+  assert.equal(byId.nomor_peserta.text, '#007')
+  assert.equal(byId.kategori.text, 'BABY')
+  assert.equal(byId.tema_event.text, 'Sadar Kamera')
+  assert.equal(byId.foto.text, 'data:image/png;base64,fotopesaerta', 'foto peserta tertanam di layer foto')
+  assert.equal(byId['foto-label'].hidden, true, 'label area foto disembunyikan')
+  assert.equal(JSON.parse(filled).name, 'Frame Aisyah Putri #007')
+  // Routing Edit: hasil Lukis -> Studio, hasil PSD -> editor lama.
+  assert.equal(isLukisDesign({ designId: 'lukis', psdStatus: 'none' }), true)
+  assert.equal(isLukisDesign({ designId: 'maroon', psdStatus: 'ready' }), false)
+  assert.equal(isLukisDesign({ designId: undefined, psdStatus: 'ready' }), false)
 })
 
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
