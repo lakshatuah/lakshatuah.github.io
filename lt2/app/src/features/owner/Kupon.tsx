@@ -176,15 +176,15 @@ export function Kupon() {
       <Card>
         <SectionTitle
           title="Kupon & Voucher"
-          subtitle="Golden Ticket dan voucher potongan yang dikelola Owner — tervalidasi otomatis saat peserta mendaftar"
+          subtitle="Golden Ticket & voucher — tervalidasi otomatis saat daftar"
           action={<Button size="sm" onClick={openCreate}><Plus size={14} /> Buat Kupon</Button>}
         />
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Select label="Event acuan kupon baru" value={event.id} onChange={(e) => setEventId(Number(e.target.value))} className="w-56">
+          <Select label="Event acuan kupon baru" value={event.id} onChange={(e) => setEventId(Number(e.target.value))} className="w-full sm:w-64">
             {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber} — {e.theme}</option>)}
           </Select>
           <p className="max-w-xl text-[11px] leading-relaxed text-slate-500">
-            Kupon hasil undian Lucky Winners, Golden Ticket, dan Voucher dari Panel Penjurian ikut tampil di sini dan tetap bisa diklaim seperti sebelumnya — kupon itu tidak dapat diedit/dihapus dari sini, hanya dinonaktifkan.
+            Kupon undian/penjurian ikut tampil; hanya bisa dinonaktifkan, tidak diedit/dihapus.
           </p>
         </div>
 
@@ -258,7 +258,7 @@ export function Kupon() {
 
       <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? `Edit Kupon ${editing.couponCode}` : 'Buat Kupon Baru'}>
         <div className="space-y-3">
-          <Input label="Kode kupon" value={form.couponCode} onChange={(e) => setForm({ ...form, couponCode: e.target.value.toUpperCase() })} placeholder="Contoh: PROMO10 atau HEMAT25" />
+          <Input label="Kode kupon" autoCapitalize="characters" autoComplete="off" value={form.couponCode} onChange={(e) => setForm({ ...form, couponCode: e.target.value.toUpperCase() })} placeholder="Contoh: PROMO10 atau HEMAT25" />
           <Select label="Jenis kupon" value={form.kind} disabled={!!editing} onChange={(e) => setForm({ ...form, kind: e.target.value as CouponForm['kind'] })}>
             <option value="VOUCHER">Voucher Potongan (Rp atau %)</option>
             <option value="GOLDEN_TICKET">Golden Ticket (gratis paket Reguler 3 Foto)</option>
@@ -273,8 +273,9 @@ export function Kupon() {
                 </div>
               </div>
               <Input
-                label={form.discountKind === 'PERCENT' ? 'Nilai potongan (persen dari harga paket)' : 'Nilai potongan (Rupiah)'}
+                label={form.discountKind === 'PERCENT' ? 'Nilai potongan (%)' : 'Nilai potongan (Rp)'}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={form.discountKind === 'PERCENT' ? 100 : undefined}
                 value={form.discountValue}
@@ -304,8 +305,8 @@ export function Kupon() {
               </div>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <Input label="Limit pemakaian (kosong = tanpa limit)" type="number" min={1} value={form.usageLimit} onChange={(e) => setForm({ ...form, usageLimit: e.target.value })} placeholder="Tanpa limit" />
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Input label="Limit pemakaian" hint="Kosong = tanpa limit." type="number" inputMode="numeric" min={1} value={form.usageLimit} onChange={(e) => setForm({ ...form, usageLimit: e.target.value })} placeholder="Tanpa limit" />
             <Input label="Kedaluwarsa (opsional)" type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
           </div>
           <div className="flex gap-2 pt-1">

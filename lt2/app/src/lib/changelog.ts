@@ -27,10 +27,35 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121603
+export const WEBAPP_REVISION = 2026121604
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-16-aset-sederhana",
+    date: "2026-12-16",
+    scope: "webapp",
+    version: "Webapp 16 Des 2026",
+    title: "Aset sederhana 1+2+3: daftar peserta satu layar, folder tiga tombol, frame otomatis saat disetujui",
+    items: [
+      "Menu Aset langsung daftar peserta satu layar (foto kecil, nomor+nama, Belum/Sudah posting, ringkasan satu baris, cari/filter ringkas) — tab jenis aset hilang dari jalur utama; Pemenang dan Semua Jenis ada di titik tiga \"Jenis lain\".",
+      "Folder peserta tiga tombol besar: Bagikan / Unduh untuk IG, Tandai Diposting, Edit; saklar kecil Mentah/Ber-frame (bawaan Ber-frame); caption, ZIP, interaksi IG, arsip, dan Generate Semua di titik tiga.",
+      "Frame dibuat otomatis saat peserta disetujui (satuan dan massal) dan tetap saat Tandai Diposting bila belum ada; status siap tersimpan di server (frameReady), gagal tampil jujur dan bisa dicoba lagi dari folder peserta.",
+      "Batas web tetap jujur: bagikan membuka menu bagikan perangkat atau mengunduh ZIP dengan caption tersalin — web tidak bisa posting langsung ke Instagram.",
+      "Tampilan Metode Pembayaran dan field kupon dirapikan: penjelasan dipadatkan, field ketik tidak terjepit di HP.",
+    ],
+  },
+  {
+    id: "apk-2.4.3",
+    date: "2026-12-16",
+    scope: "apk",
+    version: "APK 2.4.3",
+    title: "Aset sederhana 1+2+3 sinkron webapp + perbaikan tampilan",
+    items: [
+      "Aset sederhana 1+2+3 sama seperti webapp: daftar peserta satu layar, folder tiga tombol besar (Bagikan, Tandai Diposting, Edit) dengan saklar Mentah/Ber-frame, frame otomatis saat peserta disetujui.",
+      "Perbaikan tampilan APK: Metode Pembayaran dan field ketik (termasuk kupon) tidak lagi boros/terpotong.",
+    ],
+  },
   {
     id: 'webapp-2026-12-16-label-status-staf',
     date: '2026-12-16',

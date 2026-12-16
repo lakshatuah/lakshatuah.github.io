@@ -304,7 +304,7 @@ export function Verifikasi() {
     setBusyId(null)
     if (!res.ok) { toast(res.message, 'error'); return }
     setDetail(null)
-    toast(`${r.childFullName} disetujui dan mendapat nomor peserta.`)
+    toast(`${r.childFullName} disetujui dan mendapat nomor peserta. Frame dibuat otomatis — statusnya di menu Aset.`)
   }
 
   const openDetail = (r: Registration) => {

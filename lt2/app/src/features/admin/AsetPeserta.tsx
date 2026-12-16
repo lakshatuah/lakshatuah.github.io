@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Archive, Check, ChevronDown, ChevronRight, ClipboardCopy, Download, Folder, Heart, Image as ImageIcon, Loader2, MessageCircle, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
+import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart, Image as ImageIcon, Loader2, MessageCircle, MoreVertical, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Badge, Button, Card, EmptyState, Input, SectionTitle, Select } from '../../components/ui'
+import { Badge, Button, Card, EmptyState, Input, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { categoryLabel, downloadDataUrl, formatBiayaRibu, getEvent, isApprovedStatus, padNumber, totalEngagement } from '../../lib/utils'
 import { buildParticipantCaption } from '../../lib/publication'
@@ -19,7 +19,7 @@ import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
 import { designForTemplate } from '../../assets/masterPsd'
 import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
 import {
-  buildParticipantFolders, defaultOpenFolderKeys, filterParticipantFolders, framedPhotoIndex,
+  buildParticipantFolders, filterParticipantFolders, framedPhotoIndex,
   orphanFramedDesigns, type ParticipantFolder, type ParticipantFolderFilter,
 } from '../../lib/participantFolders'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
@@ -36,17 +36,20 @@ const extOf = (dataUrl: string): string => {
 }
 
 /**
- * Tab Peserta di Aset & Generate — SATU folder per peserta
- * (rapikan aset 2026-12-16, rancangan sama dengan APK): kepala folder
- * nomor + nama + kategori + status posting + jumlah Mentah/Ber-frame;
- * dibuka berisi dua kelompok Mentah dan Ber-frame. Tidak ada lagi
- * kartu peserta terpisah dari folder Hasil Generate (folder dobel).
- * Bagikan dari folder: Ber-frame (bawaan) / Mentah, centang foto,
- * Web Share bila browser mendukung, selain itu unduh ZIP; caption
- * baku disalin untuk ditempel manual di Instagram (web tidak bisa
- * posting langsung ke IG / mengisi caption otomatis — dinyatakan).
- * Tandai Diposting memicu auto-generate frame bila belum ada
- * (store.markPosted); status + coba lagi tampil di folder ini.
+ * Aset peserta sederhana (persetujuan pengguna 2026-12-16, Aset
+ * gabungan 1+2+3 sinkron APK+webapp):
+ * 1. Satu layar daftar peserta — foto kecil, nomor+nama, status
+ *    Belum/Sudah posting, ringkasan satu baris, cari/filter ringkas;
+ *    ketuk baris membuka folder peserta.
+ * 2. Folder peserta: tiga tombol besar Bagikan / Unduh untuk IG,
+ *    Tandai Diposting, Edit; saklar kecil Mentah/Ber-frame (bawaan
+ *    Ber-frame); sisanya (caption, ZIP, interaksi IG, arsip, PNG/PSD,
+ *    hapus, Generate Semua) di titik tiga.
+ * 3. Frame dibuat otomatis saat peserta disetujui (store) dan tetap
+ *    saat Tandai Diposting bila belum ada; gagal jujur + coba lagi.
+ * Batas web jujur: bagikan membuka menu bagikan perangkat atau
+ * mengunduh ZIP + caption tersalin — web tidak bisa posting langsung
+ * ke Instagram / mengisi caption otomatis.
  */
 export function AsetPeserta() {
   const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement } = useStore()
@@ -62,7 +65,11 @@ export function AsetPeserta() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ParticipantFolderFilter>('ALL')
   const [category, setCategory] = useState('ALL')
-  const [openKeys, setOpenKeys] = useState<Set<string> | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [listMenuOpen, setListMenuOpen] = useState(false)
+  const [folderMenuOpen, setFolderMenuOpen] = useState(false)
+  const [showEngagement, setShowEngagement] = useState(false)
+  const [showOrphans, setShowOrphans] = useState(false)
   const [page, setPage] = useState(1)
   const [shareOpenKey, setShareOpenKey] = useState<string | null>(null)
   const [shareKind, setShareKind] = useState<ShareKind>('framed')
@@ -80,11 +87,7 @@ export function AsetPeserta() {
   const folders = useMemo(() => buildParticipantFolders(approved, generated), [approved, generated])
   const visible = useMemo(() => filterParticipantFolders(folders, query, filter, category), [folders, query, filter, category])
   const orphans = useMemo(() => orphanFramedDesigns(approved, generated), [approved, generated])
-  const searching = query.trim().length > 0 || filter !== 'ALL' || category !== 'ALL'
-  // Filter/cari TIDAK membuka semua folder (100 peserta = halaman
-  // berat): folder tertutup kecuali dibuka manual; hasil dipaginasi.
-  const effectiveOpen = openKeys ?? (searching ? new Set<string>() : defaultOpenFolderKeys(folders))
-  const isOpen = (folder: ParticipantFolder) => effectiveOpen.has(folder.key)
+  const openFolder = openKey ? folders.find((f) => f.key === openKey) ?? null : null
   const PAGE_SIZE = 20
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
   const safePage = Math.min(page, pageCount)
@@ -92,13 +95,12 @@ export function AsetPeserta() {
 
   if (!template) return <Card><p className="text-sm text-slate-500">Template frame peserta belum tersedia.</p></Card>
 
-  const toggleFolder = (folder: ParticipantFolder) => {
-    setOpenKeys((prev) => {
-      const next = new Set(prev ?? defaultOpenFolderKeys(folders))
-      if (next.has(folder.key)) next.delete(folder.key)
-      else next.add(folder.key)
-      return next
-    })
+  const enterFolder = (folder: ParticipantFolder) => {
+    setOpenKey(folder.key)
+    setShareKind('framed')
+    setShareOpenKey(null)
+    setFolderMenuOpen(false)
+    setShowEngagement(false)
   }
 
   const resolvePhotoUrl = async (p: { id: string; rawPhotoUrl?: string }) => {
@@ -257,8 +259,8 @@ export function AsetPeserta() {
     const opening = shareOpenKey !== folder.key
     setShareOpenKey(opening ? folder.key : null)
     if (opening) {
-      setShareKind('framed')
-      // Bawaan: semua foto tercentang.
+      // Jenis mengikuti saklar Mentah/Ber-frame (bawaan Ber-frame);
+      // bawaan semua foto tercentang.
       setShareChecked(Object.fromEntries(folder.registration.photos.map((_, i) => [`${folder.key}:${i}`, true])))
     }
   }
@@ -339,52 +341,246 @@ export function AsetPeserta() {
   const engagementOf = (reg: Registration) => engagement[reg.id] ?? { likes: reg.likes ?? 0, comments: reg.comments ?? 0 }
   const webShareSupported = typeof navigator !== 'undefined' && 'share' in navigator
 
+  const notPostedCount = folders.filter((f) => !f.posted).length
+  const frameReadyCount = folders.filter((f) => f.frameComplete).length
+
+  const menuItemClass = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 hover:bg-brand-50 disabled:opacity-50'
+
+  // ---------- Folder peserta (tiga tombol besar) ----------
+  if (openFolder) {
+    const folder = openFolder
+    const reg = folder.registration
+    const job = state.autoGenerateJobs?.[frameJobKey(reg.id)]
+    const jobBadge = autoGenerateJobBadge(job, 'Frame')
+    const jobRunning = job?.status === 'generating'
+    const showRetry = !jobRunning && !folder.frameComplete && (folder.posted || job?.status === 'failed' || !!job)
+    const firstDesign = folder.framedDesigns[0]
+    return (
+      <div className="space-y-3">
+        <Card>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setOpenKey(null)} aria-label="Kembali ke daftar peserta" className="app-press flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-[var(--line)] bg-white px-2.5 text-sm font-bold text-brand-700">
+              <ArrowLeft size={16} /> Peserta
+            </button>
+            {reg.photos[0] && <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />}
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-sm font-bold text-slate-900">#{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}</p>
+              <p className="text-xs text-slate-500">
+                <span className={folder.posted ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
+                {` · Mentah ${folder.rawCount} · Ber-frame ${folder.framedCount}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
+              </p>
+            </div>
+            <div className="relative shrink-0">
+              <button type="button" aria-label="Menu lain folder peserta" aria-haspopup="menu" aria-expanded={folderMenuOpen} onClick={() => setFolderMenuOpen((v) => !v)} className="app-press flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-50 hover:text-brand-700">
+                <MoreVertical size={18} />
+              </button>
+              {folderMenuOpen && (
+                <div role="menu" aria-label="Menu lain" className="absolute right-0 top-12 z-20 w-64 overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_16px_40px_-16px_rgba(94,20,46,0.45)]">
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={async () => { setFolderMenuOpen(false); const ok = await copyCaption(reg); toast(ok ? 'Caption baku SOP disalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}>
+                    <ClipboardCopy size={15} /> Salin caption
+                  </button>
+                  <button type="button" role="menuitem" className={menuItemClass} disabled={busy === reg.id} onClick={() => { setFolderMenuOpen(false); void downloadAll(reg) }}>
+                    {busy === reg.id ? <Loader2 size={15} className="animate-spin" /> : <Package size={15} />} Unduh ZIP ber-frame
+                  </button>
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                    <RefreshCw size={15} /> Generate ulang frame
+                  </button>
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); setShowEngagement((v) => !v) }}>
+                    <Heart size={15} /> Interaksi IG (like/komentar)
+                  </button>
+                  {folder.framedDesigns.map((design) => (
+                    <div key={design.id} className="border-t border-slate-100 px-3 py-2">
+                      <p className="break-words text-xs font-semibold text-slate-700">{design.title}</p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        <Button size="sm" variant="ghost" onClick={() => { setFolderMenuOpen(false); setEditingDesign(design) }}><Pencil size={13} /> Edit</Button>
+                        <Button size="sm" variant="ghost" onClick={() => void downloadDesign(design)}><Download size={13} /> PNG</Button>
+                        {design.psdKey && <Button size="sm" variant="ghost" onClick={() => void downloadPsd(design)}><Download size={13} /> PSD</Button>}
+                        <Button size="sm" variant="ghost" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
+                          {archiving === design.id ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
+                          {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang arsip' : 'Arsipkan'}
+                        </Button>
+                        <Button size="sm" variant="ghost" aria-label={`Hapus ${design.title}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /></Button>
+                      </div>
+                      <p className="mt-1 flex flex-wrap gap-1">
+                        <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>PSD: {design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}</Badge>
+                        {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip Telegram: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {(job || showRetry) && (
+            <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${job?.status === 'failed' ? 'bg-rose-50 text-rose-800' : jobRunning ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+              <span className="min-w-0 flex-1">
+                {jobRunning ? 'Frame otomatis: sedang dibuat…' : job ? job.message : `Ber-frame baru ${folder.framedCount}/${folder.rawCount}.`}
+                {jobBadge && !jobRunning ? '' : ''}
+              </span>
+              {showRetry && (
+                <Button size="sm" variant="ghost" onClick={() => { const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                  <RefreshCw size={13} /> {job?.status === 'failed' ? 'Coba lagi' : 'Generate frame'}
+                </Button>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="flex rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Jenis foto">
+              <button type="button" role="radio" aria-checked={shareKind === 'framed'} onClick={() => setShareKind('framed')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'framed' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Ber-frame</button>
+              <button type="button" role="radio" aria-checked={shareKind === 'raw'} onClick={() => setShareKind('raw')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'raw' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Mentah</button>
+            </div>
+            <span className="text-[11px] text-slate-400">{shareKind === 'framed' ? `Ber-frame ${folder.framedCount}/${folder.rawCount}` : `Mentah ${folder.rawCount} foto`}</span>
+          </div>
+
+          {shareKind === 'raw' ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {reg.photos.map((p, i) => (
+                <div key={p.id} className="group relative">
+                  <PhotoImg photoId={p.id} src={p.rawPhotoUrl} alt={`Foto mentah ${p.photoIndex} ${reg.childFullName}`} className="h-24 w-20 rounded-xl border border-slate-200 object-cover" />
+                  <button title="Unduh frame foto ini" disabled={busy === `${reg.id}-${i}`} onClick={() => downloadOne(reg, p, i)} className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-1 rounded-md bg-slate-900/70 px-1 py-1 text-[11px] font-semibold text-white disabled:opacity-70">
+                    {busy === `${reg.id}-${i}` ? <><Loader2 size={12} className="animate-spin" /> Membuat…</> : <><Download size={12} /> Frame</>}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : folder.framedDesigns.length === 0 ? (
+            <p className="mt-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-xs leading-relaxed text-slate-500">
+              {folder.serverFrameReady
+                ? 'Server menyatakan ber-frame siap, tetapi file hasilnya ada di perangkat yang membuatnya. Bagikan tetap bisa — frame dibuat ulang di perangkat ini saat dibagikan.'
+                : 'Belum ada hasil ber-frame di perangkat ini. Frame dibuat otomatis saat peserta disetujui / ditandai Diposting, atau ketuk Bagikan (dibuat saat itu juga).'}
+            </p>
+          ) : (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {folder.framedDesigns.map((design) => (
+                <button key={design.id} type="button" onClick={() => setEditingDesign(design)} aria-label={`Edit ${design.title}`} className="app-press text-left">
+                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {shareOpenKey === folder.key && (
+            <div className="mt-3 space-y-2 rounded-2xl border border-brand-100 bg-brand-50/60 p-3">
+              <p className="text-xs font-bold text-brand-800">Bagikan foto {shareKind === 'framed' ? 'ber-frame' : 'mentah'} — centang yang mau dikirim</p>
+              <div className="flex flex-wrap gap-2">
+                {reg.photos.map((p, i) => {
+                  const checked = !!shareChecked[`${folder.key}:${i}`]
+                  const hasFramed = folder.framedDesigns.some((d) => framedPhotoIndex(d) === i + 1)
+                  return (
+                    <label key={p.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-semibold ring-1 ${checked ? 'bg-white text-brand-800 ring-brand-300' : 'bg-white/60 text-slate-500 ring-slate-200'}`}>
+                      <input type="checkbox" checked={checked} onChange={(e) => setShareChecked((prev) => ({ ...prev, [`${folder.key}:${i}`]: e.target.checked }))} className="h-4 w-4 accent-[#7c1d3e]" />
+                      Foto {i + 1}{shareKind === 'framed' && !hasFramed ? ' · frame dibuat saat dibagikan' : ''}
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => void shareFolder(folder, 'share')} disabled={sharing}>
+                  {sharing ? <Loader2 size={15} className="animate-spin" /> : <Share2 size={15} />} {webShareSupported ? 'Bagikan…' : 'Bagikan (unduh ZIP)'}
+                </Button>
+                <Button variant="ghost" onClick={() => void shareFolder(folder, 'zip')} disabled={sharing}><Package size={15} /> Unduh ZIP</Button>
+                <Button variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption tersalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={15} /> Salin caption</Button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500">Caption otomatis tersalin. Web tidak bisa posting langsung ke Instagram: pilih Instagram di menu bagikan bila muncul lalu tempel caption; bila tidak ada, foto terunduh ZIP untuk diunggah manual.</p>
+            </div>
+          )}
+
+          {showEngagement && (
+            <div className="mt-3 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 px-3 py-2">
+              <span className="flex items-center gap-1 text-xs font-semibold text-slate-600"><Heart size={13} className="text-rose-500" /> Interaksi IG (Best Popular)</span>
+              <Input label="Like" type="number" min={0} className="w-24" value={engagementOf(reg).likes} onChange={(e) => setEngagement((prev) => ({ ...prev, [reg.id]: { ...engagementOf(reg), likes: Number(e.target.value) } }))} />
+              <Input label="Komentar" type="number" min={0} className="w-24" value={engagementOf(reg).comments} onChange={(e) => setEngagement((prev) => ({ ...prev, [reg.id]: { ...engagementOf(reg), comments: Number(e.target.value) } }))} />
+              <Button size="sm" variant="ghost" onClick={async () => { const v = engagementOf(reg); const res = await updateEngagement(reg.id, v.likes, v.comments); toast(res.message, res.ok ? 'success' : 'error') }}>Simpan</Button>
+              <span className="flex items-center gap-1 text-xs text-slate-500"><MessageCircle size={13} /> Total {totalEngagement(engagementOf(reg))}</span>
+            </div>
+          )}
+
+          <div className="mt-4 grid gap-2">
+            <button type="button" onClick={() => openShare(folder)} aria-expanded={shareOpenKey === folder.key} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+              <Share2 size={19} /> Bagikan / Unduh untuk IG
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={folder.posted} onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-brand-700 bg-white px-3 text-sm font-bold text-brand-700 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700">
+                {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
+              </button>
+              <button type="button" onClick={() => {
+                if (firstDesign) setEditingDesign(firstDesign)
+                else { const res = retryAutoGenerateParticipantFrame(reg.id); toast('Frame belum ada di perangkat ini — dibuat dulu otomatis, lalu ketuk Edit lagi.', res.ok ? 'info' : 'error') }
+              }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
+                <Pencil size={17} /> Edit
+              </button>
+            </div>
+          </div>
+        </Card>
+        <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+      </div>
+    )
+  }
+
+  // ---------- Daftar peserta (satu layar) ----------
   return (
     <div className="space-y-3">
       <Card>
-        <SectionTitle title="Aset Peserta" subtitle="Satu folder per peserta: foto mentah dan ber-frame, bagikan, caption, dan tandai sudah diposting" action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="w-48">
-              {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
-            </Select>
-            <Button size="sm" onClick={generateAll} disabled={generating || !templateHasMaster(template) || !approved.length}>
-              {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} {generating ? 'Menggenerate...' : 'Generate Semua Frame'}
-            </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-slate-900">Aset Peserta</h2>
+            <p className="text-xs text-slate-500">{folders.length} peserta · {notPostedCount} belum posting · frame siap {frameReadyCount}</p>
           </div>
-        } />
+          <Select value={eventId} onChange={(e) => { setEventId(Number(e.target.value)); setOpenKey(null); setPage(1) }} className="w-36" aria-label="Pilih event">
+            {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
+          </Select>
+          <div className="relative">
+            <button type="button" aria-label="Menu lain aset peserta" aria-haspopup="menu" aria-expanded={listMenuOpen} onClick={() => setListMenuOpen((v) => !v)} className="app-press flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-50 hover:text-brand-700">
+              <MoreVertical size={18} />
+            </button>
+            {listMenuOpen && (
+              <div role="menu" aria-label="Menu lain" className="absolute right-0 top-12 z-20 w-64 overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_16px_40px_-16px_rgba(94,20,46,0.45)]">
+                <button type="button" role="menuitem" className={menuItemClass} disabled={generating || !templateHasMaster(template) || !approved.length} onClick={() => { setListMenuOpen(false); void generateAll() }}>
+                  {generating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} {generating ? 'Menggenerate...' : 'Generate Semua Frame'}
+                </button>
+                {orphans.length > 0 && (
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setListMenuOpen(false); setShowOrphans((v) => !v) }}>
+                    <Package size={15} /> Hasil tanpa peserta aktif ({orphans.length})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
         {(progress || summary) && (
-          <div className="mb-3 space-y-2">
+          <div className="mt-2 space-y-2">
             {progress && <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-800">{progress}</p>}
             {summary && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{summary}</p>}
           </div>
         )}
-        <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">Frame dibuat otomatis saat peserta ditandai Diposting — hasilnya masuk folder peserta yang sama, tanpa perlu menekan Generate Semua Frame. Batas web: bagikan membuka menu bagikan perangkat (pilih Instagram bila muncul) atau mengunduh ZIP; web tidak bisa posting langsung ke Instagram dan caption tidak terisi otomatis — caption disalin untuk ditempel manual.</p>
         {isGenericFallbackTemplate(template) && !templateHasMaster(template) && (
-          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{GENERIC_FALLBACK_LABEL} — unduh frame memakai desain sederhana sampai master PSD dipasang di halaman Template.</p>
+          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{GENERIC_FALLBACK_LABEL} — unduh frame memakai desain sederhana sampai master PSD dipasang di halaman Template.</p>
         )}
         {approved.length === 0 ? (
-          <EmptyState icon={<ImageIcon size={28} />} title="Belum ada peserta disetujui" description="Approve pendaftar di halaman Verifikasi untuk menghasilkan aset." />
+          <EmptyState icon={<ImageIcon size={28} />} title="Belum ada peserta disetujui" description="Setujui pendaftar di halaman Verifikasi — frame-nya dibuat otomatis dan foldernya muncul di sini." />
         ) : (
           <>
-            <div className="mb-3 flex flex-wrap gap-2">
-              <div className="relative min-w-52 flex-1">
+            <div className="mt-3 flex flex-wrap gap-2">
+              <div className="relative min-w-44 flex-1">
                 <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   value={query}
-                  onChange={(e) => { setQuery(e.target.value); setPage(1); setOpenKeys(null) }}
-                  placeholder="Cari nama, nomor, atau akun IG…"
-                  aria-label="Cari folder peserta menurut nama atau nomor"
+                  onChange={(e) => { setQuery(e.target.value); setPage(1) }}
+                  placeholder="Cari nama / nomor…"
+                  aria-label="Cari peserta menurut nama atau nomor"
                   className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand-400"
                 />
               </div>
-              <Select value={filter} onChange={(e) => { setFilter(e.target.value as ParticipantFolderFilter); setPage(1); setOpenKeys(null) }} className="w-44" aria-label="Saring status folder peserta">
+              <Select value={filter} onChange={(e) => { setFilter(e.target.value as ParticipantFolderFilter); setPage(1) }} className="w-40" aria-label="Saring status posting">
                 <option value="ALL">Semua status</option>
-                <option value="POSTED">Sudah diposting</option>
-                <option value="NOT_POSTED">Belum diposting</option>
-                <option value="FRAME_READY">Frame siap semua</option>
+                <option value="NOT_POSTED">Belum posting</option>
+                <option value="POSTED">Sudah posting</option>
                 <option value="FRAME_INCOMPLETE">Frame belum lengkap</option>
+                <option value="FRAME_READY">Frame siap</option>
               </Select>
-              <Select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); setOpenKeys(null) }} className="w-36" aria-label="Saring kategori peserta">
+              <Select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1) }} className="w-32" aria-label="Saring kategori peserta">
                 <option value="ALL">Semua kategori</option>
                 <option value="BABY">Baby</option>
                 <option value="KIDS">Kids</option>
@@ -392,158 +588,27 @@ export function AsetPeserta() {
               </Select>
             </div>
             {visible.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Tidak ada folder peserta yang cocok. Coba kata kunci atau saringan lain.</p>
+              <p className="mt-3 rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Tidak ada peserta yang cocok. Coba kata kunci atau saringan lain.</p>
             ) : (
-              <div className="space-y-2">
+              <div className="mt-2 divide-y divide-slate-100">
                 {pageFolders.map((folder) => {
                   const reg = folder.registration
-                  const open = isOpen(folder)
                   const job = state.autoGenerateJobs?.[frameJobKey(reg.id)]
-                  const jobBadge = autoGenerateJobBadge(job, 'Frame')
-                  const jobRunning = job?.status === 'generating'
-                  const showRetry = !jobRunning && !folder.frameComplete && (folder.posted || job?.status === 'failed')
                   return (
-                    <div key={folder.key} className="overflow-hidden rounded-xl border border-slate-200">
-                      <div className="bg-slate-50 px-3 py-2">
-                        <button type="button" onClick={() => toggleFolder(folder)} aria-expanded={open} className="flex min-h-11 w-full min-w-0 items-center gap-2 text-left">
-                          {open ? <ChevronDown size={16} className="shrink-0 text-brand-600" /> : <ChevronRight size={16} className="shrink-0 text-brand-600" />}
-                          <Folder size={16} className="shrink-0 text-brand-500" />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-800">
-                              #{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}
-                              <Badge tone={reg.category === 'BABY' ? 'purple' : reg.category === 'OPEN' ? 'amber' : 'blue'}>{categoryLabel(reg.category)}</Badge>
-                              <Badge tone={folder.posted ? 'green' : 'slate'}>{folder.posted ? 'Sudah diposting' : 'Belum diposting'}</Badge>
-                              {folder.serverFrameReady && <Badge tone="green">Ber-frame siap (server)</Badge>}
-                              {jobBadge && <Badge tone={jobBadge.tone}>{jobBadge.label}</Badge>}
-                            </span>
-                            <span className="block text-[11px] text-slate-500">
-                              Mentah {folder.rawCount} · Ber-frame {folder.framedCount}/{folder.rawCount}
-                              {reg.instagramHandle ? ` · ${reg.instagramHandle}` : ''}{reg.ageDisplay ? ` · ${reg.ageDisplay}` : ''}
-                            </span>
-                          </span>
-                        </button>
-                      </div>
-                      {open && (
-                        <div className="space-y-3 p-3">
-                          <div className="flex flex-wrap gap-2">
-                            <Button size="sm" variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption baku SOP disalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={14} /> Caption</Button>
-                            <Button size="sm" variant="ghost" onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} disabled={folder.posted}>
-                              {folder.posted ? <><Check size={14} /> Diposting</> : 'Tandai Posted'}
-                            </Button>
-                            <Button size="sm" onClick={() => openShare(folder)} aria-expanded={shareOpenKey === folder.key}><Share2 size={14} /> Bagikan</Button>
-                            <Button size="sm" variant="ghost" onClick={() => downloadAll(reg)} disabled={busy === reg.id}>
-                              {busy === reg.id ? <Loader2 size={14} className="animate-spin" /> : <Package size={14} />} Download ZIP
-                            </Button>
-                          </div>
-                          {(job || showRetry) && (
-                            <div className={`flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium ${job?.status === 'failed' ? 'bg-rose-50 text-rose-800' : jobRunning ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
-                              <span className="min-w-0 flex-1">
-                                {jobRunning
-                                  ? 'Frame otomatis: sedang dibuat…'
-                                  : job?.status === 'failed'
-                                    ? `Frame otomatis gagal: ${job.message}`
-                                    : job
-                                      ? job.message
-                                      : `Sudah diposting tetapi ber-frame baru ${folder.framedCount}/${folder.rawCount}.`}
-                              </span>
-                              {showRetry && (
-                                <Button size="sm" variant="ghost" onClick={() => { const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
-                                  <RefreshCw size={13} /> {job?.status === 'failed' ? 'Coba lagi' : 'Generate frame'}
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                          {shareOpenKey === folder.key && (
-                            <div className="space-y-2 rounded-xl border border-brand-100 bg-brand-50/60 p-3">
-                              <p className="text-xs font-bold text-brand-800">Bagikan foto {reg.childFullName}</p>
-                              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Jenis foto yang dibagikan">
-                                <button type="button" role="radio" aria-checked={shareKind === 'framed'} onClick={() => setShareKind('framed')} className={`min-h-11 rounded-xl px-3 text-xs font-bold ${shareKind === 'framed' ? 'bg-brand-700 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`}>Ber-frame (bawaan)</button>
-                                <button type="button" role="radio" aria-checked={shareKind === 'raw'} onClick={() => setShareKind('raw')} className={`min-h-11 rounded-xl px-3 text-xs font-bold ${shareKind === 'raw' ? 'bg-brand-700 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'}`}>Mentah</button>
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                {reg.photos.map((p, i) => {
-                                  const checked = !!shareChecked[`${folder.key}:${i}`]
-                                  const hasFramed = folder.framedDesigns.some((d) => framedPhotoIndex(d) === i + 1)
-                                  return (
-                                    <label key={p.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-semibold ring-1 ${checked ? 'bg-white text-brand-800 ring-brand-300' : 'bg-white/60 text-slate-500 ring-slate-200'}`}>
-                                      <input type="checkbox" checked={checked} onChange={(e) => setShareChecked((prev) => ({ ...prev, [`${folder.key}:${i}`]: e.target.checked }))} className="h-4 w-4 accent-[#7c1d3e]" />
-                                      Foto {i + 1}{shareKind === 'framed' && !hasFramed ? ' · frame dibuat saat dibagikan' : ''}
-                                    </label>
-                                  )
-                                })}
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                <Button size="sm" onClick={() => void shareFolder(folder, 'share')} disabled={sharing}>
-                                  {sharing ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />} {webShareSupported ? 'Bagikan…' : 'Bagikan (unduh ZIP)'}
-                                </Button>
-                                <Button size="sm" variant="ghost" onClick={() => void shareFolder(folder, 'zip')} disabled={sharing}><Package size={14} /> Unduh ZIP</Button>
-                                <Button size="sm" variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption tersalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={14} /> Salin caption</Button>
-                              </div>
-                              <p className="text-[11px] leading-relaxed text-slate-500">Caption baku otomatis disalin saat membagikan/mengunduh. Web tidak bisa posting langsung ke Instagram atau mengisi caption otomatis: pilih Instagram di menu bagikan bila muncul, lalu tempel caption; bila menu bagikan tidak ada, foto diunduh sebagai ZIP untuk diunggah manual.</p>
-                            </div>
-                          )}
-                          <div className="flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 px-3 py-2">
-                            <span className="flex items-center gap-1 text-xs font-semibold text-slate-600"><Heart size={13} className="text-rose-500" /> Interaksi IG (Best Popular)</span>
-                            <Input label="Like" type="number" min={0} className="w-24" value={engagementOf(reg).likes} onChange={(e) => setEngagement((prev) => ({ ...prev, [reg.id]: { ...engagementOf(reg), likes: Number(e.target.value) } }))} />
-                            <Input label="Komentar" type="number" min={0} className="w-24" value={engagementOf(reg).comments} onChange={(e) => setEngagement((prev) => ({ ...prev, [reg.id]: { ...engagementOf(reg), comments: Number(e.target.value) } }))} />
-                            <Button size="sm" variant="ghost" onClick={async () => { const v = engagementOf(reg); const res = await updateEngagement(reg.id, v.likes, v.comments); toast(res.message, res.ok ? 'success' : 'error') }}>Simpan</Button>
-                            <span className="flex items-center gap-1 text-xs text-slate-500"><MessageCircle size={13} /> Total {totalEngagement(engagementOf(reg))}</span>
-                          </div>
-                          <div>
-                            <p className="mb-2 text-xs font-bold text-slate-700">Mentah ({folder.rawCount})</p>
-                            <div className="flex flex-wrap gap-2">
-                              {reg.photos.map((p, i) => (
-                                <div key={p.id} className="group relative">
-                                  <PhotoImg photoId={p.id} src={p.rawPhotoUrl} alt={`Foto mentah ${p.photoIndex} ${reg.childFullName}`} className="h-24 w-20 rounded-lg border border-slate-200 object-cover" />
-                                  <div className={`absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-lg bg-slate-900/60 text-white transition ${busy === `${reg.id}-${i}` ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-                                    <button title="Download frame ini" disabled={busy === `${reg.id}-${i}`} onClick={() => downloadOne(reg, p, i)} className="flex items-center gap-1 rounded-md bg-white/20 px-2 py-1 text-[11px] font-semibold hover:bg-white/30 disabled:opacity-70">
-                                      {busy === `${reg.id}-${i}` ? <><Loader2 size={13} className="animate-spin" /> Membuat…</> : <><Download size={13} /> Frame</>}
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                          <div>
-                            <p className="mb-2 text-xs font-bold text-slate-700">Ber-frame ({folder.framedCount}/{folder.rawCount})</p>
-                            {folder.framedDesigns.length === 0 ? (
-                              <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                                Belum ada hasil ber-frame tersimpan di browser ini. Tandai Diposting untuk membuat otomatis, atau pakai Bagikan/Download ZIP (frame dibuat saat itu juga).
-                              </p>
-                            ) : (
-                              <div className="space-y-2">
-                                {folder.framedDesigns.map((design) => (
-                                  <div key={design.id} className="flex flex-col gap-2 rounded-xl border border-slate-100 p-2 sm:flex-row sm:flex-wrap sm:items-center">
-                                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                                      <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} />
-                                      <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">{design.title}</span>
-                                    </div>
-                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                      <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>
-                                        PSD: {design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}
-                                      </Badge>
-                                      {archiveMarks[design.id] && (
-                                        <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>
-                                          Arsip Telegram: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}
-                                        </Badge>
-                                      )}
-                                      <Button size="sm" variant="ghost" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
-                                        {archiving === design.id ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
-                                        {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang arsip' : 'Arsipkan'}
-                                      </Button>
-                                      <Button size="sm" variant="ghost" onClick={() => setEditingDesign(design)}><Pencil size={14} /> Edit</Button>
-                                      <Button size="sm" variant="ghost" onClick={() => void downloadDesign(design)}><Download size={14} /> PNG</Button>
-                                      {design.psdKey && <Button size="sm" variant="ghost" onClick={() => void downloadPsd(design)}><Download size={14} /> PSD</Button>}
-                                      <Button size="sm" variant="ghost" aria-label={`Hapus ${design.title}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={14} /></Button>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <button key={folder.key} type="button" onClick={() => enterFolder(folder)} className="app-press flex min-h-14 w-full items-center gap-3 py-2 text-left">
+                      {reg.photos[0]
+                        ? <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />
+                        : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><ImageIcon size={17} /></span>}
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-bold text-slate-900">#{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}</span>
+                        <span className="block text-xs text-slate-500">
+                          <span className={folder.posted ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
+                          {` · Mentah ${folder.rawCount} · Ber-frame ${folder.framedCount}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
+                          {job?.status === 'generating' ? ' · frame dibuat…' : job?.status === 'failed' ? ' · frame gagal, buka untuk coba lagi' : ''}
+                        </span>
+                      </span>
+                      <ChevronRight size={17} className="shrink-0 text-slate-300" />
+                    </button>
                   )
                 })}
               </div>
@@ -551,14 +616,14 @@ export function AsetPeserta() {
             {pageCount > 1 && (
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <Button size="sm" variant="ghost" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Sebelumnya</Button>
-                <span className="text-xs font-semibold text-slate-600">Halaman {safePage} dari {pageCount} · {visible.length} folder</span>
+                <span className="text-xs font-semibold text-slate-600">Halaman {safePage} dari {pageCount} · {visible.length} peserta</span>
                 <Button size="sm" variant="ghost" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>Berikutnya</Button>
               </div>
             )}
-            {orphans.length > 0 && (
+            {showOrphans && orphans.length > 0 && (
               <div className="mt-4 border-t border-slate-100 pt-3">
-                <p className="mb-2 text-sm font-semibold text-slate-700">Hasil ber-frame tanpa peserta aktif ({orphans.length})</p>
-                <p className="mb-2 text-xs text-slate-500">Hasil lama yang pesertanya tidak ada di daftar event ini — ditampilkan apa adanya, tidak dihapus dan tidak didobel ke folder peserta.</p>
+                <p className="mb-1 text-sm font-semibold text-slate-700">Hasil ber-frame tanpa peserta aktif ({orphans.length})</p>
+                <p className="mb-2 text-xs text-slate-500">Hasil lama yang pesertanya tidak ada di daftar event ini — ditampilkan apa adanya, tidak dihapus.</p>
                 <GeneratedResults
                   designs={orphans}
                   registrations={state.registrations}

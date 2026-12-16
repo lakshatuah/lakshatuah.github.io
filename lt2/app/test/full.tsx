@@ -1389,6 +1389,9 @@ test('live-edit: thumbnail hasil generate muncul dari blob tersimpan', async () 
       )
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
+    const row = r.root.findAllByType('button').find((b: any) => rootText(b.props.children).includes('Cinta Aulia'))
+    assert.ok(row, 'baris peserta Cinta Aulia harus ada di daftar')
+    await act(async () => { row.props.onClick(); await new Promise((resolve) => setTimeout(resolve, 300)) })
     const thumbs = r.root.findAllByType('img').filter((im: any) => im.props['data-testid'] === 'generated-thumb')
     assert.equal(thumbs.length, 1, 'thumbnail hasil generate harus tampil sebagai <img>')
     assert.ok(typeof thumbs[0].props.src === 'string' && thumbs[0].props.src.length > 0, 'thumbnail harus punya src')
@@ -1419,6 +1422,9 @@ test('live-edit: thumbnail blob hilang menampilkan placeholder, bukan baris koso
       )
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
+    const row = r.root.findAllByType('button').find((b: any) => rootText(b.props.children).includes('Cinta Aulia'))
+    assert.ok(row, 'baris peserta Cinta Aulia harus ada di daftar')
+    await act(async () => { row.props.onClick(); await new Promise((resolve) => setTimeout(resolve, 300)) })
     const text = flatText(r.toJSON())
     assert.ok(text.includes('Pratinjau tidak tersedia'), 'blob hilang harus menampilkan placeholder yang jelas')
     assert.ok(text.includes('Cinta Aulia'), 'baris hasil generate harus tetap tampil (judul tidak hilang)')
@@ -2872,18 +2878,23 @@ test('live-edit: download frame per foto menampilkan toast sukses dan status ter
           { createNodeMock: testNodeMock },
         )
       })
-      const frameBtn = r.root.findAllByType('button').find((b: any) => b.props.title === 'Download frame ini')
-      assert.ok(frameBtn, 'tombol Download frame ini harus ada')
-      // Status saat membuat: overlay foto harus terlihat (bukan hanya saat
-      // hover) — di HP tidak ada hover, jadi spinner tidak boleh tersembunyi
-      // selama render berjalan.
+      // Alur sederhana: ketuk baris peserta -> folder -> saklar Mentah.
+      const row = r.root.findAllByType('button').find((b: any) => rootText(b.props.children).includes('posting'))
+      assert.ok(row, 'baris peserta harus ada di daftar')
+      await act(async () => { row.props.onClick() })
+      const mentahBtn = r.root.findAllByType('button').find((b: any) => rootText(b.props.children).trim() === 'Mentah')
+      assert.ok(mentahBtn, 'saklar Mentah harus ada di folder')
+      await act(async () => { mentahBtn.props.onClick() })
+      const frameBtn = r.root.findAllByType('button').find((b: any) => b.props.title === 'Unduh frame foto ini')
+      assert.ok(frameBtn, 'tombol Unduh frame foto ini harus ada')
+      // Status saat membuat harus terlihat (bukan hanya saat hover —
+      // di HP tidak ada hover): label tombol berubah "Membuat…".
+      let downloadPromise: Promise<unknown> | undefined
+      act(() => { downloadPromise = frameBtn.props.onClick() })
+      const busyBtn = r.root.findAllByType('button').find((b: any) => b.props.title === 'Unduh frame foto ini')
+      assert.ok(busyBtn && rootText(busyBtn.props.children).includes('Membuat'), 'status Membuat harus terlihat saat frame dibuat')
       await act(async () => {
-        const p = frameBtn.props.onClick()
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        const overlay = r.root.findAllByType('div').find((d: any) => typeof d.props.className === 'string' && d.props.className.includes('absolute inset-0'))
-        assert.ok(overlay, 'overlay foto harus ada')
-        assert.ok(overlay.props.className.includes('opacity-100'), 'overlay harus terlihat (opacity-100) saat frame sedang dibuat')
-        await p
+        await downloadPromise
         await new Promise((resolve) => setTimeout(resolve, 100))
       })
       const text = flatText(r.toJSON())
@@ -4254,7 +4265,7 @@ const pages: [string, () => ReactElement, string[]][] = [
   ['/admin/dashboard', AdminDashboard, ['Dashboard Operasional']],
   ['/admin/verifikasi', Verifikasi, ['Antrean Verifikasi', 'Approve']],
   ['/admin/manual', Manual, ['Input Manual']],
-  ['/admin/aset-semua?tab=peserta', AsetPeserta, ['Aset Peserta', 'Download ZIP', 'Generate Semua Frame']],
+  ['/admin/aset-semua?tab=peserta', AsetPeserta, ['Aset Peserta', 'Cari nama / nomor', 'belum posting']],
   ['/admin/aset-semua?tab=pemenang', AsetPemenang, ['Aset Pemenang', 'Grid 20 Golden Ticket']],
   ['/admin/publikasi', Publikasi, ['Publikasi SOP', 'Katalog Caption']],
   ['/admin/pengiriman', Pengiriman, ['Pengiriman Hadiah']],
@@ -8189,7 +8200,7 @@ test('AsetPeserta: satu tombol Frame saja (tidak ada lagi tombol Frame Pink terp
   try {
     remountWith(stateTanpaBarisFrame())
     const html = renderPublic('/admin/aset', AsetPeserta)
-    assert.ok(html.includes('Frame'), 'tombol Frame tidak muncul di event tanpa baris frame')
+    assert.ok(html.includes('Ber-frame'), 'ringkasan Ber-frame tidak muncul di daftar peserta')
     assert.equal(html.includes('Frame Pink'), false, 'tombol Frame Pink masih ada')
   } finally {
     resetDemo()
@@ -11577,7 +11588,7 @@ test('bagikan frame: teks ajakan + nama file', () => {
   const teks = frameShareText({ childName: 'Yaya', eventNumber: 1 })
   assert.ok(teks.includes('Yaya') && teks.includes('Event Ke-1'))
   assert.ok(teks.includes('@lakshaphotocontest'))
-  assert.ok(teks.includes('https://kimikuid.github.io/laksha-tuah/'))
+  assert.ok(teks.includes('https://lakshatuah.github.io/'))
   assert.equal(frameShareFileName('Yaya Putri', 1), 'frame-yaya-putri-001.png')
 })
 
@@ -11783,11 +11794,21 @@ test('rapikan: menu Admin aset gabungan satu menu + rute lama redirect ke tab', 
   assert.ok(layout.includes("ADMIN: ['/admin/dashboard', '/admin/verifikasi', '/admin/aset-semua']"), 'bilah bawah Admin bukan Dashboard/Verifikasi/Aset & Generate')
 })
 
-test('rapikan: AsetGabungan tab Peserta/Pemenang/Semua Jenis dari query', () => {
+test('aset sederhana 1+2+3: daftar peserta jalur utama, jenis lain di titik tiga, tautan lama tetap jalan', () => {
   const peserta = renderPublic('/admin/aset-semua?tab=peserta', AsetGabungan)
-  for (const label of ['Peserta', 'Pemenang', 'Semua Jenis', 'Aset Peserta', 'Generate Semua Frame']) {
-    assert.ok(peserta.includes(label), `tab peserta tidak memuat "${label}"`)
+  for (const label of ['Aset Peserta', 'Jenis lain', 'Cari nama / nomor']) {
+    assert.ok(peserta.includes(label), `daftar peserta tidak memuat "${label}"`)
   }
+  assert.equal(peserta.includes('Generate Semua Frame'), false, 'Generate Semua hanya di titik tiga, bukan jalur utama')
+  assert.equal(peserta.includes('role="tablist"'), false, 'tab jenis aset hilang dari jalur utama')
+  const aset = readSrc('src/features/admin/AsetPeserta.tsx')
+  for (const label of ['Bagikan / Unduh untuk IG', 'Tandai Diposting', '> Edit', 'Ber-frame', 'Mentah', 'Generate Semua Frame']) {
+    assert.ok(aset.includes(label), `folder peserta tidak memuat "${label}"`)
+  }
+  const store = readSrc('src/store/store.tsx')
+  assert.ok(store.includes('snapshotAfterApprove'), 'approve memicu frame dengan snapshot nomor baru')
+  assert.ok(store.includes("gas('markFrameReady'"), 'frame lengkap ditandai frameReady ke server')
+  assert.ok(store.includes('triggerApprovedFrames'), 'approve massal memicu frame berurutan')
   const pemenang = renderPublic('/admin/aset-semua?tab=pemenang', AsetGabungan)
   assert.ok(pemenang.includes('Poster Pemenang (ZIP)'), 'tab pemenang tidak memuat batch poster')
   assert.ok(pemenang.includes('E-Sertifikat Semua Peserta (ZIP)'), 'label e-sertifikat semua peserta tidak jelas')
@@ -12432,9 +12453,9 @@ test('label status event: OPEN sesudah tenggat = Ditutup kuning, perpanjangan me
 })
 
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
-  assert.ok(WEBAPP_REVISION >= 2026121603)
+  assert.ok(WEBAPP_REVISION >= 2026121604)
   assert.equal(CHANGELOG[0].scope, 'webapp')
-  assert.equal(latestChangelogByScope('apk')?.version, 'APK 2.4.0')
+  assert.equal(latestChangelogByScope('apk')?.version, 'APK 2.4.3')
   assert.ok(latestChangelogByScope('backend'), 'ada catatan backend')
   assert.equal(new Set(CHANGELOG.map((e) => e.id)).size, CHANGELOG.length, 'id catatan unik')
 })

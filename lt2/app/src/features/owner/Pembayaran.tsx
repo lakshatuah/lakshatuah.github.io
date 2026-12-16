@@ -193,7 +193,7 @@ export function Pembayaran() {
       <Card>
         <SectionTitle
           title="Metode Pembayaran"
-          subtitle="Metode aktif tampil di langkah Pembayaran saat peserta mendaftar — termasuk gambar QRIS"
+          subtitle="Metode aktif tampil saat peserta membayar"
           action={
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <Select value={event.id} onChange={(e) => setEventId(Number(e.target.value))} className="w-40" aria-label="Pilih event">
@@ -205,7 +205,7 @@ export function Pembayaran() {
         />
         <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <Badge tone={activeCount > 0 ? 'green' : 'amber'}>{activeCount} metode aktif</Badge>
-          <span>Urutan di daftar ini = urutan tampil ke peserta (tombol naik/turun). Minimal satu metode harus tetap aktif. Metode yang sudah dipakai pendaftaran tidak bisa dihapus permanen — hanya dinonaktifkan agar riwayat pembayaran tetap utuh.</span>
+          <span>Urutan daftar = urutan tampil ke peserta. Minimal satu tetap aktif.</span>
         </div>
 
         {methods.length === 0 ? (
@@ -226,7 +226,7 @@ export function Pembayaran() {
             {methods.map((m, mi) => {
               const Meta = METHOD_META[m.methodType]
               return (
-                <div key={m.id} className={`rounded-2xl border p-3 transition-colors duration-200 sm:p-4 ${m.isActive ? 'border-[var(--line)] bg-white' : 'border-[var(--line)] bg-slate-50/70 opacity-80'}`}>
+                <div key={m.id} className={`rounded-2xl border p-3 transition-colors duration-200 ${m.isActive ? 'border-[var(--line)] bg-white' : 'border-[var(--line)] bg-slate-50/70 opacity-80'}`}>
                   <div className="flex items-start gap-3">
                     {m.methodType === 'QRIS' && qrisThumbs[m.id]
                       ? <img src={qrisThumbs[m.id]} alt={`QRIS ${m.label}`} className="h-14 w-14 shrink-0 rounded-xl border border-slate-200 bg-white object-contain" />
@@ -242,12 +242,9 @@ export function Pembayaran() {
                         {m.detail || (m.methodType === 'QRIS' ? (m.qrisImageKey ? 'Gambar QRIS terunggah' : 'Gambar QRIS belum diunggah') : 'Detail belum diisi')}
                         {m.accountName ? ` · a.n. ${m.accountName}` : ''}
                       </p>
-                      {m.usageCount > 0 && (
-                        <p className="mt-1 text-[11px] leading-relaxed text-amber-700">Sudah dipakai pendaftaran — metode ini hanya bisa dinonaktifkan, tidak dihapus, supaya riwayat pembayaran tetap utuh.</p>
-                      )}
                     </div>
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-2.5">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-2">
                     <Toggle checked={m.isActive} onChange={() => void toggleActive(m)} label={m.isActive ? 'Aktif' : 'Nonaktif'} />
                     <Button size="sm" variant="ghost" aria-label={`Naikkan urutan ${m.label}`} disabled={mi === 0 || busyId === m.id} onClick={() => void movePaymentMethod(String(m.id), -1).then((r) => toast(r.message, r.ok ? 'success' : 'error'))}><ArrowUp size={13} /></Button>
                     <Button size="sm" variant="ghost" aria-label={`Turunkan urutan ${m.label}`} disabled={mi === methods.length - 1 || busyId === m.id} onClick={() => void movePaymentMethod(String(m.id), 1).then((r) => toast(r.message, r.ok ? 'success' : 'error'))}><ArrowDown size={13} /></Button>
@@ -298,6 +295,7 @@ export function Pembayaran() {
             placeholder={form.methodType === 'QRIS' ? 'Contoh: QRIS Laksha Tuah' : form.methodType === 'TRANSFER' ? 'Contoh: BCA Laksha Tuah' : 'Contoh: DANA Panitia'}
           />
           <Input
+            inputMode={form.methodType === 'QRIS' ? 'text' : 'numeric'}
             label={form.methodType === 'QRIS' ? 'Keterangan (opsional)' : form.methodType === 'TRANSFER' ? 'Nomor rekening' : 'Nomor e-wallet'}
             value={form.detail}
             onChange={(e) => setForm((f) => ({ ...f, detail: e.target.value }))}
