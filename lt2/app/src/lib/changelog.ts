@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121606
+export const WEBAPP_REVISION = 2026121607
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-16-master-frame-lukis",
+    date: "2026-12-16",
+    scope: "webapp",
+    version: "Webapp 16 Des 2026",
+    title: "Master Frame Peserta versi Lukis bisa diedit di Studio dan disimpan ke Laksha",
+    items: [
+      "Template Designer: kartu Studio Lukis kini punya Edit Master Frame — master frame .lukis bertoken (nama, nomor, kategori, tema, foto) diunduh, dibuka di Studio, diedit, lalu file hasil Save diunggah kembali dan tersimpan di server dengan versi dan waktu simpan.",
+      "Server memvalidasi file .lukis dan token wajibnya; file rusak atau token hilang ditolak dengan pesan jelas. Hanya Owner yang bisa menyimpan master.",
+      "Ini pilot Tahap 2: generate peserta tetap memakai mesin PSD yang ada, belum berubah.",
+    ],
+  },
   {
     id: "webapp-2026-12-16-studio-lukis",
     date: "2026-12-16",

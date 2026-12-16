@@ -12,7 +12,7 @@ import { bytesToDataUrl, downloadDataUrl, eventIg, formatBiayaRibu, enabledCateg
 import { renderGrid20, renderTemplate } from '../../lib/canvasEngine'
 import { generateDesign, readPsdLayers, renderPsdPng, renderPsdPngFromParsedDetailed, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, MASTER_PSD_FILE_NAME, bundledAssetKeyForFile, bundledDesignByFile, bundledMasterFile, bundledMasterFileForTemplate, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, isBundledAssetKey, loadBundledMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
-import { gasDeleteMaster, gasUploadMaster } from '../../lib/gas'
+import { gasDeleteMaster, gasGetLukisMaster, gasSaveLukisMaster, gasUploadMaster, type LukisMasterState } from '../../lib/gas'
 import { loadFontRegistry } from '../../lib/fonts'
 import { renderFramePng, createProtoFrame, exportProtoPng, renderPosterPng, createProtoPoster, exportPosterPng, renderAwardPng, createProtoAward, exportAwardPng, renderGridPng, createProtoGrid, exportGridPng, renderBannerPng, createProtoBanner, exportBannerPng, previewExportScale } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
@@ -286,6 +286,54 @@ export function Template() {
     [state.registrations, eventId],
   )
   const masterRef = useRef<HTMLInputElement>(null)
+  // Master Frame .lukis (pilot Studio Lukis Tahap 2): status tersimpan di
+  // server (null = belum dicek), unduh untuk diedit di Studio, unggah
+  // kembali file hasil Save Studio. Generate peserta belum memakai ini.
+  const [lukisMaster, setLukisMaster] = useState<LukisMasterState | null>(null)
+  const [lukisBusy, setLukisBusy] = useState(false)
+  const lukisRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    let alive = true
+    gasGetLukisMaster()
+      .then((s) => { if (alive) setLukisMaster(s) })
+      .catch(() => { if (alive) setLukisMaster({ exists: false }) })
+    return () => { alive = false }
+  }, [])
+  const downloadLukisMaster = async () => {
+    setLukisBusy(true)
+    try {
+      const s = await gasGetLukisMaster()
+      setLukisMaster(s)
+      const text = s.exists && s.lukis
+        ? s.lukis
+        : await (await fetch('/studio/master-frame-peserta.lukis')).text()
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'master-frame-peserta.lukis'
+      a.click()
+      URL.revokeObjectURL(url)
+      toast(s.exists ? `Master frame v${s.version} diunduh. Buka di Studio: Project → Open .lukis.` : 'Master frame bawaan diunduh. Buka di Studio: Project → Open .lukis.')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Gagal mengunduh master frame.', 'error')
+    } finally { setLukisBusy(false) }
+  }
+  const onUploadLukisMaster = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!/\.lukis$/i.test(file.name)) { toast('Gunakan file .lukis hasil Save dari Studio.', 'error'); return }
+    if (file.size > 2 * 1024 * 1024) { toast('File .lukis terlalu besar (maks 2 MB).', 'error'); return }
+    setLukisBusy(true)
+    try {
+      const text = await file.text()
+      const saved = await gasSaveLukisMaster(text, file.name)
+      setLukisMaster(await gasGetLukisMaster())
+      toast(`Master frame Lukis tersimpan sebagai v${saved.version}.`)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Gagal menyimpan master frame.', 'error')
+    } finally { setLukisBusy(false) }
+  }
   const previewSeq = useRef(0)
   // Objek draft persis seperti yang terakhir dimuat dari template tersimpan;
   // pemasangan otomatis PSD v2 hanya boleh menilai draft ini, bukan draft
@@ -1396,6 +1444,26 @@ export function Template() {
             <p className="text-[11px] leading-relaxed text-slate-500">Editor desain ala Canva di dalam Laksha. Mesin PSD tetap jalan seperti biasa.</p>
           </div>
           <a href="/studio/" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-xl bg-brand-700 px-4 text-sm font-semibold text-white">Buka Studio Lukis</a>
+        </div>
+        <div className="mt-2 rounded-xl border border-brand-200 bg-brand-50/50 p-2.5">
+          <p className="text-xs font-semibold text-slate-700">Master Frame Peserta (.lukis)</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+            {lukisMaster === null
+              ? 'Memeriksa master tersimpan…'
+              : lukisMaster.exists
+                ? `Tersimpan di server: v${lukisMaster.version}${lukisMaster.savedAt ? ` · ${new Date(lukisMaster.savedAt).toLocaleString('id-ID')}` : ''}. Unduh, edit di Studio (Project → Open .lukis), Save, lalu unggah kembali di sini.`
+                : 'Belum ada master tersimpan — unduh master bawaan, edit di Studio (Project → Open .lukis), Save, lalu unggah kembali di sini.'}
+            {' '}Jangan ganti id layer token: nama_anak, nomor_peserta, kategori, tema_event, foto.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <Button size="sm" onClick={downloadLukisMaster} disabled={lukisBusy}>
+              {lukisBusy ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />} Edit Master Frame di Studio
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => lukisRef.current?.click()} disabled={lukisBusy}>
+              <Save size={14} /> Unggah Hasil Edit (.lukis)
+            </Button>
+          </div>
+          <input ref={lukisRef} type="file" accept=".lukis" hidden onChange={onUploadLukisMaster} />
         </div>
         <p className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
           <a className="underline" href="/studio/poster-laksha.lukis" download>Contoh poster (.lukis)</a>
