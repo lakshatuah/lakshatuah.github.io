@@ -87,9 +87,18 @@ export const cleanPurchaseUrl = (raw: string): string => {
 }
 
 export function Keuangan() {
-  const { state, saveCostItem, deleteCostItem } = useStore()
+  const { state, saveCostItem, deleteCostItem, setActiveEvent } = useStore()
   const toast = useToast()
-  const [eventId, setEventId] = useState<number>(() => state.activeEventId ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[state.events.length - 1]?.id ?? 0)
+  // Mengikuti pemilih event header (activeEventId) — bukan state lokal
+  // yang bisa beda dari halaman lain. "Semua Event" = pilihan lokal 0
+  // yang tidak mengubah header.
+  const [allEvents, setAllEvents] = useState(false)
+  const eventId = allEvents ? 0 : (state.activeEventId ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[state.events.length - 1]?.id ?? 0)
+  const setEventId = (id: number) => {
+    if (id === 0) { setAllEvents(true); return }
+    setAllEvents(false)
+    setActiveEvent(id)
+  }
   const location = useLocation()
   const deep = parseDeepLink(location.search)
   const [tab, setTab] = useTabDariUrl(['kpi', 'laba', 'impas', 'kas', 'biaya', 'transaksi'] as const, 'kpi')

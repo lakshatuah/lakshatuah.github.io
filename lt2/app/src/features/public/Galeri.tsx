@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { GalleryVerticalEnd, Search } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Card, EmptyState, Input, Lightbox, SectionTitle, Select, Tabs } from '../../components/ui'
@@ -6,6 +7,12 @@ import { PhotoImg } from '../../components/PhotoImg'
 import { categoryLabel, enabledCategoriesOf, isApprovedStatus, isTestEventTitle, padNumber } from '../../lib/utils'
 import { resolvePhotoUrls } from '../../lib/gasPhoto'
 import { OfflineBanner } from './OfflineBanner'
+import { publicEventFor } from '../../lib/publicEvent'
+import { gas } from '../../lib/gas'
+import { buildPackageIdMap, mapGasGalleryItemToLocal } from '../../lib/gasMap'
+import type { Registration } from '../../types'
+
+const PAGE_SIZE = 24
 
 /**
  * ADAPTASI PORT (W3): live memakai react-query + api.getPublicGallery
@@ -19,9 +26,46 @@ import { OfflineBanner } from './OfflineBanner'
  * menghilangkan kontrol "Terpopuler (like …" lt2 yang terpotong.
  */
 export function Galeri() {
-  const { state } = useStore()
-  const [eventId, setEventId] = useState<number>(state.activeEventId ?? state.events.find((e) => (e.status === 'OPEN' || e.status === 'ANNOUNCED') && !isTestEventTitle(e.title))?.id ?? state.events.find((e) => e.status !== 'DRAFT' && !isTestEventTitle(e.title))?.id ?? 0)
-  const [category, setCategory] = useState('ALL')
+  const { state, gasEnabled } = useStore()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [eventId, setEventIdState] = useState<number>(() =>
+    Number(searchParams.get('event')) || publicEventFor(state.events, state.activeEventId)?.id || 0)
+  const setEventId = (id: number) => {
+    setEventIdState(id)
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('event', String(id)); return p }, { replace: true })
+  }
+  const [category, setCategoryState] = useState(searchParams.get('kategori') ?? 'ALL')
+  const setCategory = (c: string) => {
+    setCategoryState(c)
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('kategori', c); return p }, { replace: true })
+  }
+  const [page, setPage] = useState(1)
+  const [fetched, setFetched] = useState<Record<number, Registration[]>>({})
+  const [fetching, setFetching] = useState(false)
+  const [fetchError, setFetchError] = useState('')
+  // Event lama tidak ikut bootstrap galeri event berjalan — muat
+  // listGallery event terpilih dari server saat dipilih.
+  useEffect(() => {
+    if (!eventId || fetched[eventId]) return
+    const inState = state.registrations.some((r) => r.eventId === eventId && r.photos.length > 0)
+    if (!gasEnabled || inState) return
+    let cancelled = false
+    setFetching(true); setFetchError('')
+    gas<{ items: Record<string, unknown>[] }>('listGallery', { eventId })
+      .then((res) => {
+        if (cancelled) return
+        const pkgIdMap = buildPackageIdMap(state.events, state.eventPackages ?? [])
+        setFetched((prev) => ({
+          ...prev,
+          [eventId]: (res.items ?? []).map((g) => mapGasGalleryItemToLocal(g, pkgIdMap, eventId)),
+        }))
+      })
+      .catch(() => { if (!cancelled) setFetchError('Galeri event ini gagal dimuat dari server.') })
+      .finally(() => { if (!cancelled) setFetching(false) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, gasEnabled])
+  useEffect(() => { setPage(1) }, [eventId, category])
   const [query, setQuery] = useState('')
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null)
   // C3: Lightbox butuh URL mentah — di mode GAS URL diisi lewat getPhoto
@@ -29,16 +73,19 @@ export function Galeri() {
   // apa adanya (mode lokal / sebelum resolve selesai).
   const [lbImages, setLbImages] = useState<{ src: string; alt: string; caption: string }[] | null>(null)
   const openLightbox = async (i: number) => {
+    // Hanya foto halaman ini yang di-resolve — bukan seluruh galeri.
+    const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
     setLightboxIdx(i)
-    const resolved = await resolvePhotoUrls(items.map((it) => ({ id: it.photo.id, photoIndex: it.photo.photoIndex, rawPhotoUrl: it.photo.url, isShortlisted: false })))
-    setLbImages(resolved.map((p, j) => ({ src: p.rawPhotoUrl, alt: items[j].name, caption: `${items[j].name} · No. Peserta ${padNumber(items[j].number ?? 0)} · Foto ke-${p.photoIndex}` })))
+    const resolved = await resolvePhotoUrls(pageItems.map((it) => ({ id: it.photo.id, photoIndex: it.photo.photoIndex, rawPhotoUrl: it.photo.url, isShortlisted: false })))
+    setLbImages(resolved.map((p, j) => ({ src: p.rawPhotoUrl, alt: pageItems[j].name, caption: `${pageItems[j].name} · No. Peserta ${padNumber(pageItems[j].number ?? 0)} · Foto ke-${p.photoIndex}` })))
   }
 
   // m28: galeri publik hanya menampilkan peserta yang sudah diposting
   // (PUBLISHED ke atas) — peserta REGISTERED yang belum diposting tidak
   // tampil, sama seperti filter server listGallery. Diurutkan berdasarkan
   // nomor peserta lalu nomor foto (m20: sebelumnya urutan mentah state).
-  const galleryRegs = useMemo(() => state.registrations
+  const galleryRegs = useMemo(() => [...state.registrations, ...(fetched[eventId] ?? [])]
+    .filter((r, idx, arr) => arr.findIndex((x) => x.id === r.id) === idx)
     .filter((r) => r.eventId === eventId && isApprovedStatus(r.status) && r.status !== 'REGISTERED')
     .sort((a, b) => (a.participantNumber ?? Number.MAX_SAFE_INTEGER) - (b.participantNumber ?? Number.MAX_SAFE_INTEGER))
     .map((r) => ({
@@ -47,7 +94,7 @@ export function Galeri() {
       childFullName: r.childFullName,
       category: r.category,
       photos: [...r.photos].sort((x, y) => x.photoIndex - y.photoIndex).map((p) => ({ id: p.id, photoIndex: p.photoIndex, url: p.rawPhotoUrl })),
-    })), [state.registrations, eventId])
+    })), [state.registrations, fetched, eventId])
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -63,6 +110,10 @@ export function Galeri() {
     KIDS: galleryRegs.filter((r) => r.category === 'KIDS').reduce((s, r) => s + r.photos.length, 0),
     OPEN: galleryRegs.filter((r) => r.category === 'OPEN').reduce((s, r) => s + r.photos.length, 0),
   }), [galleryRegs])
+
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const pageItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   return (
     <div className="mx-auto max-w-6xl space-y-3">
@@ -90,33 +141,44 @@ export function Galeri() {
         />
         <div className="relative mb-3">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama anak atau nomor peserta…" aria-label="Cari foto peserta" />
+          <Input className="pl-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Cari nama anak atau nomor peserta…" aria-label="Cari foto peserta" />
         </div>
         {/* m26: 2 kolom di HP (sebelumnya 3 — thumbnail terlalu kecil);
             m19: foto tampil UTUH tanpa crop (object-contain dalam bingkai
             persegi, bukan object-cover 4:5 yang memotong foto). */}
+        {fetching && <p role="status" className="mb-2 text-xs text-slate-500">Memuat galeri event ini dari server…</p>}
+        {fetchError && <p role="alert" className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{fetchError} <button type="button" className="font-bold underline" onClick={() => setFetched((prev) => { const n = { ...prev }; delete n[eventId]; return n })}>Coba lagi</button></p>}
         {items.length === 0 ? (
           <EmptyState icon={<GalleryVerticalEnd size={28} />} title={query ? 'Tidak ditemukan' : 'Belum ada foto'} description={query ? `Tidak ada foto yang cocok dengan “${query}”.` : category !== 'ALL' ? `Belum ada foto kategori ${categoryLabel(category as 'BABY' | 'KIDS' | 'OPEN')} yang diposting di event ini.` : 'Foto akan tampil setelah diposting panitia.'} />
         ) : (
-          <div key={`${category}-${query}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
-            {items.map((item, i) => (
+          <>
+          <div key={`${category}-${query}-${safePage}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
+            {pageItems.map((item, i) => (
               <button key={item.photo.id} onClick={() => void openLightbox(i)} aria-label={`Lihat foto ${item.name} nomor ${padNumber(item.number ?? 0)}`} className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-left transition-colors duration-200 hover:border-brand-200">
                 <span className="block aspect-square overflow-hidden bg-[var(--surface-alt)]">
                   {/* C3: foto lewat proksi getPhoto (PhotoImg), bukan URL mentah. */}
                   <PhotoImg photoId={item.photo.id} src={item.photo.url} alt={item.name} className="h-full w-full object-contain" />
                 </span>
                 <span className="block px-2 py-1.5">
-                  <span className="block truncate text-xs font-semibold text-slate-800">{item.name}</span>
+                  <span className="block break-words text-xs font-semibold leading-snug text-slate-800">{item.name}</span>
                   <span className="block text-[10px] text-[var(--dim)]">Peserta {padNumber(item.number ?? 0)} · Foto {item.photo.photoIndex}</span>
                 </span>
               </button>
             ))}
           </div>
+          {pageCount > 1 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-40">Sebelumnya</button>
+              <span className="text-xs font-semibold text-slate-600">Halaman {safePage} dari {pageCount} · {items.length} foto</span>
+              <button type="button" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)} className="btn btn-ghost px-3 py-1.5 text-xs disabled:opacity-40">Berikutnya</button>
+            </div>
+          )}
+          </>
         )}
       </Card>
 
       <Lightbox
-        images={lbImages ?? items.map((item) => ({ src: item.photo.url, alt: item.name, caption: `${item.name} · No. Peserta ${padNumber(item.number ?? 0)} · Foto ke-${item.photo.photoIndex}` }))}
+        images={lbImages ?? pageItems.map((item) => ({ src: item.photo.url, alt: item.name, caption: `${item.name} · No. Peserta ${padNumber(item.number ?? 0)} · Foto ke-${item.photo.photoIndex}` }))}
         index={lightboxIdx}
         onClose={() => { setLightboxIdx(null); setLbImages(null) }}
         onIndex={setLightboxIdx}

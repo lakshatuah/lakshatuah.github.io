@@ -134,7 +134,7 @@ function ShippingProofButton({ w, childName, participantNumber }: {
 }
 
 export function Pengiriman() {
-  const { state, setActiveEvent, gasError, gasRefresh, updateWinner, deleteWinner, getTestimonialLink, regenerateTestimonialToken } = useStore()
+  const { state, setActiveEvent, gasError, gasRefresh, updateWinner, deleteWinner, getTestimonialLink, regenerateTestimonialToken, saveAntiZonkShipping } = useStore()
   const toast = useToast()
   const isOwner = state.currentRole === 'OWNER'
   // Pilihan event satu sumber global (activeEventId) — pemilih halaman
@@ -161,18 +161,16 @@ export function Pengiriman() {
   // Label pengiriman (2026-12-12): pemenang terpilih untuk dicetak.
   const [labelSelected, setLabelSelected] = useState<Set<string>>(new Set())
   const [tab, setTab] = useState<'pemenang' | 'antizonk' | 'label'>('pemenang')
-  // Catatan kirim piala Anti Zonk peserta berbayar (bukan pemenang):
-  // resi + terkirim per pendaftaran, tersimpan di perangkat staf ini.
-  const [azShip, setAzShip] = useState<Record<string, { resi: string; sent: boolean }>>(() => {
-    try { return JSON.parse(localStorage.getItem('laksha-az-shipping') ?? '{}') } catch { return {} }
-  })
-  const saveAzShip = (regId: string, patch: Partial<{ resi: string; sent: boolean }>) => {
-    setAzShip((prev) => {
-      const next = { ...prev, [regId]: { ...prev[regId], ...patch } }
-      try { localStorage.setItem('laksha-az-shipping', JSON.stringify(next)) } catch { /* abaikan */ }
-      return next
-    })
-  }
+  // Resi Anti Zonk tersimpan di SERVER (updateAntiZonkShipping) — bukan
+  // lagi catatan lokal perangkat. Draft ketikan per peserta di state
+  // ini; nilai server dari registration.antiZonkResi/antiZonkSent.
+  // Catatan lokal lama hanya dipakai sebagai isian awal bila server
+  // masih kosong, ditandai belum tersimpan.
+  const [azDraft, setAzDraft] = useState<Record<string, { resi: string; sent: boolean }>>({})
+  const [azSaving, setAzSaving] = useState('')
+  const legacyAz = (() => {
+    try { return JSON.parse(localStorage.getItem('laksha-az-shipping') ?? '{}') as Record<string, { resi: string; sent: boolean }> } catch { return {} }
+  })()
   const winners = state.winners.filter((w) => w.eventId === eventId)
   const event = getEvent(state.events, eventId)
   // Label hanya dari alamat terstruktur lengkap; yang belum lengkap
@@ -537,7 +535,7 @@ export function Pengiriman() {
       </div>
       <div className={tab === 'antizonk' ? '' : 'hidden'}>
       <Card dense className="print:hidden">
-        <SectionTitle dense title="Pengiriman Piala Anti Zonk" subtitle="Peserta berbayar paket berpiala yang berhak menerima piala — catat resi dan status terkirimnya di sini" />
+        <SectionTitle dense title="Pengiriman Piala Anti Zonk" subtitle="Peserta berbayar paket berpiala — resi dan status terkirim tersimpan di server, sama di semua perangkat staf" />
         {(() => {
           const azRegs = state.registrations.filter((r) => r.eventId === eventId && r.status !== 'REJECTED' && r.status !== 'PENDING_VERIFY'
             && (event?.packages.find((pk) => pk.id === r.packageId)?.includesTrophy))
@@ -546,21 +544,32 @@ export function Pengiriman() {
             <div className="space-y-2">
               {azRegs.map((r) => {
                 const pkg = event?.packages.find((pk) => pk.id === r.packageId)
-                const rec = azShip[r.id] ?? { resi: '', sent: false }
+                const serverRec = { resi: r.antiZonkResi ?? '', sent: !!r.antiZonkSent }
+                const legacy = !serverRec.resi && !serverRec.sent ? legacyAz[r.id] : undefined
+                const rec = azDraft[r.id] ?? legacy ?? serverRec
+                const dirty = rec.resi !== serverRec.resi || rec.sent !== serverRec.sent
                 return (
                   <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] p-2.5">
                     <div className="min-w-0 flex-1 basis-40">
-                      <p className="truncate text-sm font-bold text-slate-900">#{padNumber(r.participantNumber ?? 0)} {r.childFullName}</p>
+                      <p className="break-words text-sm font-bold leading-snug text-slate-900">#{padNumber(r.participantNumber ?? 0)} {r.childFullName}</p>
                       <p className="text-[11px] text-slate-500">{pkg?.packageName}{pkg?.trophyText ? ` · ${pkg.trophyText}` : ''}</p>
                     </div>
                     <Input aria-label={`Nomor resi piala ${r.childFullName}`} placeholder="Nomor resi" value={rec.resi}
-                      onChange={(e) => saveAzShip(r.id, { resi: e.target.value })} className="w-36" />
+                      onChange={(e) => setAzDraft((prev) => ({ ...prev, [r.id]: { ...rec, resi: e.target.value } }))} className="w-36" />
                     <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                       <input type="checkbox" className="h-4 w-4 accent-[#7c1d3e]" checked={rec.sent}
-                        onChange={(e) => saveAzShip(r.id, { sent: e.target.checked })} />
+                        onChange={(e) => setAzDraft((prev) => ({ ...prev, [r.id]: { ...rec, sent: e.target.checked } }))} />
                       Terkirim
                     </label>
-                    <Badge tone={rec.sent ? 'green' : 'amber'}>{rec.sent ? 'Terkirim' : 'Belum dikirim'}</Badge>
+                    <Badge tone={serverRec.sent ? 'green' : 'amber'}>{serverRec.sent ? 'Terkirim (server)' : 'Belum dikirim'}</Badge>
+                    {dirty && <Badge tone="amber">Belum tersimpan</Badge>}
+                    <Button size="sm" disabled={!dirty || azSaving === r.id} onClick={async () => {
+                      setAzSaving(r.id)
+                      const res = await saveAntiZonkShipping(r.id, rec.resi, rec.sent)
+                      setAzSaving('')
+                      toast(res.message, res.ok ? 'success' : 'error')
+                      if (res.ok) setAzDraft((prev) => { const n = { ...prev }; delete n[r.id]; return n })
+                    }}>{azSaving === r.id ? 'Menyimpan…' : 'Simpan ke server'}</Button>
                   </div>
                 )
               })}

@@ -155,7 +155,7 @@ export function Pemenang() {
                     </div>
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                    <span className="flex min-w-0 items-center gap-1 text-[11px] text-slate-400"><Trophy size={12} className="shrink-0" /> <span className="truncate">Tema: {event?.theme}</span></span>
+                    <span className="flex min-w-0 items-center gap-1 text-[11px] text-slate-400"><Trophy size={12} className="shrink-0" /> <span className="break-words">Tema: {event?.theme}</span></span>
                     {hasCert(w) && <Button size="sm" variant="ghost" className="shrink-0" onClick={async () => {
                       // C3: foto sertifikat di-resolve lewat getPhoto dari
                       // selectedPhotoId — selectedPhotoUrl kosong di GAS.

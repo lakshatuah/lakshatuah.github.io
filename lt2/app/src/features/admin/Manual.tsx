@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { UserPlus } from 'lucide-react'
 import { UploadPhotoGrid } from '../../components/UploadPhotoGrid'
 import { useStore } from '../../store/store'
-import { Button, Card, ConfirmDialog, Input, SectionTitle, Select } from '../../components/ui'
+import { Badge, Button, Card, ConfirmDialog, Input, SectionTitle, Select } from '../../components/ui'
+import { eventStatusTone, publicEventStatusLabel } from '../../lib/publicEvent'
+import { catalogPackageCode } from '../../lib/gasMap'
+import { normalizePaymentMethodType } from '../../lib/paymentMethod'
 import { BirthDateInput } from '../../features/public/Daftar'
 import { useToast } from '../../components/ui'
 import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, enabledCategoriesOf, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateBirthDate, validateWaNumber } from '../../lib/utils'
@@ -11,7 +14,7 @@ import type { Registration, RegistrationPhoto } from '../../types'
 const PAYMENT_METHODS: Registration['paymentMethod'][] = ['QRIS', 'TRANSFER', 'EWALLET']
 
 export function Manual() {
-  const { state, submitManualRegistrationAsync } = useStore()
+  const { state, submitManualRegistrationAsync, gasValidateCoupon, gasEnabled } = useStore()
   const toast = useToast()
   const event = state.events.find((e) => e.id === state.activeEventId)
     ?? state.events.find((e) => e.status === 'OPEN')
@@ -28,6 +31,10 @@ export function Manual() {
   const [whatsapp, setWhatsapp] = useState('')
   const [packageId, setPackageId] = useState<number>(event?.packages.find((p) => p.isActive)?.id ?? event?.packages[0]?.id ?? 0)
   const [paymentMethod, setPaymentMethod] = useState<Registration['paymentMethod']>('QRIS')
+  const [paymentMethodId, setPaymentMethodId] = useState<number>(0)
+  const [couponCode, setCouponCode] = useState('')
+  const [couponDiscount, setCouponDiscount] = useState(0)
+  const [couponMsg, setCouponMsg] = useState('')
   const [photos, setPhotos] = useState<string[]>([])
   const [proof, setProof] = useState('')
   const proofRef = useRef<HTMLInputElement>(null)
@@ -50,6 +57,9 @@ export function Manual() {
   const pkg = activePackages.find((p) => p.id === packageId) ?? activePackages[0]
   if (!pkg) return <Card><p className="text-sm text-slate-500">Paket pendaftaran belum tersedia untuk event ini.</p></Card>
   // M20: klasifikasi usia memakai tanggal BUKA event (bukan hari ini).
+  const ownerMethods = state.paymentMethods.filter((m) => m.eventId === event.id && m.isActive)
+  const selectedOwnerMethod = ownerMethods.find((m) => m.id === paymentMethodId) ?? ownerMethods[0]
+  const finalAmount = Math.max(0, pkg.price - couponDiscount)
   const enabledCategories = enabledCategoriesOf(event)
   const openEnabled = enabledCategories.includes('OPEN')
   const participantWord = openEnabled ? 'Peserta' : 'Anak'
@@ -95,27 +105,34 @@ export function Manual() {
     // MA-13/14: intake manual async via submitManualRegistrationAsync —
     // sukses hanya bila server menjawab ok; paymentMethodKind dipetakan
     // ke bentuk server (QRIS/Bank/E-Wallet).
-    const paymentMethodKind = paymentMethod === 'TRANSFER' ? 'Bank' : paymentMethod === 'EWALLET' ? 'E-Wallet' : 'QRIS'
+    const methodType = selectedOwnerMethod
+      ? normalizePaymentMethodType(selectedOwnerMethod.methodType, selectedOwnerMethod.label)
+      : paymentMethod
+    const paymentMethodKind = methodType === 'TRANSFER' ? 'Bank' : methodType === 'EWALLET' ? 'E-Wallet' : 'QRIS'
     const res = await submitManualRegistrationAsync({
       id: uid('reg'), eventId: event.id, childFullName: displayName, birthDate: birth,
       ageDisplay: age?.ageDisplay ?? '', category: age?.category ?? 'BABY',
       domicile: domicile.trim(), instagramHandle: `@${normalizeHandle(handle)}`, whatsappNumber: whatsapp.trim(),
       // BUG-1: kirim paket yang DITAMPILKAN (pkg), bukan state packageId —
       // packageId bisa basi bila event berganti sebelum Select disentuh.
-      packageId: pkg.id, originalAmount: pkg.price, discountAmount: 0, finalAmount: pkg.price, paymentMethod,
+      packageId: pkg.id, originalAmount: pkg.price, discountAmount: couponDiscount, finalAmount,
+      paymentMethod: methodType, paymentMethodId: selectedOwnerMethod?.id,
+      paymentMethodLabel: selectedOwnerMethod?.label,
       paymentProofUrl: proof || undefined, intakeSource: 'ADMIN_MANUAL', status: 'PENDING_VERIFY', isPostedToIg: false,
       createdAt: new Date().toISOString(), photos: regPhotos,
-    }, paymentMethodKind)
+    }, paymentMethodKind, couponCode.trim() || undefined)
     setSubmitting(false)
     if (!res.ok) { toast(res.message, 'error'); return }
     toast('Pendaftar manual ditambahkan ke antrean verifikasi.')
-    setName(''); setIsTwin(false); setTwinName(''); setBirth(''); setDomicile(''); setHandle(''); setWhatsapp(''); setPhotos([]); setProof('')
+    setName(''); setIsTwin(false); setTwinName(''); setBirth(''); setDomicile(''); setHandle(''); setWhatsapp(''); setPhotos([]); setProof(''); setCouponCode(''); setCouponDiscount(0); setCouponMsg('')
   }
 
   return (
     <div className="mx-auto max-w-4xl space-y-3">
       <Card>
-        <SectionTitle title="Input Manual (WA/DM)" subtitle="Daftarkan peserta yang mengirim berkas lewat WhatsApp atau DM Instagram" />
+        <SectionTitle title="Input Manual (WA/DM)" subtitle="Daftarkan peserta yang mengirim berkas lewat WhatsApp atau DM Instagram" action={
+          <Badge tone={eventStatusTone(event)}>Event Ke-{event.eventNumber} · {publicEventStatusLabel(event)}</Badge>
+        } />
         <label className="mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-gold-200 bg-gold-50/70 p-3">
           <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c1d3e]" checked={isTwin} onChange={(e) => setIsTwin(e.target.checked)} aria-label="Anak kembar — daftarkan sebagai satu" />
           <span className="min-w-0 flex-1">
@@ -139,9 +156,34 @@ export function Manual() {
             </Select>
             <p className="mt-1 text-[11px] font-semibold text-brand-700">Paket terpilih: {pkg.packageName} — {rupiah(pkg.price)} untuk {pkg.photoQuota} foto.</p>
           </div>
-          <Select label="Metode Pembayaran" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as Registration['paymentMethod'])}>
-            {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-          </Select>
+          {ownerMethods.length > 0 ? (
+            <Select label="Metode Pembayaran" value={selectedOwnerMethod?.id ?? ''} onChange={(e) => setPaymentMethodId(Number(e.target.value))}>
+              {ownerMethods.map((m) => <option key={m.id} value={m.id}>{m.label}{m.detail ? ` · ${m.detail}` : ''}</option>)}
+            </Select>
+          ) : (
+            <Select label="Metode Pembayaran" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as Registration['paymentMethod'])}>
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </Select>
+          )}
+          <div>
+            <div className="flex items-end gap-2">
+              <Input label="Kode kupon (opsional)" className="flex-1" value={couponCode} onChange={(e) => { setCouponCode(e.target.value); setCouponDiscount(0); setCouponMsg('') }} placeholder="Golden Ticket / Voucher" />
+              <Button variant="ghost" onClick={async () => {
+                const code = couponCode.trim()
+                if (!code) { setCouponMsg('Masukkan kode kupon dulu.'); return }
+                const catalog = (state.eventPackages ?? []).find((c) => c.eventId === event.id && catalogPackageCode(c.id) === pkg.packageCode)
+                if (gasEnabled) {
+                  const res = await gasValidateCoupon(code, catalog?.id ?? pkg.id)
+                  setCouponDiscount(res.ok ? Math.min(pkg.price, res.discount) : 0)
+                  setCouponMsg(res.ok ? `Kupon valid — potongan ${rupiah(Math.min(pkg.price, res.discount))}. Total ${rupiah(Math.max(0, pkg.price - res.discount))}.` : res.message)
+                } else {
+                  setCouponMsg('Validasi kupon memerlukan server; kode tetap dikirim saat simpan.')
+                }
+              }}>Cek kupon</Button>
+            </div>
+            {couponMsg && <p className="mt-1 break-words text-[11px] font-semibold text-brand-700">{couponMsg}</p>}
+            <p className="mt-1 text-[11px] text-slate-500">Total setelah kupon: <strong>{rupiah(finalAmount)}</strong> dari {rupiah(pkg.price)}.</p>
+          </div>
         </div>
         {age && <p className={`mt-3 text-sm ${age.eligible ? 'text-slate-500' : 'font-semibold text-rose-600'}`}>Kategori otomatis: <strong>{!enabledCategories.includes(age.category) ? <s>{categoryLabel(age.category)}</s> : categoryLabel(age.category)}</strong> · {age.ageDisplay}{age.eligible ? '' : ` · ${registrationAgeError(age, enabledCategories)}`}</p>}
       </Card>

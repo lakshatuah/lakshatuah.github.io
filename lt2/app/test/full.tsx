@@ -230,7 +230,10 @@ const demoState = (): AppState => {
   const events = [
     demoEvent(1, 1, 'ARCHIVED', 'Bebas'),
     demoEvent(2, 2, 'ANNOUNCED', 'Keluarga'),
-    demoEvent(3, 3, 'OPEN', 'Bebas'),
+    // Event OPEN demo tenggatnya jauh di masa depan: sesudah tenggat
+    // wizard memang tertutup jujur (review 2026-12-16), jadi fixture
+    // wizard tidak boleh bergantung tanggal jalan test.
+    { ...demoEvent(3, 3, 'OPEN', 'Bebas'), closeDate: '2099-01-01T00:00:00.000Z', announcementDate: '2099-01-10T00:00:00.000Z' },
     demoEvent(4, 4, 'DRAFT', 'Bebas'),
   ]
   const registrations: Registration[] = [
@@ -4622,9 +4625,13 @@ test('Cek Status: hasil pencarian "#001" menampilkan domisili, paket, dan harga'
     await act(async () => { await btn.props.onClick() })
     const text = textOf(r.toJSON())
     assert.ok(text.includes('Cinta Aulia'), 'nama peserta tidak tampil')
-    assert.ok(text.includes('Surabaya'), 'domisili tidak tampil')
-    assert.ok(text.includes('Reguler 3 Foto'), 'nama paket tidak tampil')
-    assert.ok(text.includes('Rp 30.000'), 'harga paket tidak tampil')
+    // Nomor saja = ringkasan (kontrak 2026-12-16): domisili/paket/harga
+    // TIDAK tampil sebelum verifikasi WA + tanggal lahir.
+    assert.equal(text.includes('Surabaya'), false, 'domisili tidak boleh tampil di ringkasan')
+    assert.equal(text.includes('Reguler 3 Foto'), false, 'nama paket tidak boleh tampil di ringkasan')
+    assert.equal(text.includes('Rp 30.000'), false, 'harga tidak boleh tampil di ringkasan')
+    assert.ok(text.includes('Ringkasan'), 'badge ringkasan tidak tampil')
+    assert.ok(text.includes('Buka Detail'), 'form buka detail WA+tanggal lahir tidak tampil')
     // Temuan review 2026-12-10: nama event harus tampil di tiap hasil
     // (nomor peserta dobel antar event) — bukan hanya "Event Ke-N" kecil.
     assert.ok(text.includes('Laksha Tuah Photo Contest Event Ke-3'), 'nama event harus tampil di kartu hasil')
@@ -5630,12 +5637,12 @@ test('Status: pencarian WA/IG/nomor peserta harus sama persis; nama anak tidak b
   // Nama anak sengaja tidak bisa dicari demi privasi peserta.
   const html = renderPublic('/public/status', Status)
   assert.ok(html.includes('Contoh: 081234567890'), 'contoh WA tidak ada')
-  assert.ok(html.includes('harus sama persis dengan data saat mendaftar') || html.includes('harus sama persis'), 'penjelasan exact-match tidak ada')
-  assert.ok(html.includes('pencarian nama anak tidak tersedia demi privasi peserta'), 'penjelasan privasi nama anak tidak ada')
+  assert.ok(html.includes('ringkasan saja') && html.includes('tanggal lahir'), 'penjelasan ringkas vs detail WA+tanggal lahir tidak ada')
+  assert.ok(html.includes('Pencarian nama anak tidak tersedia demi privasi'), 'penjelasan privasi nama anak tidak ada')
   assert.equal(html.includes('Cari berdasarkan nomor WhatsApp, akun Instagram, nama anak'), false, 'pencarian lama (nama anak) masih ada')
   assert.equal(html.includes('@cintaaulia'), false, 'contoh IG tidak boleh ada — pencarian IG belum didukung')
   assert.equal(html.includes('akun Instagram'), false, 'copy pencarian tidak boleh menyebut akun Instagram')
-  assert.ok(html.includes('Cari berdasarkan nomor WhatsApp'), 'copy pencarian harus menyebut nomor WhatsApp')
+  assert.ok(html.includes('Nomor peserta atau WhatsApp menampilkan ringkasan saja'), 'copy pencarian harus menyebut nomor WhatsApp/nomor peserta ringkas')
 })
 
 test('Galeri: urutan sesuai state, tab kategori berhitung, cari nama/nomor', () => {
@@ -5643,7 +5650,7 @@ test('Galeri: urutan sesuai state, tab kategori berhitung, cari nama/nomor', () 
   // dalam urutan state, dengan tab Semua/Baby/Kids yang menghitung FOTO.
   // Event default = Event Ke-2 (ANNOUNCED, pertama yang OPEN/ANNOUNCED):
   // Alya (BABY, 3 foto) + Bima (KIDS, 3 foto) = 6 foto.
-  const html = renderPublic('/public/galeri', Galeri)
+  const html = renderPublic('/public/galeri?event=2', Galeri)
   assert.ok(html.includes('Galeri Peserta'), 'judul galeri tidak ada')
   for (const label of ['Semua', 'Baby', 'Kids']) assert.ok(html.includes(label), `tab "${label}" tidak ada`)
   assert.ok(/Semua<span[^>]*>6<\/span>/.test(html), 'hitung Semua harus 6 foto')
@@ -8329,7 +8336,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v89'), 'CACHE sw.js belum naik ke v89')
+  assert.ok(sw.includes('laksha-tuah-v90'), 'CACHE sw.js belum naik ke v90')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -8508,7 +8515,7 @@ test('Verifikasi merender 6 tab berhitung + cari + sortir', () => {
   // Live (ui.tsx Tabs): label tab dan angka count dirender di <span>
   // terpisah, jadi 'Menunggu (2)' tidak pernah muncul — assert label dan
   // count-nya secara terpisah.
-  for (const marker of ['Antrean Verifikasi', 'Menunggu', 'Terdaftar', 'Diposting', 'Dinilai', 'Selesai', 'Ditolak', 'Cari nama, Instagram, atau domisili…', 'Terlama']) {
+  for (const marker of ['Antrean Verifikasi', 'Menunggu', 'Terdaftar', 'Diposting', 'Dinilai', 'Selesai', 'Ditolak', 'Cari nama, nomor peserta, WhatsApp, Instagram, atau domisili…', 'Terlama']) {
     assert.ok(html.includes(marker), `marker "${marker}" tidak ada`)
   }
   assert.ok(/Menunggu<span[^>]*>2<\/span>/.test(html), 'hitung tab Menunggu harus 2')
@@ -9920,10 +9927,13 @@ test('Cek Status: query "#001" dikirim sebagai participantNumber, WA sebagai wha
     assert.equal(body1.whatsappNumber, undefined)
     assert.equal(res1.length, 1, 'lookup #001 harus menemukan 1 pendaftaran')
     assert.equal(res1[0].registration.participantNumber, 1)
-    assert.equal(res1[0].registration.domicile, 'Temanggung', 'lookup harus membawa domisili')
-    assert.equal(res1[0].registration.instagramHandle, 'yy', 'lookup harus membawa IG')
-    assert.equal(res1[0].registration.packageName, 'Anti Zonk 10 Foto + Piala 2 Kaki', 'lookup harus membawa nama paket')
-    assert.equal(res1[0].registration.finalAmount, 185000, 'lookup harus membawa harga yang dibayar (amount)')
+    // Tanpa WA+tanggal lahir hasil dilucuti jadi ringkasan walau server
+    // lama masih mengirim detail.
+    assert.equal(res1[0].detailLevel, 'summary')
+    assert.equal(res1[0].registration.domicile, '', 'ringkasan tidak boleh membawa domisili')
+    assert.equal(res1[0].registration.instagramHandle, '', 'ringkasan tidak boleh membawa IG')
+    assert.equal(res1[0].registration.packageName, undefined, 'ringkasan tidak boleh membawa nama paket')
+    assert.equal(res1[0].registration.finalAmount, 0, 'ringkasan tidak boleh membawa harga')
     const res2 = await store.lookupStatus('081234567890')
     const body2 = JSON.parse(calls[1].body) as Record<string, unknown>
     assert.equal(body2.whatsappNumber, '081234567890')
@@ -10332,7 +10342,7 @@ test('wizardEventFor memakai event aktif bila OPEN (BUG-2)', () => {
   assert.equal(wizardEventFor(events, undefined)?.id, 3)
   assert.equal(wizardEventFor(events, 999)?.id, 3)
   // Dua event OPEN: event aktif menang atas OPEN pertama.
-  const two = [demoEvent(1, 1, 'OPEN', 'A'), demoEvent(2, 2, 'OPEN', 'B')]
+  const two = [demoEvent(1, 1, 'OPEN', 'A'), demoEvent(2, 2, 'OPEN', 'B')].map((e) => ({ ...e, closeDate: '2099-01-01T00:00:00.000Z' }))
   assert.equal(wizardEventFor(two, 2)?.id, 2)
   assert.equal(wizardEventFor(two, undefined)?.id, 1)
 })
@@ -10958,7 +10968,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v89'), 'CACHE sw.js belum naik ke v89')
+  assert.ok(sw.includes('laksha-tuah-v90'), 'CACHE sw.js belum naik ke v90')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -11696,7 +11706,7 @@ test('legal: syarat lomba jelas tanpa janji refund spesifik', () => {
   for (const wajib of ['Baby', 'Kids', 'foto asli', 'keputusan juri', 'hadiah']) {
     assert.ok(teks.toLowerCase().includes(wajib.toLowerCase()), `syarat tidak menyebut: ${wajib}`)
   }
-  assert.ok(/kebijakan panitia/i.test(teks), 'refund harus mengikuti kebijakan panitia')
+  assert.ok(/tidak dapat dibatalkan/i.test(teks) && /bukti pembayaran/i.test(teks), 'refund harus jelas proses dan batasnya')
   assert.equal(/refund (pasti|100%|penuh)/i.test(teks), false, 'syarat tidak boleh menjanjikan refund spesifik')
 })
 
@@ -11714,13 +11724,13 @@ test('legal: halaman privasi + syarat tampil dan tertaut di menu publik', () => 
 })
 
 
-test('kategori Open nonaktif tampil tercoret Segera Hadir di Beranda + Seleksi Bertahap penjurian tampil', () => {
+test('kategori Open nonaktif tampil tercoret Tidak dibuka di Beranda + Seleksi Bertahap penjurian tampil', () => {
   const beranda = renderToString(
     <MemoryRouter initialEntries={['/public/beranda']}>
       <StoreProvider><ToastProvider><Beranda /></ToastProvider></StoreProvider>
     </MemoryRouter>,
   )
-  assert.ok(beranda.includes('Segera Hadir'), 'label Segera Hadir kategori Open tidak tampil')
+  assert.ok(beranda.includes('Tidak dibuka di event ini'), 'label kategori mati tidak tampil')
   assert.ok(beranda.includes('<s>Open</s>'), 'nama Open tidak tercoret saat nonaktif')
   const penjurian = renderToString(
     <MemoryRouter initialEntries={['/owner/penjurian']}>

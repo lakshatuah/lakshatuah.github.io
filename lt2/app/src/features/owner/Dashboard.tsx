@@ -7,6 +7,7 @@ import { RefreshingPill, StatCardSkeleton } from '../../components/StatSkeleton'
 import { computeSetupStatus, defaultSetupProgress } from '../../lib/setupWizard'
 import { formatDate, isApprovedStatus, rupiah, eventStatusLabel } from '../../lib/utils'
 import { couponViews } from '../../lib/couponView'
+import { ChangelogCard } from '../../components/ChangelogCard'
 import type { AppState } from '../../types'
 
 /** Hitungan "sudah terverifikasi" SATU definisi untuk semua dashboard
@@ -117,7 +118,7 @@ export function Dashboard() {
   const omzet = state.registrations.filter((r) => isApprovedStatus(r.status)).reduce((s, r) => s + r.finalAmount, 0)
   const activeCoupons = couponViews(state).filter((c) => c.displayStatus === 'AKTIF').length
   const openEvent = state.events.find((e) => e.status === 'OPEN')
-  const pending = state.registrations.filter((r) => r.eventId === openEvent?.id && r.status === 'PENDING_VERIFY').length
+  const pending = state.registrations.filter((r) => r.status === 'PENDING_VERIFY' && (openEvent ? r.eventId === openEvent.id : true)).length
 
   // Wizard Setup Owner (2026-12-11): muat progres + status akun sekali saat
   // dashboard dibuka (guard di store membuat refresh lanjutan no-op kecuali
@@ -146,8 +147,8 @@ export function Dashboard() {
                   ? `${pending} pendaftar baru pada event berjalan`
                   : 'Pendaftar baru pada event berjalan — data diperbarui…'}
             </span>
-            <Link to={openEvent?.status === 'CLOSED_JUDGING' ? '/owner/penjurian' : '/owner/event'} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
-              Kelola sekarang <ArrowRight size={14} />
+            <Link to={openEvent?.status === 'CLOSED_JUDGING' ? '/owner/penjurian' : '/admin/verifikasi?tab=PENDING_VERIFY'} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+              {openEvent?.status === 'CLOSED_JUDGING' ? 'Kelola sekarang' : 'Buka Verifikasi'} <ArrowRight size={14} />
             </Link>
           </div>
         )}
@@ -269,6 +270,7 @@ export function Dashboard() {
           </div>
         </Card>
       </div>
+      <ChangelogCard />
     </div>
   )
 }

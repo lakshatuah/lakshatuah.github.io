@@ -6,6 +6,7 @@ import { Badge, Button, Card, Input, Select, Textarea, useToast } from '../../co
 import { TestimonialMedia } from '../../components/TestimonialMedia'
 import { OfflineBanner } from './OfflineBanner'
 import { isTestEventTitle } from '../../lib/utils'
+import { isRegistrationOpen } from '../../lib/publicEvent'
 import type { AppState } from '../../types'
 
 /**
@@ -42,7 +43,7 @@ export function Testimoni() {
   // CTA mengikuti status event: "Daftar" hanya ditawarkan saat ada event
   // yang pendaftarannya benar-benar terbuka; selain itu arahkan ke
   // halaman pemenang / cek status yang relevan.
-  const openEvent = state.events.find((e) => e.status === 'OPEN')
+  const openEvent = state.events.find((e) => isRegistrationOpen(e))
   const announcedEvent = state.events.find((e) => e.status === 'ANNOUNCED' || e.status === 'ARCHIVED')
   const cta = openEvent
     ? { to: '/public/daftar', label: 'Daftar Sekarang' }
@@ -123,9 +124,13 @@ export function Testimoni() {
             {approved.map((t) => (
               <Card key={t.id} className="relative flex flex-col p-3.5 md:p-4">
                 <Quote size={26} className="absolute right-4 top-4 text-brand-100" />
-                <div className="flex items-center gap-1 text-amber-400">
-                  {Array.from({ length: 5 }, (_, i) => <Star key={i} size={12} fill="currentColor" />)}
-                </div>
+                {typeof t.rating === 'number' && t.rating > 0 && (
+                  <div className="flex items-center gap-1 text-amber-400" aria-label={`Penilaian ${t.rating} dari 5 bintang`}>
+                    {Array.from({ length: 5 }, (_, i) => (
+                      <Star key={i} size={12} fill={i < Math.round(t.rating ?? 0) ? 'currentColor' : 'none'} className={i < Math.round(t.rating ?? 0) ? '' : 'text-slate-300'} />
+                    ))}
+                  </div>
+                )}
                 {t.mediaType && (
                   <TestimonialMedia testimonialId={t.id} mediaType={t.mediaType} alt={`Testimoni ${t.name}`} className="mt-3 h-56 w-full overflow-hidden rounded-xl bg-slate-100" />
                 )}
@@ -140,8 +145,8 @@ export function Testimoni() {
                     {t.name.charAt(0)}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-slate-800">{t.name}</p>
-                    <p className="truncate text-[11px] text-slate-500">{t.role} · {t.eventLabel}</p>
+                    <p className="break-words text-sm font-bold leading-snug text-slate-800">{t.name}</p>
+                    <p className="break-words text-[11px] leading-snug text-slate-500">{t.role} · {t.eventLabel}</p>
                   </div>
                 </div>
               </Card>

@@ -63,6 +63,7 @@ export function AsetPeserta() {
   const [filter, setFilter] = useState<ParticipantFolderFilter>('ALL')
   const [category, setCategory] = useState('ALL')
   const [openKeys, setOpenKeys] = useState<Set<string> | null>(null)
+  const [page, setPage] = useState(1)
   const [shareOpenKey, setShareOpenKey] = useState<string | null>(null)
   const [shareKind, setShareKind] = useState<ShareKind>('framed')
   const [shareChecked, setShareChecked] = useState<Record<string, boolean>>({})
@@ -80,8 +81,14 @@ export function AsetPeserta() {
   const visible = useMemo(() => filterParticipantFolders(folders, query, filter, category), [folders, query, filter, category])
   const orphans = useMemo(() => orphanFramedDesigns(approved, generated), [approved, generated])
   const searching = query.trim().length > 0 || filter !== 'ALL' || category !== 'ALL'
-  const effectiveOpen = openKeys ?? defaultOpenFolderKeys(folders)
-  const isOpen = (folder: ParticipantFolder) => searching || effectiveOpen.has(folder.key)
+  // Filter/cari TIDAK membuka semua folder (100 peserta = halaman
+  // berat): folder tertutup kecuali dibuka manual; hasil dipaginasi.
+  const effectiveOpen = openKeys ?? (searching ? new Set<string>() : defaultOpenFolderKeys(folders))
+  const isOpen = (folder: ParticipantFolder) => effectiveOpen.has(folder.key)
+  const PAGE_SIZE = 20
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const pageFolders = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   if (!template) return <Card><p className="text-sm text-slate-500">Template frame peserta belum tersedia.</p></Card>
 
@@ -364,20 +371,20 @@ export function AsetPeserta() {
                 <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => { setQuery(e.target.value); setPage(1); setOpenKeys(null) }}
                   placeholder="Cari nama, nomor, atau akun IG…"
                   aria-label="Cari folder peserta menurut nama atau nomor"
                   className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand-400"
                 />
               </div>
-              <Select value={filter} onChange={(e) => setFilter(e.target.value as ParticipantFolderFilter)} className="w-44" aria-label="Saring status folder peserta">
+              <Select value={filter} onChange={(e) => { setFilter(e.target.value as ParticipantFolderFilter); setPage(1); setOpenKeys(null) }} className="w-44" aria-label="Saring status folder peserta">
                 <option value="ALL">Semua status</option>
                 <option value="POSTED">Sudah diposting</option>
                 <option value="NOT_POSTED">Belum diposting</option>
                 <option value="FRAME_READY">Frame siap semua</option>
                 <option value="FRAME_INCOMPLETE">Frame belum lengkap</option>
               </Select>
-              <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-36" aria-label="Saring kategori peserta">
+              <Select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); setOpenKeys(null) }} className="w-36" aria-label="Saring kategori peserta">
                 <option value="ALL">Semua kategori</option>
                 <option value="BABY">Baby</option>
                 <option value="KIDS">Kids</option>
@@ -388,7 +395,7 @@ export function AsetPeserta() {
               <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Tidak ada folder peserta yang cocok. Coba kata kunci atau saringan lain.</p>
             ) : (
               <div className="space-y-2">
-                {visible.map((folder) => {
+                {pageFolders.map((folder) => {
                   const reg = folder.registration
                   const open = isOpen(folder)
                   const job = state.autoGenerateJobs?.[frameJobKey(reg.id)]
@@ -406,6 +413,7 @@ export function AsetPeserta() {
                               #{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}
                               <Badge tone={reg.category === 'BABY' ? 'purple' : reg.category === 'OPEN' ? 'amber' : 'blue'}>{categoryLabel(reg.category)}</Badge>
                               <Badge tone={folder.posted ? 'green' : 'slate'}>{folder.posted ? 'Sudah diposting' : 'Belum diposting'}</Badge>
+                              {folder.serverFrameReady && <Badge tone="green">Ber-frame siap (server)</Badge>}
                               {jobBadge && <Badge tone={jobBadge.tone}>{jobBadge.label}</Badge>}
                             </span>
                             <span className="block text-[11px] text-slate-500">
@@ -418,7 +426,7 @@ export function AsetPeserta() {
                       {open && (
                         <div className="space-y-3 p-3">
                           <div className="flex flex-wrap gap-2">
-                            <Button size="sm" variant="ghost" onClick={async () => toast(await copyCaption(reg) ? 'Caption baku SOP disalin.' : 'Gagal menyalin caption.', 'success')}><ClipboardCopy size={14} /> Caption</Button>
+                            <Button size="sm" variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption baku SOP disalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={14} /> Caption</Button>
                             <Button size="sm" variant="ghost" onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} disabled={folder.posted}>
                               {folder.posted ? <><Check size={14} /> Diposting</> : 'Tandai Posted'}
                             </Button>
@@ -469,7 +477,7 @@ export function AsetPeserta() {
                                   {sharing ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />} {webShareSupported ? 'Bagikan…' : 'Bagikan (unduh ZIP)'}
                                 </Button>
                                 <Button size="sm" variant="ghost" onClick={() => void shareFolder(folder, 'zip')} disabled={sharing}><Package size={14} /> Unduh ZIP</Button>
-                                <Button size="sm" variant="ghost" onClick={async () => toast(await copyCaption(reg) ? 'Caption tersalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', 'success')}><ClipboardCopy size={14} /> Salin caption</Button>
+                                <Button size="sm" variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption tersalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={14} /> Salin caption</Button>
                               </div>
                               <p className="text-[11px] leading-relaxed text-slate-500">Caption baku otomatis disalin saat membagikan/mengunduh. Web tidak bisa posting langsung ke Instagram atau mengisi caption otomatis: pilih Instagram di menu bagikan bila muncul, lalu tempel caption; bila menu bagikan tidak ada, foto diunduh sebagai ZIP untuk diunggah manual.</p>
                             </div>
@@ -538,6 +546,13 @@ export function AsetPeserta() {
                     </div>
                   )
                 })}
+              </div>
+            )}
+            {pageCount > 1 && (
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <Button size="sm" variant="ghost" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Sebelumnya</Button>
+                <span className="text-xs font-semibold text-slate-600">Halaman {safePage} dari {pageCount} · {visible.length} folder</span>
+                <Button size="sm" variant="ghost" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>Berikutnya</Button>
               </div>
             )}
             {orphans.length > 0 && (

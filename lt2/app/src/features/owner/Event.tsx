@@ -6,7 +6,8 @@ import { eventFormDirty, registrationDays, validateEventForm } from '../../lib/e
 import { canonicalEventTitle, eventNumberConflict, isValidEventNumber, nextEventNumber } from '../../lib/eventTitle'
 import { useStore } from '../../store/store'
 import { paymentMethodTypeLabel } from '../../lib/paymentMethod'
-import { Badge, Button, Card, Input, Modal, SectionTitle, Select, Textarea, Toggle, useFokusSorot } from '../../components/ui'
+import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, Select, Textarea, Toggle, useFokusSorot } from '../../components/ui'
+import { eventStatusTone, isRegistrationClosed, publicEventStatusLabel } from '../../lib/publicEvent'
 import { useToast } from '../../components/ui'
 import { ALL_CATEGORIES, categoryLabel, categoryRangeLabel, CRITERIA, enabledCategoriesOf, eventIg, eventWa, formatDate, formatWaDisplay, formatDateTimeWib, getEvent, eventStatusLabel, parseEnabledCategories, REQUIREMENTS, rupiah, wibDateInputValue, wibDateToIso } from '../../lib/utils'
 import type { Category, ContestEvent, EventStatus } from '../../types'
@@ -16,9 +17,6 @@ import {
 } from '../../lib/eventDelete'
 
 const statuses: EventStatus[] = ['DRAFT', 'OPEN', 'CLOSED_JUDGING', 'ANNOUNCED', 'ARCHIVED']
-const tone: Record<EventStatus, 'slate' | 'green' | 'amber' | 'blue' | 'purple'> = {
-  DRAFT: 'slate', OPEN: 'green', CLOSED_JUDGING: 'amber', ANNOUNCED: 'blue', ARCHIVED: 'purple',
-}
 
 export function Event() {
   const { state, saveEvent, createEvent, setEventStatus, duplicateEvent, setActiveEvent, deleteEventPreview, deleteEventStep } = useStore()
@@ -44,6 +42,7 @@ export function Event() {
   const [deleteTotalWork, setDeleteTotalWork] = useState(0)
   const [deleteStalled, setDeleteStalled] = useState(false)
   const deleteStopRef = useRef(false)
+  const [statusConfirm, setStatusConfirm] = useState<{ event: ContestEvent; next: EventStatus } | null>(null)
 
   const openDelete = async (e: ContestEvent) => {
     setDeleteTarget(e)
@@ -145,7 +144,7 @@ export function Event() {
             <Card key={e.id} className="p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-display text-lg font-bold text-slate-900">Event Ke-{e.eventNumber}</h3>
-                <Badge tone={tone[e.status]}>{eventStatusLabel(e.status)}</Badge>
+                <Badge tone={eventStatusTone(e)}>{publicEventStatusLabel(e)}</Badge>
                 {state.activeEventId === e.id && <Badge tone="green">Sedang dikelola</Badge>}
               </div>
               <p className="mt-1 text-sm text-slate-600">Tema <strong className="text-slate-800">{e.theme}</strong> · {ALL_CATEGORIES.map((c) => enabledCategoriesOf(e).includes(c) ? categoryLabel(c) : null).filter(Boolean).join(' + ') || 'Belum ada kategori aktif'}</p>
@@ -159,7 +158,10 @@ export function Event() {
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" onClick={() => openEdit(e)}><Pencil size={14} /> Edit Event</Button>
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">Status
-                  <Select aria-label={`Status Event Ke-${e.eventNumber}`} value={e.status} onChange={async (ev) => { const res = await setEventStatus(e.id, ev.target.value as EventStatus); toast(res.message, res.ok ? 'success' : 'error') }} className="w-40">
+                  <Select aria-label={`Status Event Ke-${e.eventNumber}`} value={e.status} onChange={(ev) => {
+                    const next = ev.target.value as EventStatus
+                    if (next !== e.status) setStatusConfirm({ event: e, next })
+                  }} className="w-40">
                     {statuses.map((s) => <option key={s} value={s}>{eventStatusLabel(s)}</option>)}
                   </Select>
                 </label>
@@ -193,6 +195,34 @@ export function Event() {
         </div>
       </Card>
 
+      <ConfirmDialog
+        open={!!statusConfirm}
+        title={statusConfirm ? `Ubah status Event Ke-${statusConfirm.event.eventNumber}?` : ''}
+        message={statusConfirm ? (() => {
+          const { event: ev, next } = statusConfirm
+          const peserta = state.registrations.filter((r) => r.eventId === ev.id && r.status !== 'REJECTED').length
+          const pending = state.registrations.filter((r) => r.eventId === ev.id && r.status === 'PENDING_VERIFY').length
+          const dampak: Record<EventStatus, string> = {
+            DRAFT: 'Event disembunyikan dari publik dan pendaftaran tertutup.',
+            OPEN: isRegistrationClosed({ ...ev, status: 'OPEN', registrationClosed: false })
+              ? `Wizard tetap tertutup karena tenggat tutup ${formatDate(ev.closeDate)} sudah lewat — perpanjang tanggal tutup di Edit Event agar pendaftaran benar-benar membuka lagi.`
+              : 'Pendaftaran publik dibuka dan wizard Daftar bisa dipakai peserta.',
+            CLOSED_JUDGING: 'Pendaftaran ditutup dan event masuk tahap penjurian; peserta memantau lewat Cek Status/Galeri.',
+            ANNOUNCED: 'Pemenang ditampilkan ke publik dan pemenang bisa mengisi alamat pengiriman di Cek Status.',
+            ARCHIVED: 'Event jadi arsip; pendaftaran tertutup dan event tidak lagi jadi event berjalan.',
+          }
+          return `Status berubah dari ${publicEventStatusLabel(ev)} menjadi ${eventStatusLabel(next)}. ${dampak[next]} Saat ini ada ${peserta} peserta (${pending} menunggu verifikasi). Pengumuman terjadwal ${formatDate(ev.announcementDate)}.`
+        })() : ''}
+        confirmLabel="Ya, ubah status"
+        onClose={() => setStatusConfirm(null)}
+        onConfirm={async () => {
+          if (!statusConfirm) return
+          const { event: ev, next } = statusConfirm
+          setStatusConfirm(null)
+          const res = await setEventStatus(ev.id, next)
+          toast(res.message, res.ok ? 'success' : 'error')
+        }}
+      />
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Buat Event Baru">
         <div className="space-y-3">
           <Input label="Nomor Event" type="number" min={1} value={newNumber} onChange={(e) => setNewNumber(Number(e.target.value))} error={!isValidEventNumber(newNumber) ? 'Nomor event harus bilangan bulat mulai dari 1.' : eventNumberConflict(state.events, newNumber) ? `Nomor Event Ke-${newNumber} sudah dipakai event lain — pilih nomor lain.` : undefined} hint={isValidEventNumber(newNumber) ? `Judul otomatis: ${canonicalEventTitle(newNumber)} — judul mengikuti nomor, tidak diketik bebas.` : undefined} />
@@ -371,7 +401,7 @@ export function Event() {
                           </p>
                         )}
                       </div>
-                      <Badge tone={active ? 'green' : 'slate'}>{active ? 'Aktif' : 'Segera Hadir'}</Badge>
+                      <Badge tone={active ? 'green' : 'slate'}>{active ? 'Aktif' : 'Tidak dibuka'}</Badge>
                     </div>
                   )
                 })}

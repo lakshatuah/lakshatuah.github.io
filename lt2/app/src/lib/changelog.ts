@@ -27,10 +27,24 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121601
+export const WEBAPP_REVISION = 2026121602
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: 'webapp-2026-12-16-perbaikan-review',
+    date: '2026-12-16',
+    scope: 'webapp',
+    version: WEBAPP_VERSION_LABEL,
+    title: 'Perbaikan review: pendaftaran ditutup jujur, Cek Status ringkas/detail, resi Anti Zonk server',
+    items: [
+      'Sesudah tenggat tutup, Beranda/Daftar/Galeri jujur menampilkan "Pendaftaran ditutup" dengan tanggal pengumuman; wizard tidak jalan dan membuka lagi otomatis bila Owner memperpanjang tanggal tutup.',
+      'Cek Status nomor hanya ringkasan; detail lengkap dan form alamat pemenang dibuka dengan nomor WhatsApp + tanggal lahir anak, alamat tersimpan tampil kembali.',
+      'Status ber-frame dan e-sertifikat mengikuti data server; resi Anti Zonk tersimpan di server.',
+      'Aset tidak membuka semua folder saat cari/filter dan berpaginasi; Keuangan mengikuti pemilih event; galeri event lama dimuat dan berpaginasi.',
+      'Prompt versi baru, judul/manifest benar, dan Catatan Perubahan dari backend tampil di dashboard Owner dan Admin.',
+    ],
+  },
   {
     id: 'webapp-2026-12-16-folder-peserta',
     date: '2026-12-16',

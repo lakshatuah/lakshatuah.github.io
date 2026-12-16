@@ -60,6 +60,46 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {})
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then((reg) => {
+      const promptUpdate = (worker: ServiceWorker) => {
+        if (document.getElementById('laksha-sw-update')) return
+        const bar = document.createElement('div')
+        bar.id = 'laksha-sw-update'
+        bar.setAttribute('role', 'alert')
+        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:9999;display:flex;gap:10px;align-items:center;justify-content:space-between;background:#5e142e;color:#fff;border-radius:14px;padding:10px 12px;font:600 13px Inter,system-ui,sans-serif;box-shadow:0 16px 34px -16px rgba(0,0,0,.55)'
+        const text = document.createElement('span')
+        text.textContent = 'Versi baru Laksha Tuah tersedia.'
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.textContent = 'Perbarui sekarang'
+        btn.style.cssText = 'background:#f2c94c;color:#5e142e;border:0;border-radius:10px;padding:8px 12px;font-weight:800;cursor:pointer;white-space:nowrap'
+        btn.onclick = () => {
+          btn.disabled = true
+          btn.textContent = 'Memperbarui…'
+          worker.postMessage({ type: 'SKIP_WAITING' })
+        }
+        const close = document.createElement('button')
+        close.type = 'button'
+        close.textContent = 'Nanti'
+        close.style.cssText = 'background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:10px;padding:8px 10px;font-weight:700;cursor:pointer'
+        close.onclick = () => bar.remove()
+        bar.append(text, btn, close)
+        document.body.appendChild(bar)
+      }
+      if (reg.waiting && navigator.serviceWorker.controller) promptUpdate(reg.waiting)
+      reg.addEventListener('updatefound', () => {
+        const worker = reg.installing
+        if (!worker) return
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) promptUpdate(worker)
+        })
+      })
+      let reloading = false
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloading) return
+        reloading = true
+        window.location.reload()
+      })
+    }).catch(() => {})
   })
 }

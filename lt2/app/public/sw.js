@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v89'
+const CACHE = 'laksha-tuah-v90'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 
 self.addEventListener('install', (event) => {
@@ -22,7 +22,8 @@ self.addEventListener('install', (event) => {
         } catch (e) { /* manifest tidak ada — shell saja */ }
         await cache.addAll(SHELL.concat(assets))
       })
-      .then(() => self.skipWaiting()),
+      // Tidak skipWaiting otomatis: versi baru menunggu persetujuan
+      // pengguna lewat prompt update di halaman (main.tsx).
   )
 })
 
@@ -128,4 +129,8 @@ self.addEventListener('fetch', (event) => {
         return response
       })),
   )
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
 })

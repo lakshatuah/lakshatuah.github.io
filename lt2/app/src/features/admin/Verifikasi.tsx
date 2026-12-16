@@ -279,7 +279,14 @@ export function Verifikasi() {
     const q = query.trim().toLowerCase()
     const filtered = eventRegs
       .filter((r) => r.status === tab)
-      .filter((r) => !q || r.childFullName.toLowerCase().includes(q) || r.instagramHandle.toLowerCase().includes(q) || r.domicile.toLowerCase().includes(q))
+      .filter((r) => {
+        if (!q) return true
+        const digits = q.replace(/\D/g, '')
+        return r.childFullName.toLowerCase().includes(q)
+          || r.instagramHandle.toLowerCase().includes(q)
+          || r.domicile.toLowerCase().includes(q)
+          || (digits.length > 0 && (String(r.participantNumber ?? '') === String(Number(digits)) || r.whatsappNumber.replace(/\D/g, '').includes(digits)))
+      })
     return [...filtered].sort((a, b) => (sortNewest
       ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()))
@@ -465,7 +472,7 @@ export function Verifikasi() {
         <div className="mb-3 flex items-center gap-2">
           <div className="relative flex-1">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <Input className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama, Instagram, atau domisili…" aria-label="Cari pendaftar" />
+            <Input className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama, nomor peserta, WhatsApp, Instagram, atau domisili…" aria-label="Cari pendaftar" />
           </div>
           <button
             type="button"
@@ -521,7 +528,7 @@ export function Verifikasi() {
                           <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}</Badge>
                           {coupon && <Badge tone="amber">{coupon.couponCode}</Badge>}
                           <span className="text-[11px] font-semibold text-slate-600">{rupiah(r.finalAmount)}</span>
-                          {frameBadge && <span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span>}
+                          {frameBadge ? <span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span> : r.frameReady ? <Badge tone="green">Ber-frame siap (server)</Badge> : null}
                         </div>
                       </div>
                     </div>
@@ -557,7 +564,7 @@ export function Verifikasi() {
                             ? <button onClick={() => openDetail(r)} aria-label={`Lihat detail ${r.childFullName}`} className="shrink-0 overflow-hidden rounded-xl border border-slate-200"><PhotoImg photoId={r.photos[0].id} src={r.photos[0].rawPhotoUrl} alt={`Foto pertama ${r.childFullName}`} className="h-12 w-10 object-cover" /></button>
                             : <span className="flex h-12 w-10 items-center justify-center rounded-xl bg-brand-50 font-display text-base font-bold text-brand-700">{r.childFullName.charAt(0)}</span>}
                         </td>
-                        <td className="py-2"><p className="font-semibold text-slate-800">{r.childFullName}</p><p className="text-xs text-slate-500">{r.instagramHandle} · {r.domicile}</p>{frameBadge && <p className="mt-1"><span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span></p>}</td>
+                        <td className="py-2"><p className="font-semibold text-slate-800">{r.childFullName}</p><p className="text-xs text-slate-500">{r.instagramHandle} · {r.domicile}</p>{frameBadge ? <p className="mt-1"><span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span></p> : r.frameReady ? <p className="mt-1"><Badge tone="green">Ber-frame siap (server)</Badge></p> : null}</td>
                         <td><Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}</Badge></td>
                         <td className="text-xs text-slate-600">{pkg?.packageName ?? '-'}<br /><span className="text-slate-500">{r.photos.length} foto · {r.intakeSource === 'ADMIN_MANUAL' ? 'Manual' : 'Portal'}</span></td>
                         <td className="font-semibold text-slate-700">{rupiah(r.finalAmount)}</td>
@@ -750,7 +757,7 @@ export function Verifikasi() {
       <ConfirmDialog
         open={!!approveTarget}
         title="Setujui pendaftaran ini?"
-        message={approveTarget ? `${approveTarget.childFullName}${approveTarget.participantNumber ? ` (#${padNumber(approveTarget.participantNumber)})` : ''} · Paket ${event?.packages.find((p) => p.id === approveTarget.packageId)?.packageName ?? '-'} akan disetujui dan mendapat nomor peserta. Pastikan foto, bukti bayar, dan klaim kupon sudah diperiksa.` : ''}
+        message={approveTarget ? `${approveTarget.childFullName}${approveTarget.participantNumber ? ` (#${padNumber(approveTarget.participantNumber)})` : ''} · Paket ${event?.packages.find((p) => p.id === approveTarget.packageId)?.packageName ?? '-'} · WA ${approveTarget.whatsappNumber || '-'} · IG ${approveTarget.instagramHandle || '-'} · Tanggal lahir ${approveTarget.birthDate || '-'} akan disetujui dan mendapat nomor peserta. Pastikan foto, bukti bayar, dan klaim kupon sudah diperiksa.` : ''}
         confirmLabel={approveTarget && busyId === approveTarget.id ? 'Memproses…' : 'Ya, setujui'}
         onClose={() => setApproveTarget(null)}
         onConfirm={() => { if (approveTarget) void approve(approveTarget) }}
@@ -814,7 +821,7 @@ export function Verifikasi() {
         onConfirm={() => void runBatch('APPROVE')}
       >
         <ul className="mt-3 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5 text-sm text-slate-700">
-          {selectedRegs.map((r) => <li key={r.id}>{r.childFullName}</li>)}
+          {selectedRegs.map((r) => <li key={r.id}>{r.childFullName} · WA {r.whatsappNumber || '-'} · IG {r.instagramHandle || '-'} · Lahir {r.birthDate || '-'}</li>)}
         </ul>
       </ConfirmDialog>
 

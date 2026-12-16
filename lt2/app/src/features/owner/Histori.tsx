@@ -75,7 +75,7 @@ export function Histori() {
               return (
                 <div className="space-y-3">
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <StatCard animate label="Pendaftar Disetujui" value={s.baby + s.kids + s.open} sub={s.categoryCounts.map((c) => `${categoryLabel(c.cat)} ${c.count}`).join(' · ') || 'Belum ada kategori aktif'} icon={<Users size={20} />} />
+                    <StatCard label="Pendaftar Disetujui" value={s.baby + s.kids + s.open} sub={s.categoryCounts.map((c) => `${categoryLabel(c.cat)} ${c.count}`).join(' · ') || 'Belum ada kategori aktif'} icon={<Users size={20} />} />
                     <StatCard label="Omzet Kotor" value={rupiah(s.omzet)} sub={`Reguler ${rupiah(s.regularOmzet)}`} icon={<ChartNoAxesCombined size={20} />} />
                     <StatCard label="Anti Zonk" value={rupiah(s.zonkOmzet)} sub="Promo piala" icon={<Coins size={20} />} />
                     <StatCard label="Total Hadiah Tunai (Prakiraan)" value={rupiah(s.prizes)} sub={`Komitmen semua slot · sudah jadi pemenang ${rupiah(s.prizesActual)}`} icon={<Coins size={20} />} />

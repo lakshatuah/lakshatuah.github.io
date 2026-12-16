@@ -6,6 +6,7 @@ import { Badge } from './ui'
 import { NavBadge, useAttentionItems } from './attention'
 import { attentionByRoute } from '../lib/attention'
 import { eventStatusLabel, isTestEventTitle } from '../lib/utils'
+import { isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../lib/publicEvent'
 import {
   dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive,
   offerHasDisplayType, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup,
@@ -183,7 +184,7 @@ const shortLabel: Record<string, string> = {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { state, storageError, session, signOut, setActiveEvent } = useStore()
+  const { state, storageError, session, signOut, setActiveEvent, gasError, gasStatus, gasRefresh, gasRefreshing } = useStore()
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -198,9 +199,7 @@ export function Layout({ children }: { children: ReactNode }) {
       ? 'OWNER'
       : 'PUBLIC'
   const nav = NAV[role]
-  const openEvent = state.events.find((e) => e.id === state.activeEventId)
-    ?? state.events.find((e) => e.status === 'OPEN')
-    ?? state.events[state.events.length - 1]
+  const openEvent = publicEventFor(state.events, state.activeEventId)
   // Cocok terpanjang: /admin/aset-semua tidak boleh tertangkap menu yang
   // rutenya awalan darinya (dulu header menampilkan "Aset Peserta").
   const activeLabel = [...nav]
@@ -288,7 +287,7 @@ export function Layout({ children }: { children: ReactNode }) {
   // (wizard/pembayaran tidak diganggu) dan tidak saat popup terbuka.
   const [offerPopupClosed, setOfferPopupClosed] = useState(false)
   const [offerBarClosed, setOfferBarClosed] = useState(false)
-  const promoEvent = openEvent && openEvent.status === 'OPEN' && !isTestEventTitle(openEvent.title)
+  const promoEvent = openEvent && isRegistrationOpen(openEvent) && !isTestEventTitle(openEvent.title)
     ? openEvent
     : undefined
   const liveOffer = role === 'PUBLIC' && promoEvent
@@ -322,7 +321,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
             <div>
               <p className="font-display text-sm font-bold leading-tight text-slate-900">Laksha Tuah</p>
-              <p className="text-[11px] font-medium text-[var(--dim)]">Photo Contest Studio</p>
+              <p className="text-[11px] font-medium text-[var(--dim)]">Photo Contest</p>
             </div>
           </div>
           <button className="app-press flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-brand-50 hover:text-brand-700 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Tutup menu"><X size={18} /></button>
@@ -335,7 +334,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <Badge tone={role === 'OWNER' ? 'amber' : role === 'ADMIN' ? 'blue' : 'green'}>
               {role === 'OWNER' && <Crown size={11} />}{roleLabel[role]}
             </Badge>
-            <span className="text-[11px] text-slate-500">{openEvent ? eventStatusLabel(openEvent.status) : ''}</span>
+            <span className="text-[11px] text-slate-500">{openEvent ? publicEventStatusLabel(openEvent) : ''}</span>
           </div>
         </div>
 
@@ -375,9 +374,9 @@ export function Layout({ children }: { children: ReactNode }) {
               </Link>
               <div className="flex items-center gap-2">
                 <span className="hidden text-[11px] text-slate-500 sm:inline">
-                  {openEvent?.status === 'OPEN' ? 'Pendaftaran dibuka' : 'Event'}
+                  {openEvent ? publicEventStatusLabel(openEvent) : 'Event'}
                 </span>
-                <Badge tone={openEvent?.status === 'OPEN' ? 'green' : 'amber'}>{openEvent ? `Event Ke-${openEvent.eventNumber}` : 'Belum ada event'}</Badge>
+                <Badge tone={openEvent && isRegistrationOpen(openEvent) ? 'green' : 'amber'}>{openEvent ? `Event Ke-${openEvent.eventNumber}` : 'Belum ada event'}</Badge>
                 {session ? (
                   <Link to={roleHome[session.role]} className="app-press relative inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-brand-800 sm:px-3" aria-label={`Kembali ke Ruang ${session.role === 'OWNER' ? 'Owner' : 'Admin'}`}>
                     {session.role === 'OWNER' ? <Crown size={12} /> : <Users size={12} />} Ruang {session.role === 'OWNER' ? 'Owner' : 'Admin'}
@@ -395,7 +394,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <div className="flex min-w-0 items-center gap-2.5">
                 <button className="app-press flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition hover:bg-brand-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Buka menu"><Menu size={22} /></button>
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] font-medium text-[var(--dim)]">Laksha Tuah Studio</p>
+                  <p className="truncate text-[11px] font-medium text-[var(--dim)]">Laksha Tuah Photo Contest</p>
                   <h1 className="truncate whitespace-nowrap font-display text-[15px] font-bold text-slate-900 md:text-lg">{activeLabel}</h1>
                 </div>
               </div>
@@ -440,6 +439,14 @@ export function Layout({ children }: { children: ReactNode }) {
             </>
           )}
         </header>
+        {role !== 'PUBLIC' && (gasError || gasStatus === 'error') && (
+          <div role="alert" className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium leading-relaxed text-rose-800 lg:mx-7 print:hidden">
+            <span className="min-w-0 flex-1"><strong>Gagal sinkron ke server:</strong> {gasError || 'Data terakhir di perangkat mungkin tidak terbaru.'} Perubahan belum tentu tersimpan di server.</span>
+            <button type="button" onClick={() => void gasRefresh()} disabled={gasRefreshing} className="app-press shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-800 ring-1 ring-rose-200 disabled:opacity-50">
+              {gasRefreshing ? 'Memuat ulang…' : 'Coba sinkron lagi'}
+            </button>
+          </div>
+        )}
         {storageError && (
           <div role="alert" className="mx-3 mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 lg:mx-7 print:hidden">
             {storageError}

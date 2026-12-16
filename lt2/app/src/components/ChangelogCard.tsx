@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, History } from 'lucide-react'
 import { Badge, Card, SectionTitle } from './ui'
 import { CHANGELOG, CHANGELOG_SCOPE_LABELS, WEBAPP_REVISION, WEBAPP_VERSION_LABEL, type ChangelogScope } from '../lib/changelog'
+import { useStore } from '../store/store'
 
 const scopeTone: Record<ChangelogScope, 'green' | 'blue' | 'purple'> = {
   webapp: 'green',
@@ -16,14 +17,20 @@ const scopeTone: Record<ChangelogScope, 'green' | 'blue' | 'purple'> = {
  * bootstrap supaya APK bisa mendeteksi perubahan webapp.
  */
 export function ChangelogCard() {
+  const { state } = useStore()
   const [open, setOpen] = useState(false)
-  const visible = open ? CHANGELOG : CHANGELOG.slice(0, 3)
+  // Satu sumber: changelog dari backend (bootstrap webapp.changelog),
+  // sama yang dibaca APK. Bundel lokal hanya cadangan backend lama/offline.
+  const backendEntries = state.webapp?.changelog?.filter((e) => e && e.id && Array.isArray(e.items))
+  const entries = backendEntries && backendEntries.length > 0 ? backendEntries : CHANGELOG
+  const revision = state.webapp?.revision ?? WEBAPP_REVISION
+  const visible = open ? entries : entries.slice(0, 3)
   return (
     <Card>
       <SectionTitle
         dense
         title="Catatan Perubahan"
-        subtitle={`${WEBAPP_VERSION_LABEL} · revisi ${WEBAPP_REVISION} — riwayat yang sama tampil di APK`}
+        subtitle={`${WEBAPP_VERSION_LABEL} · revisi ${revision} — dari backend, riwayat yang sama tampil di APK`}
         action={<History size={18} className="text-brand-500" />}
       />
       <div className="space-y-3">
@@ -48,7 +55,7 @@ export function ChangelogCard() {
         className="mt-3 flex min-h-11 items-center gap-1 text-xs font-bold text-brand-700"
       >
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        {open ? 'Sembunyikan riwayat lama' : `Lihat semua riwayat (${CHANGELOG.length} catatan)`}
+        {open ? 'Sembunyikan riwayat lama' : `Lihat semua riwayat (${entries.length} catatan)`}
       </button>
     </Card>
   )

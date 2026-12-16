@@ -11,6 +11,7 @@ import { belowPhotoQuotaMessage, categoryLabel, eventIg, eventIgLink, eventWa, e
 import { frameShareAvailability, frameShareFileName, frameShareText, frameVariantFromDesignId } from '../../lib/shareFrame'
 import { participantCertificateAvailability, PARTICIPANT_CERTIFICATE_PREDICATE, participantCertificateFileName } from '../../lib/participantCertificate'
 import { OfflineBanner } from './OfflineBanner'
+import { isRegistrationOpen, publicEventFor } from '../../lib/publicEvent'
 import { upgradeMaxAdditionalPhotos } from '../../lib/packageUpgrade'
 import { readLastRegistration } from '../../lib/lastRegistration'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
@@ -48,7 +49,7 @@ function isValidIdPhone(v: string): boolean {
  * COMPLETED. Alamat tersimpan tidak pernah ditampilkan sebagai teks di
  * halaman — hanya terisi di dalam field formulir milik pemenang sendiri.
  */
-function WinnerSection({ res, query: _query, onRefresh }: { res: StatusLookupResult; query: string; onRefresh: () => Promise<void> }) {
+function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: StatusLookupResult; query: string; onRefresh: () => Promise<void>; credentials?: { whatsappNumber: string; childBirthDate: string } | null }) {
   // ADAPTASI PORT (W3) — kolisi submitWinnerAddress: live
   // `(query, registrationId, { streetAddress, ... })` async; lt2
   // `(winnerId, wa, { addressLine, ... })` sinkron. winnerId dicari dari
@@ -63,6 +64,8 @@ function WinnerSection({ res, query: _query, onRefresh }: { res: StatusLookupRes
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [justSaved, setJustSaved] = useState(false)
+  const [authWa, setAuthWa] = useState(credentials?.whatsappNumber ?? res.registration.whatsappNumber ?? '')
+  const [authDob, setAuthDob] = useState(credentials?.childBirthDate ?? '')
   if (!info) return null
 
   const submit = async () => {
@@ -87,19 +90,19 @@ function WinnerSection({ res, query: _query, onRefresh }: { res: StatusLookupRes
     }
     setError('')
     setSaving(true)
-    const winner = state.winners.find((w) => w.registrationId === res.registration.id)
-    if (!winner) {
+    if (!authWa.trim() || !authDob) {
       setSaving(false)
-      setError('Data pemenang tidak ditemukan.')
+      setError('Isi nomor WhatsApp dan tanggal lahir anak untuk verifikasi pemenang.')
       return
     }
-    const result = await submitWinnerAddress(winner.id, res.registration.whatsappNumber, {
+    const winner = state.winners.find((w) => w.registrationId === res.registration.id)
+    const result = await submitWinnerAddress(winner?.id ?? res.registration.id, authWa.trim(), {
       recipientName: f.recipientName,
       addressLine: f.streetAddress,
       districtCity: f.districtCity,
       postalCode: f.postalCode,
       recipientPhone: f.recipientPhone,
-    })
+    }, authDob)
     setSaving(false)
     if (!result.ok) {
       setError(result.message)
@@ -159,7 +162,18 @@ function WinnerSection({ res, query: _query, onRefresh }: { res: StatusLookupRes
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 sm:px-4">
           <p className="flex items-center gap-1.5 text-[13px] font-bold text-emerald-800 sm:text-sm"><CheckCircle2 size={15} /> Alamat tersimpan — hadiah akan dikirim ke alamat ini</p>
           {info.addressSubmittedAt && (
-            <p className="mt-1 text-[12px] text-emerald-700 sm:text-[13px]">Terakhir disimpan {formatDate(info.addressSubmittedAt, true)}. Alamat lengkap hanya terlihat oleh panitia.</p>
+            <p className="mt-1 text-[12px] text-emerald-700 sm:text-[13px]">Terakhir disimpan {formatDate(info.addressSubmittedAt, true)}.</p>
+          )}
+          {(info.address ?? (justSaved ? form : null)) && (() => {
+            const a = info.address ?? form
+            return (
+              <p className="mt-1.5 break-words text-[12px] leading-relaxed text-emerald-900 sm:text-[13px]">
+                <strong>{a.recipientName}</strong> · {a.streetAddress} · {a.districtCity} {a.postalCode} · {a.recipientPhone}
+              </p>
+            )
+          })()}
+          {!info.address && !justSaved && (
+            <p className="mt-1 text-[12px] text-emerald-700">Alamat sudah tersimpan di server. Ketuk Ubah alamat untuk melihat dan memperbaruinya.</p>
           )}
           <Button size="sm" variant="ghost" className="mt-2.5" onClick={() => { setJustSaved(false); setEditing(true) }}>
             <Pencil size={13} /> Ubah alamat
@@ -184,6 +198,10 @@ function WinnerSection({ res, query: _query, onRefresh }: { res: StatusLookupRes
               <Input label="Kode pos" value={form.postalCode} onChange={(e) => setForm({ ...form, postalCode: e.target.value.replace(/\D/g, '').slice(0, 5) })} placeholder="5 digit angka" inputMode="numeric" />
             </div>
             <Input label="Nomor HP penerima" value={form.recipientPhone} onChange={(e) => setForm({ ...form, recipientPhone: e.target.value })} placeholder="Contoh: 081234567890" inputMode="tel" />
+          </div>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 rounded-xl border border-brand-100 bg-white/70 px-3 py-2.5 sm:grid-cols-2">
+            <Input label="Nomor WhatsApp saat mendaftar" value={authWa} onChange={(e) => setAuthWa(e.target.value)} placeholder="Contoh: 081234567890" inputMode="tel" />
+            <Input label="Tanggal lahir anak" type="date" value={authDob} onChange={(e) => setAuthDob(e.target.value)} />
           </div>
           {error && <p className="mt-2 text-[12px] font-medium text-rose-600" role="alert">{error}</p>}
           <div className="mt-2.5 flex flex-wrap gap-2">
@@ -470,7 +488,9 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
 
   return (
     <div className="mt-2.5 rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-3 sm:px-4">
-      <p className="flex items-center gap-1.5 text-[13px] font-bold text-brand-800 sm:text-sm"><Share2 size={15} /> Bagikan Frame Peserta</p>
+      <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-brand-800 sm:text-sm"><Share2 size={15} /> Bagikan Frame Peserta
+        {res.frameReady !== undefined && <Badge tone={res.frameReady ? 'green' : 'amber'}>{res.frameReady ? 'Ber-frame siap di server' : 'Ber-frame belum siap di server'}</Badge>}
+      </p>
       {availability.available ? (
         <>
           <p className="mt-1 text-[12px] leading-relaxed text-slate-600 sm:text-[13px]">
@@ -521,8 +541,10 @@ export function ParticipantCertificateSection({ res }: { res: StatusLookupResult
   const toast = useToast()
   const r = res.registration
   const [busy, setBusy] = useState(false)
-  if (!isApprovedStatus(r.status)) return null
-  const availability = participantCertificateAvailability(r.status)
+  if (!isApprovedStatus(r.status) && !res.certificateReady) return null
+  const availability = res.certificateReady
+    ? { available: true, reason: '' }
+    : participantCertificateAvailability(r.status)
 
   const onDownload = async () => {
     if (busy || !availability.available) return
@@ -557,7 +579,7 @@ export function ParticipantCertificateSection({ res }: { res: StatusLookupResult
       <p className="flex items-center gap-1.5 text-[13px] font-bold text-brand-800 sm:text-sm"><Award size={15} /> E-Sertifikat Peserta</p>
       <p className="mt-1 text-[12px] leading-relaxed text-slate-600 sm:text-[13px]">
         {availability.available
-          ? 'Foto sudah diposting panitia — unduh e-sertifikat peserta Event Ke-' + res.eventNumber + ' sebagai kenang-kenangan.'
+          ? 'E-sertifikat peserta Event Ke-' + res.eventNumber + ' siap — unduh sebagai kenang-kenangan.'
           : availability.reason}
       </p>
       <div className="mt-2.5">
@@ -933,6 +955,44 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
   )
 }
 
+/** Buka detail hasil ringkas: wajib WA + tanggal lahir anak persis. */
+function DetailUnlock({ res, initialWa, onUnlock }: {
+  res: StatusLookupResult
+  initialWa: string
+  onUnlock: (creds: { whatsappNumber: string; childBirthDate: string }) => Promise<void>
+}) {
+  const [wa, setWa] = useState(initialWa)
+  const [dob, setDob] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    if (!wa.trim() || !dob) { setError('Isi nomor WhatsApp dan tanggal lahir anak.'); return }
+    setError(''); setBusy(true)
+    try { await onUnlock({ whatsappNumber: wa.trim(), childBirthDate: dob }) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Verifikasi gagal. Periksa kembali isianmu.') }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="mt-3 rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-3 sm:px-4">
+      <p className="flex items-center gap-1.5 text-[13px] font-bold text-brand-800 sm:text-sm"><ShieldCheck size={15} /> Lihat detail pendaftaran</p>
+      <p className="mt-1 text-[12px] leading-relaxed text-slate-600 sm:text-[13px]">
+        Ini ringkasan saja. Foto, paket, pembayaran, frame, e-sertifikat, dan alamat pemenang
+        hanya dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak persis seperti saat mendaftar.
+      </p>
+      <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Input label="Nomor WhatsApp saat mendaftar" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="Contoh: 081234567890" inputMode="tel" />
+        <Input label="Tanggal lahir anak" type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
+      </div>
+      {error && <p className="mt-2 text-[12px] font-medium text-rose-600" role="alert">{error}</p>}
+      <Button size="sm" className="mt-2.5" onClick={() => void submit()} disabled={busy}>
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+        {busy ? 'Memverifikasi…' : 'Buka Detail'}
+      </Button>
+      <span className="sr-only">{res.registration.childFullName}</span>
+    </div>
+  )
+}
+
 export function Status() {
   const { state, lookupStatus, resolveTestimonialToken } = useStore()
   const toast = useToast()
@@ -950,6 +1010,7 @@ export function Status() {
   // Magic link testimoni (?t=...): hasil resolve menggantikan pencarian
   // biasa — form testimoni hanya muncul dari jalur ini.
   const [tokenMode, setTokenMode] = useState(false)
+  const [credentials, setCredentials] = useState<{ whatsappNumber: string; childBirthDate: string } | null>(null)
   const [tokenState, setTokenState] = useState<{ token: string; status: 'idle' | 'loading' | 'error'; message: string }>({ token: '', status: 'idle', message: '' })
 
   // Resolve sekali saat halaman dibuka lewat magic link.
@@ -1006,6 +1067,7 @@ export function Status() {
     const q = (override ?? query).trim()
     setSubmitted(q)
     setTokenMode(false)
+    setCredentials(null)
     if (!q) { setResults([]); return }
     // Temuan review 2026-12-10: "Data tidak ditemukan" sempat tampil
     // padahal pencarian masih jalan (~30 dtk). Hasil lama dibersihkan
@@ -1042,16 +1104,14 @@ export function Status() {
     }
     if (!submitted) return
     try {
-      setResults(await lookupStatus(submitted))
+      setResults(await lookupStatus(submitted, credentials ?? undefined))
     } catch {
       /* hasil lama tetap tampil */
     }
   }
 
   const activeStep = (status: Registration['status']) => stageIndex(status) + 1
-  const activeEvent = state.events.find((e) => e.id === state.activeEventId)
-    ?? state.events.find((e) => e.status === 'OPEN')
-    ?? state.events[state.events.length - 1]
+  const activeEvent = publicEventFor(state.events, state.activeEventId)
 
   return (
     <div className="mx-auto max-w-4xl space-y-2.5">
@@ -1060,7 +1120,7 @@ export function Status() {
         <Badge tone="amber"><Sparkles size={12} /> Lacak Pendaftaran</Badge>
         <h1 className="mt-1.5 font-display text-lg font-bold text-slate-900 sm:mt-2 sm:text-2xl">Cek Status Pendaftaran</h1>
         <p className="mt-0.5 max-w-xl text-[11px] leading-snug text-slate-500 sm:mt-1 sm:text-[13px] sm:leading-relaxed">
-          Cari berdasarkan nomor WhatsApp yang dipakai saat mendaftar, atau nomor peserta — harus sama persis.
+          Nomor peserta atau WhatsApp menampilkan ringkasan saja. Detail lengkap dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak.
         </p>
       </div>
 
@@ -1069,7 +1129,7 @@ export function Status() {
           <Input label="Nomor WhatsApp atau nomor peserta" className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void onSearch()} placeholder="Contoh: 081234567890 atau #001" />
           <div className="flex items-end"><Button onClick={() => void onSearch()} disabled={searching} className="w-full sm:w-auto"><Search size={16} /> {searching ? 'Mencari…' : 'Cari Status'}</Button></div>
         </div>
-        <p className="mt-2 text-[11px] leading-snug text-slate-400">Tekan Enter atau tombol Cari. Gunakan nomor WhatsApp persis seperti saat mendaftar, atau nomor peserta (contoh: #001) — pencarian nama anak tidak tersedia demi privasi peserta.</p>
+        <p className="mt-2 text-[11px] leading-snug text-slate-400">Tekan Enter atau tombol Cari. Pencarian nama anak tidak tersedia demi privasi. Notifikasi push hanya tersedia di aplikasi APK Laksha Tuah — di web, pantau halaman ini dan WhatsApp panitia.</p>
       </Card>
 
       {tokenState.status === 'loading' && (
@@ -1106,6 +1166,35 @@ export function Status() {
         {results.map((res) => {
           const r = res.registration
           const info = statusInfo[r.status]
+          if (res.detailLevel !== 'detail' && !tokenMode) {
+            const IconS = info.icon
+            return (
+              <Card key={r.id} className="p-3 sm:p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="break-words font-display text-base font-bold text-slate-900 sm:text-lg">{r.childFullName}</h3>
+                    <p className="mt-0.5 break-words text-[11px] text-slate-500 sm:text-xs">
+                      {[res.eventTitle || `Event Ke-${res.eventNumber}`, categoryLabel(r.category), r.participantNumber ? `Nomor peserta #${padNumber(r.participantNumber)}` : 'Nomor peserta belum terbit'].join(' · ')}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5">
+                    <Badge tone={info.tone}><IconS size={13} /> {info.label}</Badge>
+                    <Badge tone="slate">Ringkasan</Badge>
+                  </div>
+                </div>
+                <DetailUnlock
+                  res={res}
+                  initialWa={/^\+?\d[\d\s-]{7,}$/.test(submitted) && !/^#?\d{1,4}$/.test(submitted) ? submitted : ''}
+                  onUnlock={async (creds) => {
+                    const found = await lookupStatus(submitted, creds)
+                    if (found.length === 0) throw new Error('Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pendaftaran.')
+                    setCredentials(creds)
+                    setResults(found)
+                  }}
+                />
+              </Card>
+            )
+          }
           const Icon = info.icon
           const current = activeStep(r.status)
           return (
@@ -1201,6 +1290,7 @@ export function Status() {
                   res={res}
                   query={submitted}
                   onRefresh={refreshResults}
+                  credentials={credentials}
                 />
               )}
 
@@ -1254,7 +1344,7 @@ export function Status() {
         })}
       </div>
 
-      {!submitted && activeEvent?.status === 'OPEN' && (
+      {!submitted && activeEvent && isRegistrationOpen(activeEvent) && (
         <Card className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:p-4">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600 sm:h-10 sm:w-10"><Camera size={17} /></span>

@@ -9,14 +9,17 @@ import { ToastProvider } from './components/ui'
 import { RefreshingPill } from './components/StatSkeleton'
 import { Layout, roleHome } from './components/Layout'
 import { AttentionWatcher } from './components/attention'
-import { Login } from './features/Login'
-import { Beranda } from './features/public/Beranda'
-import { Daftar } from './features/public/Daftar'
-import { Status } from './features/public/Status'
-import { Galeri } from './features/public/Galeri'
-import { Pemenang } from './features/public/Pemenang'
-import { Testimoni } from './features/public/Testimoni'
-import { Privasi, Syarat } from './features/public/Legal'
+// Rute publik juga lazy: muat awal hanya shell + halaman yang dibuka,
+// bukan semua halaman publik sekaligus.
+const Login = lazy(() => import('./features/Login').then((m) => ({ default: m.Login })))
+const Beranda = lazy(() => import('./features/public/Beranda').then((m) => ({ default: m.Beranda })))
+const Daftar = lazy(() => import('./features/public/Daftar').then((m) => ({ default: m.Daftar })))
+const Status = lazy(() => import('./features/public/Status').then((m) => ({ default: m.Status })))
+const Galeri = lazy(() => import('./features/public/Galeri').then((m) => ({ default: m.Galeri })))
+const Pemenang = lazy(() => import('./features/public/Pemenang').then((m) => ({ default: m.Pemenang })))
+const Testimoni = lazy(() => import('./features/public/Testimoni').then((m) => ({ default: m.Testimoni })))
+const Privasi = lazy(() => import('./features/public/Legal').then((m) => ({ default: m.Privasi })))
+const Syarat = lazy(() => import('./features/public/Legal').then((m) => ({ default: m.Syarat })))
 
 // Rute Admin/Owner dimuat lazy (percepatan muat 2026-12-11): pengunjung
 // publik tidak lagi mengunduh halaman staf + mesin desain
@@ -155,9 +158,9 @@ function RoleRoutes() {
   }, [role, gasStatus])
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
+      <Route path="/login" element={<Suspense fallback={<RouteLoading />}><Login /></Suspense>} />
       <Route path="/" element={<Navigate to={roleHome[role]} replace />} />
-      <Route path="/public/*" element={<Layout><Routes>
+      <Route path="/public/*" element={<Layout><Suspense fallback={<RouteLoading />}><Routes>
         <Route path="beranda" element={<Beranda />} />
         <Route path="daftar" element={<Daftar />} />
         <Route path="status" element={<Status />} />
@@ -167,7 +170,7 @@ function RoleRoutes() {
         <Route path="privasi" element={<Privasi />} />
         <Route path="syarat" element={<Syarat />} />
         <Route path="*" element={<Navigate to="beranda" replace />} />
-      </Routes></Layout>} />
+      </Routes></Suspense></Layout>} />
       <Route path="/admin/*" element={<RequireStaff role="ADMIN"><Layout><Suspense fallback={<RouteLoading />}><Routes>
         <Route path="dashboard" element={<AdminDashboard />} />
         <Route path="verifikasi" element={<Verifikasi />} />

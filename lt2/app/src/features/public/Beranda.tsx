@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Award, Baby, Banknote, CalendarDays, Camera, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Gem, Gift, Info, Instagram, Medal, Megaphone, MessageCircle, ShieldCheck, Sparkles, Star, Ticket, Timer, Trophy, Users } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../../store/store'
 import { Accordion, Badge, Card, SectionTitle } from '../../components/ui'
 import { PackageDetailModal, cheapestPackageId, groupPackages, isAntiZonkPackage, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
-import { ALL_CATEGORIES, categoryLabel, categoryRangeLabel, enabledCategoriesOf, adjustAgeText, ctaForStatus, eventStatusLabel, eventCriteria, eventIg, eventIgLink, eventPrizes, eventTerms, eventWa, eventWaLink, formatDate, formatDateTimeWib, isTestEventTitle, mainPrizes, prizeCategories, prizeDetailLine, prizeDisplayTitle, prizeGiftLabel, prizePublicLabel, prizeSlotCount, rupiah, totalPrizeCash } from '../../lib/utils'
+import { ALL_CATEGORIES, categoryLabel, categoryRangeLabel, enabledCategoriesOf, adjustAgeText, ctaForStatus, eventCriteria, eventIg, eventIgLink, eventPrizes, eventTerms, eventWa, eventWaLink, formatDate, formatDateTimeWib, isTestEventTitle, mainPrizes, prizeCategories, prizeDetailLine, prizeDisplayTitle, prizeGiftLabel, prizePublicLabel, prizeSlotCount, rupiah, totalPrizeCash } from '../../lib/utils'
 import { homeHeroParagraph, resolveHomeConfig } from '../../lib/homeConfig'
+import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
 import { publicFaqItemsForEvent } from '../../lib/gasMap'
 import { handleImgError } from './imgFallback'
 import { OfflineBanner } from './OfflineBanner'
@@ -228,13 +229,25 @@ export function Beranda() {
   const { state } = useStore()
   const navigate = useNavigate()
   const [detailPkg, setDetailPkg] = useState<EventPackage | null>(null)
-  const [tab, setTab] = useState<TabId>('info')
-  const [syaratMode, setSyaratMode] = useState<'syarat' | 'kriteria'>('syarat')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const [tab, setTabState] = useState<TabId>(
+    TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : 'info',
+  )
+  const setTab = (next: TabId) => {
+    setTabState(next)
+    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('tab', next); return p }, { replace: true })
+  }
+  useEffect(() => {
+    if (TABS.some((t) => t.id === tabParam)) setTabState(tabParam as TabId)
+  }, [tabParam])
+  const [syaratMode, setSyaratMode] = useState<'syarat' | 'kriteria'>(
+    searchParams.get('syarat') === 'kriteria' ? 'kriteria' : 'syarat',
+  )
   const touchX = useRef<number | null>(null)
-  const event = state.events.find((e) => e.id === state.activeEventId)
-    ?? state.events.find((e) => e.status === 'OPEN')
-    ?? state.events[state.events.length - 1]
+  const event = publicEventFor(state.events, state.activeEventId)
   const countdown = useCountdown(event?.closeDate ?? '1970-01-01')
+  const announcementCountdown = useCountdown(event?.announcementDate ?? '1970-01-01')
   if (!event) return (
     <div className="mx-auto max-w-xl space-y-3 px-4 py-10 text-center">
       <h1 className="font-display text-2xl font-extrabold text-slate-900">Lomba Foto Laksha Tuah</h1>
@@ -249,25 +262,20 @@ export function Beranda() {
   // tamu) — daftar pendaftaran lengkap tidak lagi dimuat untuk publik.
   const totalRegs = event.totalRegistrations ?? 0
   const approvedRegs = event.approvedCount ?? 0
-  const isOpen = event.status === 'OPEN'
+  const isOpen = isRegistrationOpen(event)
+  const registrationClosed = isRegistrationClosed(event)
   // Label status yang ramah dibaca + CTA utama yang mengikuti status
   // event: tombol "Daftar" hanya muncul saat pendaftaran benar-benar
   // terbuka. Di luar itu CTA mengarah ke halaman yang relevan (pemenang
   // / galeri / cek status), bukan ke wizard yang tertutup.
-  const statusLabel = isOpen
-    ? 'Pendaftaran Dibuka'
-    : event.status === 'ANNOUNCED'
-      ? 'Pemenang Diumumkan'
-      : event.status === 'CLOSED_JUDGING'
-        ? 'Penjurian Berlangsung'
-        : event.status === 'DRAFT'
-          ? 'Segera Dibuka'
-          : 'Event Berakhir'
+  const statusLabel = publicEventStatusLabel(event)
   // Label CTA selalu mengikuti helper ctaForStatus (m6) — DRAFT menampilkan
   // "Segera Hadir", bukan "Cek Status" seperti pemetaan inline sebelumnya.
   const primaryCta = isOpen
     ? { to: '/public/daftar', label: home.ctaPrimaryLabel }
-    : event.status === 'ANNOUNCED' || event.status === 'ARCHIVED'
+    : event.status === 'OPEN'
+      ? { to: '/public/status', label: 'Cek Status' }
+      : event.status === 'ANNOUNCED' || event.status === 'ARCHIVED'
       ? { to: '/public/pemenang', label: ctaForStatus(event.status) }
       : event.status === 'CLOSED_JUDGING'
         ? { to: '/public/galeri', label: ctaForStatus(event.status) }
@@ -384,7 +392,7 @@ export function Beranda() {
           <div className="flex flex-col justify-center px-3.5 py-3 md:px-9 md:py-10">
             <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
               <span className="chip bg-brand-700 text-white">Event Ke-{event.eventNumber}</span>
-              <Badge tone={isOpen ? 'green' : 'slate'}>{statusLabel}</Badge>
+              <Badge tone={eventStatusTone(event)}>{statusLabel}</Badge>
               <span className="chip bg-gold-100 text-gold-800 ring-1 ring-gold-200">Tema: {event.theme}</span>
             </div>
             <h1 className="mt-2 break-words font-display text-[22px] font-extrabold leading-[1.08] text-slate-900 md:mt-4 md:text-[2.6rem] md:leading-[1.05]">
@@ -409,6 +417,14 @@ export function Beranda() {
                 <span className="font-display text-[12px] font-extrabold tabular-nums tracking-wide md:text-sm">
                   {countdown.days > 0 ? `${countdown.days} hari ` : ''}{pad2(countdown.hours)}:{pad2(countdown.minutes)}:{pad2(countdown.seconds)}
                 </span>
+              </div>
+            )}
+            {registrationClosed && event.status === 'OPEN' && (
+              <div className="mt-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 md:text-xs" role="status">
+                <strong>Pendaftaran ditutup</strong> sejak {formatDate(event.closeDate)} pukul 23.59 WIB.
+                Pengumuman pemenang {formatDate(event.announcementDate)}
+                {!announcementCountdown.expired && <> — {announcementCountdown.days} hari {pad2(announcementCountdown.hours)}:{pad2(announcementCountdown.minutes)}:{pad2(announcementCountdown.seconds)} lagi</>}.
+                Peserta yang sudah mendaftar bisa memantau lewat Cek Status.
               </div>
             )}
             {home.showStats && (
@@ -530,14 +546,14 @@ export function Beranda() {
                     <div
                       key={cat}
                       className={`flex items-center gap-2 rounded-xl border p-2.5 ${active ? tone : 'border-dashed border-slate-300 bg-slate-50 opacity-75'} ${cat === 'OPEN' ? 'sm:col-span-2' : ''}`}
-                      aria-label={active ? `Kategori ${categoryLabel(cat)}` : `Kategori ${categoryLabel(cat)}, segera hadir`}
+                      aria-label={active ? `Kategori ${categoryLabel(cat)}` : `Kategori ${categoryLabel(cat)}, tidak dibuka di event ini`}
                     >
                       <span className={`icon-tile h-8 w-8 bg-white ring-1 ${active ? iconTone : 'text-slate-400 ring-slate-200'}`}><Icon size={16} /></span>
                       <div className="min-w-0 flex-1">
                         <p className={`font-display text-[13px] font-bold ${active ? 'text-slate-900' : 'text-slate-500'}`}>{active ? categoryLabel(cat) : <s>{categoryLabel(cat)}</s>}</p>
                         <p className={`text-[11px] ${active ? 'text-slate-600' : 'text-slate-500'}`}>{active ? categoryRangeLabel(event, cat) : <s>{categoryRangeLabel(event, cat)}</s>}</p>
                       </div>
-                      {!active && <span className="chip shrink-0 bg-slate-200 text-slate-600">Segera Hadir</span>}
+                      {!active && <span className="chip shrink-0 bg-slate-200 text-slate-600">Tidak dibuka di event ini</span>}
                     </div>
                   )
                 })}
@@ -590,7 +606,7 @@ export function Beranda() {
                       <div className="space-y-1.5">
                         {ordered.map((e) => {
                           const isActive = e.id === event.id
-                          const isOpen = e.status === 'OPEN'
+                          const isOpen = isRegistrationOpen(e)
                           return (
                             <div key={e.id} className={`rounded-lg border px-3 py-2 ${isActive ? 'border-brand-200 bg-brand-50/60' : 'border-[var(--line)]'}`}>
                               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -598,11 +614,11 @@ export function Beranda() {
                                 <span className="flex flex-wrap items-center gap-1.5">
                                   {isActive && <span className="rounded-full bg-brand-700 px-2 py-0.5 text-[10px] font-bold text-white">Seri aktif</span>}
                                   {isOpen && !isActive && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Juga dibuka</span>}
-                                  <Badge tone={e.status === 'OPEN' ? 'green' : e.status === 'ANNOUNCED' ? 'blue' : 'slate'}>{eventStatusLabel(e.status)}</Badge>
+                                  <Badge tone={eventStatusTone(e)}>{publicEventStatusLabel(e)}</Badge>
                                 </span>
                               </div>
                               <p className="mt-0.5 text-[11px] leading-snug text-slate-600">Tema {e.theme} · Buka {formatDate(e.openDate)} · Tutup {formatDate(e.closeDate)}</p>
-                              {isActive && <p className="mt-0.5 text-[11px] font-medium leading-snug text-brand-700">Pendaftaran baru masuk ke seri ini.</p>}
+                              {isActive && <p className="mt-0.5 text-[11px] font-medium leading-snug text-brand-700">{isOpen ? 'Pendaftaran baru masuk ke seri ini.' : 'Seri yang sedang ditampilkan di Beranda.'}</p>}
                             </div>
                           )
                         })}
@@ -663,7 +679,7 @@ export function Beranda() {
                 },
                 {
                   title: 'Kapan e-sertifikat bisa diunduh?',
-                  content: 'E-sertifikat peserta tersedia di halaman Cek Status setelah foto peserta diposting panitia. Cari pendaftaran memakai nomor WhatsApp atau nomor peserta (harus sama persis dengan data pendaftaran).',
+                  content: 'E-sertifikat peserta tersedia di halaman Cek Status setelah foto peserta diposting panitia. Nomor peserta/WA menampilkan ringkasan; detail dan unduhan dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak.',
                 },
               ]} />
               )}

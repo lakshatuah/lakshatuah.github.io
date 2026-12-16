@@ -105,7 +105,13 @@ const GAS_SESSION_EXPIRY_KEY = 'laksha-gas-session-expires-at'
 export const getGasSession = (): string | null => {
   if (sessionMemory) return sessionMemory
   try {
-    sessionMemory = localStorage.getItem(GAS_SESSION_KEY)
+    // Sesi hanya di sessionStorage (per tab/sesi browser), bukan
+    // localStorage persisten — token staf tidak tertinggal di
+    // perangkat bersama sesudah browser ditutup. Sisa localStorage
+    // lama dibersihkan.
+    localStorage.removeItem(GAS_SESSION_KEY)
+    localStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
+    sessionMemory = sessionStorage.getItem(GAS_SESSION_KEY)
   } catch {
     sessionMemory = null
   }
@@ -115,7 +121,7 @@ export const getGasSession = (): string | null => {
 /** Masa kedaluwarsa token GAS (ISO) — null bila tidak tercatat. */
 export const getGasSessionExpiry = (): string | null => {
   try {
-    return localStorage.getItem(GAS_SESSION_EXPIRY_KEY)
+    return sessionStorage.getItem(GAS_SESSION_EXPIRY_KEY)
   } catch {
     return null
   }
@@ -133,10 +139,12 @@ export const isGasSessionValid = (): boolean => {
 export const setGasSession = (token: string | null, expiresAt?: string | null): void => {
   sessionMemory = token
   try {
-    if (token) localStorage.setItem(GAS_SESSION_KEY, token)
-    else localStorage.removeItem(GAS_SESSION_KEY)
-    if (expiresAt) localStorage.setItem(GAS_SESSION_EXPIRY_KEY, expiresAt)
-    else if (!token) localStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
+    if (token) sessionStorage.setItem(GAS_SESSION_KEY, token)
+    else sessionStorage.removeItem(GAS_SESSION_KEY)
+    if (expiresAt) sessionStorage.setItem(GAS_SESSION_EXPIRY_KEY, expiresAt)
+    else if (!token) sessionStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
+    localStorage.removeItem(GAS_SESSION_KEY)
+    localStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
   } catch {
     // Penyimpanan tidak tersedia — sesi hanya di memori.
   }

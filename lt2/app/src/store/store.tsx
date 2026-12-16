@@ -20,6 +20,7 @@ import {
 } from '../lib/gasMap'
 import { deleteArtwork, removeGeneratedDesignMeta, saveArtwork } from '../lib/assetStore'
 import { clearPhotoCache } from '../lib/gasPhoto'
+import { isRegistrationClosed } from '../lib/publicEvent'
 import { removeLocalArchiveMarks } from '../lib/telegramArchive'
 import { readAssetAuditLog } from '../lib/assetAudit'
 import { defaultSetupProgress, normalizeSetupProgress, SETUP_PROGRESS_STORAGE_KEY, type SetupProgress, type SetupServerFacts } from '../lib/setupWizard'
@@ -61,7 +62,7 @@ export interface ActionResult { ok: boolean; message: string; code?: string }
 const validateRegistrationInput = (reg: Registration, s: AppState): ActionResult => {
   const event = s.events.find((e) => e.id === reg.eventId)
   if (!event) return { ok: false, message: 'Event tidak ditemukan.' }
-  if (event.status !== 'OPEN') return { ok: false, message: 'Pendaftaran sedang ditutup untuk event ini.' }
+  if (isRegistrationClosed(event)) return { ok: false, message: 'Pendaftaran ditutup untuk event ini (tenggat tutup sudah lewat atau status bukan dibuka).' }
   const pkg = event.packages.find((p) => p.id === reg.packageId)
   if (!pkg || !pkg.isActive) return { ok: false, message: 'Paket tidak ditemukan atau tidak aktif.' }
   const name = reg.childFullName.trim()
@@ -247,6 +248,12 @@ export interface StatusLookupResult {
   eventTheme: string
   eventIgHandle: string
   packagePrice: number
+  /** 'summary' = hasil nomor/WA tanpa verifikasi (ringkas saja);
+   *  'detail' = sudah verifikasi WA + tanggal lahir anak. */
+  detailLevel: 'summary' | 'detail'
+  /** Server: frame peserta sudah siap / e-sertifikat tersedia. */
+  frameReady?: boolean
+  certificateReady?: boolean
 }
 
 interface StoreValue {
@@ -349,7 +356,9 @@ interface StoreValue {
   updateWinnerAward: (id: string, patch: { awardTitle: string; prizeId?: number | string | null; notes?: string; categoryScope?: Winner['categoryScope']; selectedPhotoId?: string }) => Promise<ActionResult>
   /** Cek Status publik (live): mode GAS → gasLookupRegistration, mode
    *  lokal → lookup cocok-persis WA dari state. */
-  lookupStatus: (query: string) => Promise<StatusLookupResult[]>
+  lookupStatus: (query: string, detail?: { whatsappNumber: string; childBirthDate: string }) => Promise<StatusLookupResult[]>
+  /** Simpan resi/status kirim piala Anti Zonk ke server (staf). */
+  saveAntiZonkShipping: (registrationId: string, resi: string, sent: boolean) => Promise<ActionResult>
   /** Resolve magic link testimoni (publik, GAS): token → satu hasil Cek
    *  Status pemenang COMPLETED + tokennya (untuk submit). Lempar bila
    *  token tidak valid / testimoni sudah tampil / mode lokal. */
@@ -487,7 +496,7 @@ interface StoreValue {
    *  (tidak ada fieldnya di AppMeta lt2). */
   recordExport: (section: string) => Promise<ActionResult>
   // --- Fondasi baru: alamat pemenang ---
-  submitWinnerAddress: (winnerId: string, whatsappNumber: string, input: UtilsWinnerAddressInput) => { ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> } | Promise<{ ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> }>
+  submitWinnerAddress: (winnerId: string, whatsappNumber: string, input: UtilsWinnerAddressInput, childBirthDate?: string) => { ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> } | Promise<{ ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> }>
   // --- Backend Google Apps Script (opsional; aktif bila VITE_GAS_API_URL terisi) ---
   /** Mode GAS aktif (VITE_GAS_API_URL terisi). Bila false, semua aksi di bawah no-op / tidak dipakai. */
   gasEnabled: boolean
@@ -782,7 +791,7 @@ const toStatusLookupResult = (
   // event itu tidak ada di state lokal (hidrasi publik hanya memuat event
   // OPEN + yang sudah diumumkan; nomor dobel antar event jadi ambigu
   // bila judulnya hilang dan nomor jatuh ke 0).
-  serverEvent?: { title?: string; number?: number; frameDesignId?: string; theme?: string; igHandle?: string; packagePrice?: number; upgrade?: unknown },
+  serverEvent?: { title?: string; number?: number; frameDesignId?: string; theme?: string; igHandle?: string; packagePrice?: number; upgrade?: unknown; detailLevel?: string; frameReady?: boolean; certificateReady?: boolean },
 ): StatusLookupResult => {
   const event = s.events.find((e) => e.id === r.eventId)
   const regWinners = s.winners.filter((w) => w.registrationId === r.id)
@@ -803,9 +812,23 @@ const toStatusLookupResult = (
         trackingNumber: (serverInfo.trackingNumber as string | null) ?? null,
         testimonialStatus: String(serverInfo.testimonialStatus ?? ''),
         addressSubmitted: !!serverInfo.addressSubmitted,
-        addressLocked: serverInfo.fulfillmentStatus === 'COMPLETED',
-        addressSubmittedAt: null,
-        address: null,
+        addressLocked: serverInfo.addressLocked === true || serverInfo.fulfillmentStatus === 'COMPLETED',
+        addressSubmittedAt: typeof serverInfo.addressSubmittedAt === 'string' ? serverInfo.addressSubmittedAt : null,
+        // Alamat tersimpan dari server tampil kembali ke pemenang yang
+        // sudah verifikasi WA + tanggal lahir (detail saja).
+        address: (() => {
+          const a = serverInfo.address as Record<string, unknown> | null | undefined
+          if (!a || typeof a !== 'object') return null
+          const str = (v: unknown) => (typeof v === 'string' ? v : '')
+          const parsed = {
+            recipientName: str(a.recipientName),
+            streetAddress: str(a.streetAddress) || str(a.addressLine),
+            districtCity: str(a.districtCity),
+            postalCode: str(a.postalCode),
+            recipientPhone: str(a.recipientPhone),
+          }
+          return parsed.recipientName || parsed.streetAddress ? parsed : null
+        })(),
       }
     : primary ? {
         awardTitle: primary.awardTitle,
@@ -851,6 +874,9 @@ const toStatusLookupResult = (
       ?? event?.packages.find((p) => p.id === r.packageId)?.price
       ?? r.originalAmount
       ?? 0,
+    detailLevel: serverEvent?.detailLevel === 'detail' ? 'detail' : 'summary',
+    frameReady: serverEvent?.frameReady ?? r.frameReady,
+    certificateReady: serverEvent?.certificateReady ?? r.certificateReady,
   }
 }
 
@@ -3149,7 +3175,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: 'Pemenang diperbarui.' }
     },
 
-    lookupStatus: async (query) => {
+    lookupStatus: async (query, detail) => {
+      // Ringkas vs detail (2026-12-16): nomor peserta / WA saja hanya
+      // ringkasan. Detail wajib WA + tanggal lahir anak persis —
+      // server yang memverifikasi; lokal meniru aturan yang sama.
+      const summaryOnly = (res: StatusLookupResult): StatusLookupResult => res.detailLevel === 'detail' ? res : {
+        ...res,
+        registration: {
+          ...res.registration, birthDate: '', domicile: '', instagramHandle: '',
+          whatsappNumber: '', originalAmount: 0, discountAmount: 0, finalAmount: 0,
+          packageName: undefined, photos: [], rejectionReason: undefined,
+        },
+        winnerInfo: null, notifications: [], upgrade: null, awardTitles: [],
+      }
       const q = query.trim()
       if (!q) return []
       let regs: Registration[]
@@ -3164,9 +3202,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const parsed = parseStatusQuery(q)
         const res = await gas<{ registrations: Record<string, unknown>[] }>(
           'lookupRegistration',
-          parsed.participantNumber !== undefined
-            ? { participantNumber: parsed.participantNumber }
-            : { whatsappNumber: parsed.whatsappNumber ?? q },
+          detail
+            ? {
+                ...(parsed.participantNumber !== undefined ? { participantNumber: parsed.participantNumber } : {}),
+                whatsappNumber: detail.whatsappNumber,
+                childBirthDate: detail.childBirthDate,
+              }
+            : parsed.participantNumber !== undefined
+              ? { participantNumber: parsed.participantNumber }
+              : { whatsappNumber: parsed.whatsappNumber ?? q },
         )
         const pkgIdMap = buildPackageIdMap(state.events, state.eventPackages ?? [])
         const rawRegs = res.registrations ?? []
@@ -3183,11 +3227,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           igHandle: typeof r.eventIgHandle === 'string' ? r.eventIgHandle : undefined,
           packagePrice: typeof r.packagePrice === 'number' ? r.packagePrice : undefined,
           upgrade: r.upgrade,
+          detailLevel: typeof r.detailLevel === 'string' ? r.detailLevel : detail ? 'detail' : 'summary',
+          frameReady: typeof r.frameReady === 'boolean' ? r.frameReady : undefined,
+          certificateReady: typeof r.certificateReady === 'boolean' ? r.certificateReady : undefined,
         }]))
         regs = rawRegs.map((r) =>
           mapGasRegistrationToLocal(r, (r.photos as Record<string, unknown>[] | undefined) ?? [], pkgIdMap),
         )
-        return regs.map((r) => toStatusLookupResult(r, serverWinnerInfo.get(r.id), state, serverEventByReg.get(r.id)))
+        return regs.map((r) => summaryOnly(toStatusLookupResult(r, serverWinnerInfo.get(r.id), state, serverEventByReg.get(r.id))))
       } else {
         // Cabang lokal — cocok-persis WA atau nomor peserta dari state
         // (sama seperti Status.tsx lt2 sekarang).
@@ -3198,8 +3245,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const norm = normalizeWa(parsed.whatsappNumber ?? q)
           regs = state.registrations.filter((r) => normalizeWa(r.whatsappNumber) === norm)
         }
+        if (detail) {
+          regs = regs.filter((r) =>
+            normalizeWa(r.whatsappNumber) === normalizeWa(detail.whatsappNumber)
+            && r.birthDate.slice(0, 10) === detail.childBirthDate.slice(0, 10))
+          if (regs.length === 0) throw new Error('Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pendaftaran.')
+        }
       }
-      return regs.map((r) => toStatusLookupResult(r, serverWinnerInfo.get(r.id), state))
+      return regs.map((r) => summaryOnly(toStatusLookupResult(r, serverWinnerInfo.get(r.id), state, {
+        detailLevel: detail ? 'detail' : 'summary',
+      })))
+    },
+
+    saveAntiZonkShipping: async (registrationId, resi, sent) => {
+      const applyLocal = () => setState((s) => ({
+        ...s,
+        registrations: s.registrations.map((r) => r.id === registrationId
+          ? { ...r, antiZonkResi: resi.trim() || undefined, antiZonkSent: sent }
+          : r),
+      }))
+      if (isGasEnabled()) {
+        try {
+          // Kontrak kanonis backend: updateAntiZonkShipping
+          // {registrationId, trackingNumber, antiZonkSent}
+          // (backend juga menerima alias saveAntiZonkShipping/antiZonkResi).
+          await gas('updateAntiZonkShipping', {
+            registrationId, trackingNumber: resi.trim(), antiZonkSent: sent,
+          }, { withSession: true })
+        } catch (e) {
+          const message = e instanceof Error ? e.message : 'Gagal menyimpan resi Anti Zonk.'
+          setGasError(`Simpan resi Anti Zonk gagal: ${message}`)
+          return { ok: false, message }
+        }
+      }
+      applyLocal()
+      return { ok: true, message: 'Resi Anti Zonk tersimpan di server.' }
     },
 
     /** Resolve magic link testimoni (publik, GAS): token → satu hasil Cek
@@ -3556,7 +3636,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!event) return { ok: false, message: 'Event tidak ditemukan.' }
       if (!input.packageName.trim()) return { ok: false, message: 'Nama paket wajib diisi.' }
       if (!Number.isFinite(input.price) || input.price < 0) return { ok: false, message: 'Harga paket tidak boleh negatif.' }
-      if (!Number.isInteger(input.photoQuota) || input.photoQuota < 1 || input.photoQuota > 20) return { ok: false, message: 'Kuota foto harus antara 1 dan 20.' }
+      if (!Number.isInteger(input.photoQuota) || input.photoQuota < 1 || input.photoQuota > 10) return { ok: false, message: 'Kuota foto harus antara 1 dan 10.' }
       if (!input.groupLabel.trim()) return { ok: false, message: 'Kelompok paket wajib diisi.' }
       const isUpdate = input.id !== undefined && input.id !== null
       const legacy = isUpdate ? event.packages.find((p) => p.id === input.id) : undefined
@@ -5527,17 +5607,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     // --- Alamat pemenang (diisi pemenang sendiri lewat Cek Status) ---
-    submitWinnerAddress: (winnerId, whatsappNumber, input) => {
+    submitWinnerAddress: (winnerId, whatsappNumber, input, childBirthDate) => {
+      // Tamu (Cek Status detail): winnerId bisa berupa registrationId —
+      // state publik tidak memuat baris Winner. Server memverifikasi
+      // WA + tanggal lahir; jangan gagal hanya karena lokal kosong.
       const winner = state.winners.find((w) => w.id === winnerId)
-      if (!winner) return { ok: false, message: 'Data pemenang tidak ditemukan.' }
-      if (winner.fulfillmentStatus === 'COMPLETED') {
+      if (winner?.fulfillmentStatus === 'COMPLETED') {
         return { ok: false, message: 'Hadiah sudah selesai dikirim; alamat tidak bisa diubah lagi.' }
       }
-      const reg = state.registrations.find((r) => r.id === winner.registrationId)
-      if (!reg) return { ok: false, message: 'Data peserta pemenang tidak ditemukan.' }
-      // Verifikasi pemenang via kecocokan WA EKS AK (bukan substring/nama).
-      if (normalizeWa(reg.whatsappNumber) !== normalizeWa(whatsappNumber)) {
-        return { ok: false, message: 'Nomor WhatsApp tidak cocok dengan data pemenang.' }
+      const reg = state.registrations.find((r) => r.id === (winner?.registrationId ?? winnerId))
+      if (!winner && !isGasEnabled()) return { ok: false, message: 'Data pemenang tidak ditemukan.' }
+      if (reg?.whatsappNumber && normalizeWa(reg.whatsappNumber) !== normalizeWa(whatsappNumber)) {
+        return { ok: false, message: 'Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pemenang.' }
+      }
+      if (childBirthDate && reg?.birthDate && reg.birthDate.slice(0, 10) !== childBirthDate.slice(0, 10)) {
+        return { ok: false, message: 'Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pemenang.' }
       }
       const check = validateWinnerAddress(input)
       if (!check.ok) return { ok: false, message: 'Periksa kembali isian alamat.', errors: check.errors }
@@ -5556,7 +5640,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             shippingSubmittedBy: 'WINNER' as const,
             shippingSubmittedAt: now,
           } : w),
-          auditLog: audit(s, 'Alamat pemenang diisi', `${reg.childFullName} · ${winner.awardTitle}`),
+          auditLog: audit(s, 'Alamat pemenang diisi', `${reg?.childFullName ?? winnerId} · ${winner?.awardTitle ?? 'Pemenang'}`),
         }))
       }
       // M24: mode GAS — alamat dikirim ke server dulu (aksi publik
@@ -5566,8 +5650,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return (async () => {
           try {
             const res = await gas<{ message: string }>('submitWinnerAddress', {
-              registrationId: reg.id,
+              registrationId: reg?.id ?? winnerId,
               whatsappNumber,
+              childBirthDate: childBirthDate ?? '',
               recipientName: input.recipientName.trim(),
               addressLine: input.addressLine.trim(),
               districtCity: input.districtCity.trim(),

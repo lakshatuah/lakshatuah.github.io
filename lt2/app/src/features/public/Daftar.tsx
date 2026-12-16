@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, CheckCircle2, ChevronRight, Crown, Gift, ImagePlus, Landmark, Loader2, QrCode, ShieldCheck, Sparkles, Ticket, Trophy, UploadCloud, Wallet, X } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, useToast } from '../../components/ui'
@@ -15,6 +15,8 @@ import { packageIconFor } from '../../lib/packageIcons'
 import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, eventStatusLabel, mainPrizes, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
 import type { CatalogPackage, ContestEvent, Coupon, EventCoupon, EventPackage, RegistrationPhoto } from '../../types'
 import { activeSpecialOfferFor, resolvePromoCoupon, specialOfferDiscount } from '../../lib/specialOffer'
+import { isRegistrationClosed, publicEventFor } from '../../lib/publicEvent'
+import { formatDate } from '../../lib/utils'
 
 interface PickedPhoto { id: string; name: string; size: number; dataUrl: string }
 
@@ -55,9 +57,11 @@ export const wizardPackagesFor = (
   catalogPackages: CatalogPackage[],
 ): ContestEvent['packages'] => {
   if (!event) return []
-  if (catalogPackages.length === 0) return event.packages.filter((p) => !p.includesTrophy || event.isAntiZonkActive)
-  return event.packages.filter((p) => catalogPackages.some((c) => catalogPackageCode(c.id) === p.packageCode))
-    .filter((p) => !p.includesTrophy || event.isAntiZonkActive)
+  const clampQuota = (pkgs: ContestEvent['packages']) =>
+    pkgs.map((p) => ({ ...p, photoQuota: Math.min(10, Math.max(1, p.photoQuota || 1)) }))
+  if (catalogPackages.length === 0) return clampQuota(event.packages.filter((p) => !p.includesTrophy || event.isAntiZonkActive))
+  return clampQuota(event.packages.filter((p) => catalogPackages.some((c) => catalogPackageCode(c.id) === p.packageCode))
+    .filter((p) => !p.includesTrophy || event.isAntiZonkActive))
 }
 
 /** True bila paket yang dipilih benar-benar ada di daftar yang ditampilkan wizard. */
@@ -190,9 +194,7 @@ export function BirthDateInput({ label, value, min, max, minError, maxError, onC
 export const wizardEventFor = (
   events: ContestEvent[],
   activeEventId?: number,
-): ContestEvent | undefined =>
-  events.find((e) => e.id === activeEventId && e.status === 'OPEN')
-  ?? events.find((e) => e.status === 'OPEN')
+): ContestEvent | undefined => publicEventFor(events, activeEventId)
 
 /* ===== Draft wizard (M18) =====
    Isian form tersimpan ke localStorage (tanpa foto mentah; foto hanya
@@ -205,8 +207,11 @@ export const wizardEventFor = (
    lingkungan, mis. stub localStorage test). */
 const DRAFT_KEY = 'laksha-daftar-draft-v1'
 
+export const WIZARD_DRAFT_MAX_AGE_MS = 7 * 24 * 3600 * 1000
+
 interface WizardDraft {
   v: 1
+  savedAt?: number
   eventId: number
   step: number
   childName: string
@@ -229,6 +234,12 @@ const readDraft = (eventId: number): WizardDraft | null => {
     if (!raw) return null
     const parsed = JSON.parse(raw) as WizardDraft
     if (!parsed || parsed.v !== 1 || parsed.eventId !== eventId) return null
+    // Draft kedaluwarsa (>7 hari) dibuang — data lama tidak boleh
+    // diam-diam terkirim sebagai pendaftaran baru.
+    if (parsed.savedAt && Date.now() - parsed.savedAt > WIZARD_DRAFT_MAX_AGE_MS) {
+      clearWizardDraft()
+      return null
+    }
     return parsed
   } catch {
     return null
@@ -255,13 +266,18 @@ export function Daftar() {
   // guard hidrasi GAS mencegah seed lokal tampil saat memuat.
   const { state, gasEnabled, gasStatus, gasError, gasRefresh, submitRegistrationAsync, gasValidateCoupon, claimCoupon, claimEventCoupon } = useStore()
   const toast = useToast()
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const event = wizardEventFor(state.events, state.activeEventId)
   const photoInput = useRef<HTMLInputElement>(null)
   const proofInput = useRef<HTMLInputElement>(null)
 
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(() => {
+    const raw = searchParams.get('langkah') ?? searchParams.get('step') ?? ''
+    const byName = STEPS.findIndex((label) => label.toLowerCase().replace(/\s+/g, '-') === raw.toLowerCase())
+    if (byName >= 0) return byName
+    const n = Number(raw)
+    return Number.isInteger(n) && n >= 1 && n <= STEPS.length ? n - 1 : 0
+  })
   const [childName, setChildName] = useState('')
   const [isTwin, setIsTwin] = useState(false)
   const [twinName, setTwinName] = useState('')
@@ -313,6 +329,15 @@ export function Daftar() {
   // M18: draft wizard — ada tidaknya draft tersimpan + nama-nama foto draft
   // (foto mentah tidak pernah disimpan; foto draft harus dipilih ulang).
   const [hasDraft, setHasDraft] = useState(false)
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const on = () => setOnline(true)
+    const off = () => setOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
+  }, [])
   const [draftPhotoNames, setDraftPhotoNames] = useState<string[]>([])
 
   const pkg = event?.packages.find((p) => p.id === packageId) ?? event?.packages[0] // fallback render saja; pilihan user tetap packageId (0 = belum memilih)
@@ -480,14 +505,14 @@ export function Daftar() {
     if (!event || submitted) return
     // Jangan timpa draft sebelum pemulihan sempat jalan.
     if (!restoredRef.current) return
-    const anyFilled = childName.trim() || birthDate || domicile || handle || whatsapp || photos.length > 0 || step > 0
+    const anyFilled = childName.trim() || birthDate || domicile || handle || whatsapp || photos.length > 0 || step > 0 || couponQuery.trim() || eventCouponCode.trim()
     if (!anyFilled) {
       clearWizardDraft()
       setHasDraft(false)
       return
     }
     const d: WizardDraft = {
-      v: 1, eventId: event.id, step, childName, isTwin, twinName, birthDate,
+      v: 1, savedAt: Date.now(), eventId: event.id, step, childName, isTwin, twinName, birthDate,
       domicile, handle, whatsapp, packageId, couponQuery, eventCouponCode,
       paymentMethodId, photoNames: photos.map((p) => p.name),
     }
@@ -516,6 +541,33 @@ export function Daftar() {
         <p className="font-display text-lg font-bold text-slate-900">Gagal memuat data pendaftaran</p>
         <p className="mt-2 text-sm text-slate-500">{gasError || 'Tidak bisa mengambil data event dari server. Periksa koneksi lalu coba lagi.'}</p>
         <Button className="mt-4" onClick={() => void gasRefresh()}>Coba lagi</Button>
+      </Card>
+    </div>
+  )
+
+  // Tenggat lewat / status bukan OPEN: wizard TIDAK jalan. Owner bisa
+  // memperpanjang dari pengaturan event — layar ini membuka lagi
+  // sendiri begitu closeDate/status berubah di server.
+  if (event && !submitted && isRegistrationClosed(event)) return (
+    <div className="mx-auto max-w-xl p-4 pt-6">
+      <Card className="text-center">
+        <p className="font-display text-xl font-bold text-slate-900">Pendaftaran ditutup</p>
+        <p className="mt-2 break-words text-sm leading-relaxed text-slate-600">
+          Pendaftaran Event Ke-{event.eventNumber} tema {event.theme} ditutup
+          {' '}{formatDate(event.closeDate)} pukul 23.59 WIB. Pengumuman pemenang
+          {' '}<strong>{formatDate(event.announcementDate)}</strong>.
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-slate-500">
+          Sudah mendaftar? Pantau status, frame, dan e-sertifikat lewat Cek Status
+          (ringkasan dari nomor peserta/WA, detail setelah verifikasi WA + tanggal lahir anak).
+        </p>
+        {!online && <p className="mt-2 text-xs font-semibold text-amber-700">Anda sedang offline — data di layar ini data terakhir yang tersimpan.</p>}
+        <div className="mt-4 flex flex-col justify-center gap-2 sm:flex-row">
+          <Link to="/public/status" className="btn-primary text-center">Cek Status</Link>
+          <Link to="/public/galeri" className="btn btn-ghost text-center">Lihat Galeri</Link>
+          <Link to="/public/beranda" className="btn btn-ghost text-center">Beranda</Link>
+        </div>
+        <Button variant="ghost" className="mt-2" onClick={() => void gasRefresh()}>Muat ulang data event</Button>
       </Card>
     </div>
   )
@@ -751,7 +803,8 @@ export function Daftar() {
         }
         // Klaim kupon dilepas store bila submit gagal (M6); di sini
         // cukup tampilkan pesan server dan reset kupon legacy.
-        setCoupon(null)
+        // Kode kupon yang sudah diketik tidak dihapus — peserta bisa
+        // memperbaiki penyebab gagal lalu kirim lagi tanpa mengetik ulang.
         toast(res.message, 'error')
         return
       }
@@ -760,8 +813,7 @@ export function Daftar() {
       // baru dipakai) — peserta tidak perlu mengetik nomor lagi.
       saveLastRegistration({ whatsapp: whatsapp.trim(), eventId: event.id, at: new Date().toISOString() })
       setSubmitted(true)
-      toast('Pendaftaran terkirim! Ini status pendaftaranmu.')
-      navigate('/public/status')
+      toast('Pendaftaran terkirim! Simpan ringkasan ini, lalu cek statusmu.')
     } finally {
       submittingRef.current = false
       setSubmitting(false)
@@ -780,12 +832,12 @@ export function Daftar() {
         <Card className="text-center p-5 sm:p-8">
           <div className="rounded-2xl mx-auto flex h-16 w-16 items-center justify-center bg-brand-700 text-white sm:h-20 sm:w-16"><CheckCircle2 size={30} /></div>
           <h2 className="mt-4 font-display text-xl font-bold text-slate-900 sm:mt-5 sm:text-2xl">Pendaftaran Berhasil Dikirim</h2>
-          <p className="mt-1.5 break-words text-[13px] leading-relaxed text-slate-500 sm:text-sm">Terima kasih, {displayChildName}. Tunggu verifikasi admin; nomor peserta akan diterbitkan setelah disetujui{isTwin ? ' — satu nomor peserta untuk pasangan kembar ini' : ''}. E-Sertifikat peserta bisa diunduh di halaman Cek Status setelah foto diposting panitia.</p>
-          <div className="mt-4 space-y-1.5 rounded-2xl bg-slate-50 p-3.5 text-left text-[13px] sm:mt-6 sm:space-y-2 sm:p-4 sm:text-sm">
+          <p className="mt-2 break-words text-sm leading-relaxed text-slate-600 sm:text-base">Terima kasih, {displayChildName}. Tunggu verifikasi admin; nomor peserta akan diterbitkan setelah disetujui{isTwin ? ' — satu nomor peserta untuk pasangan kembar ini' : ''}. E-Sertifikat peserta bisa diunduh di halaman Cek Status setelah foto diposting panitia.</p>
+          <div className="mt-4 space-y-2 rounded-2xl bg-slate-50 p-4 text-left text-sm leading-relaxed sm:mt-6 sm:p-5 sm:text-base">
             <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Nama</span><span className="break-words text-right font-semibold">{displayChildName}</span></p>
             <p className="flex justify-between"><span className="text-slate-500">Event</span><span className="font-semibold">Event Ke-{event.eventNumber}</span></p>
-            <p className="flex justify-between"><span className="text-slate-500">Paket</span><span className="font-semibold">{pkg.packageName}</span></p>
-            <p className="flex justify-between"><span className="text-slate-500">Pembayaran</span><span className="font-semibold">{selectedMethod ? selectedMethod.label : 'Belum diatur — panitia akan menghubungi via WhatsApp'}</span></p>
+            <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Paket</span><span className="break-words text-right font-semibold">{pkg.packageName}</span></p>
+            <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Pembayaran</span><span className="break-words text-right font-semibold">{selectedMethod ? selectedMethod.label : 'Belum diatur — panitia akan menghubungi via WhatsApp'}</span></p>
             <p className="flex justify-between"><span className="text-slate-500">Total</span><span className="font-semibold text-brand-600">{rupiah(finalAmount)}</span></p>
           </div>
           <div className="mt-4 flex flex-col gap-2 sm:mt-6 sm:flex-row sm:justify-center">
@@ -839,6 +891,15 @@ export function Daftar() {
       {/* Ruang bawah konten (24px): kartu terakhir tidak lagi menempel
           persis di footer aksi — di posisi scroll mentok pun ada jarak
           yang jelas antara isi terakhir dan bar "Paket · % / Lanjut". */}
+      {(!online || (gasEnabled && gasStatus === 'error')) && (
+        <div role="alert" className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-2.5 pt-2 sm:px-6">
+          <p className="min-w-0 flex-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+            <strong>{online ? 'Koneksi ke server bermasalah.' : 'Anda sedang offline.'}</strong>{' '}
+            Isian dan foto yang sudah dipilih tetap tersimpan di halaman ini — jangan tutup halaman, lalu coba lagi.
+          </p>
+          <Button size="sm" variant="ghost" onClick={() => void gasRefresh()}>Coba lagi</Button>
+        </div>
+      )}
       <div className="fit-scroll mx-auto min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-2.5 pb-6 pt-2 sm:px-6">
         <div key={step} className="animate-in h-full space-y-2.5">
           {step === 0 && (() => {
@@ -866,7 +927,7 @@ export function Daftar() {
                     <span className="flex items-start gap-2.5">
                       <span className={`rounded-xl flex h-11 w-11 shrink-0 items-center justify-center sm:h-12 sm:w-12 ${style.color}`}><Icon size={18} /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block line-clamp-2 text-sm font-bold leading-snug text-slate-900 sm:text-[15px]">{p.packageName}</span>
+                        <span className="block break-words text-sm font-bold leading-snug text-slate-900 sm:text-[15px]">{p.packageName}</span>
                         <span className="mt-1 flex flex-wrap items-center gap-1.5">
                           {badge && <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${gold ? 'bg-gold-100 text-gold-800' : 'bg-brand-500 text-white'}`}>{badge}</span>}
                           {p.includesTrophy && packageTrophyText(p) && (
@@ -1179,6 +1240,9 @@ export function Daftar() {
                   <Input className="flex-1" value={eventCouponCode} onChange={(e) => { setEventCouponCode(e.target.value); setEventCouponError(''); clearError('eventCoupon') }} placeholder="Kode kupon event (opsional)" />
                   <Button size="sm" variant="ghost" onClick={onCheckEventCoupon}><Ticket size={14} /> Cek kupon</Button>
                 </div>
+                {eventCouponCode.trim() && !eventCoupon && !eventCouponError && (
+                  <p className="mt-1.5 text-[10px] font-medium text-slate-500">Kode kuponmu tersimpan di draft — tekan Cek kupon untuk memvalidasi ulang sebelum kirim.</p>
+                )}
                 {eventCoupon && (
                   <p className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] text-emerald-700">
                     {/* C5: Golden Ticket ('full') menutup harga paket penuh — tampilkan "Gratis penuh", bukan Rp 0. */}
@@ -1229,7 +1293,7 @@ export function Daftar() {
               <ArrowLeft size={15} /><span className="text-[9px] font-semibold">Kembali</span>
             </button>
             <div className="min-w-0 flex-1 text-center">
-              <p className="truncate text-xs font-bold text-slate-800">{stepLabels[step]} <span className="font-semibold text-brand-600">· {Math.round(((step + 1) / STEPS.length) * 100)}%</span></p>
+              <p className="break-words text-xs font-bold leading-snug text-slate-800">{stepLabels[step]} <span className="font-semibold text-brand-600">· {Math.round(((step + 1) / STEPS.length) * 100)}%</span></p>
               <div className="mx-auto mt-1 h-1.5 w-full max-w-[180px] overflow-hidden rounded-full bg-slate-100">
                 <div className="h-full rounded-full bg-brand-700 transition-[width] duration-500 ease-out" style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
               </div>

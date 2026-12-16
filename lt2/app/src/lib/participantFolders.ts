@@ -26,6 +26,9 @@ export interface ParticipantFolder {
   posted: boolean
   /** Semua foto mentah sudah punya hasil ber-frame tersimpan. */
   frameComplete: boolean
+  /** Server menyatakan ber-frame siap (frameReady) — sumber kebenaran
+   *  lintas perangkat, bukan hanya hasil generate browser ini. */
+  serverFrameReady: boolean
 }
 
 /** Indeks foto dari variant hasil generate (`<regId>-foto-3` → 3). */
@@ -50,14 +53,19 @@ export const buildParticipantFolders = (
   const folders = registrations.map((registration) => {
     const framedDesigns = [...(framedByReg.get(registration.id) ?? [])]
       .sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b) || a.createdAt.localeCompare(b.createdAt))
+    const serverFramed = registration.frameReady
+      ? registration.photos.length
+      : registration.photos.filter((ph) => ph.frameReady).length
+    const framedCount = Math.max(framedDesigns.length, serverFramed)
     return {
       key: registration.id,
       registration,
       rawCount: registration.photos.length,
       framedDesigns,
-      framedCount: framedDesigns.length,
+      framedCount,
       posted: registration.isPostedToIg || ['PUBLISHED', 'JUDGED', 'FULFILLED'].includes(registration.status),
-      frameComplete: registration.photos.length > 0 && framedDesigns.length >= registration.photos.length,
+      frameComplete: registration.photos.length > 0 && framedCount >= registration.photos.length,
+      serverFrameReady: !!registration.frameReady || serverFramed > 0,
     }
   })
   folders.sort((a, b) => {

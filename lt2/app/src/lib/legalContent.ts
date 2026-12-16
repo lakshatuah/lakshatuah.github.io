@@ -19,7 +19,7 @@ export const LEGAL_CONTACT_WA = '085113742889'
 export const LEGAL_CONTACT_WA_LINK = 'https://wa.me/6285113742889'
 export const LEGAL_INSTAGRAM = '@lakshaphotocontest'
 /** Tanggal isi halaman ini terakhir diperbarui (tampil di halaman). */
-export const LEGAL_UPDATED_AT = '15 Desember 2026'
+export const LEGAL_UPDATED_AT = '16 Desember 2026'
 
 export interface LegalSection {
   heading: string
@@ -73,7 +73,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     bullets: [
       'Admin dan Owner panitia yang masuk dengan akun staf: melihat data pendaftaran untuk verifikasi, penjurian, dan pengiriman hadiah. Bukti pembayaran dan alamat pemenang hanya untuk staf.',
       'Publik: hanya yang memang ditampilkan lomba — foto peserta yang sudah diposting (galeri dan Instagram), nama peserta, nomor peserta, kategori, daftar pemenang, dan testimoni yang disetujui. Nomor WhatsApp, tanggal lahir lengkap, bukti pembayaran, dan alamat pengiriman tidak ditampilkan ke publik.',
-      'Halaman Cek Status hanya menampilkan pendaftaran yang nomor WhatsApp atau nomor pesertanya cocok persis dengan yang dicari.',
+      'Halaman Cek Status dengan nomor peserta atau nomor WhatsApp hanya menampilkan ringkasan (nama, nomor, kategori, status). Detail lengkap — foto, paket, pembayaran, frame, e-sertifikat, dan alamat pemenang — hanya dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak yang cocok persis dengan data pendaftaran.',
     ],
   },
   {
@@ -88,6 +88,14 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     paragraphs: [
       `Orang tua atau wali bisa meminta data anak diperbaiki atau dihapus kapan saja lewat WhatsApp resmi ${LEGAL_CONTACT_WA}, sebutkan nama anak dan nomor peserta. Panitia akan menghapus pendaftaran beserta fotonya dari sistem dan grup Telegram panitia. Perlu diketahui: postingan Instagram yang sudah terbit dan salinan yang sudah dibagikan pihak lain (misalnya tangkapan layar) berada di luar kendali panitia, tetapi panitia akan menghapus postingan dari akun @lakshaphotocontest bila diminta.`,
       'Data pendaftaran yang ditolak panitia fotonya dihapus dari penyimpanan panitia. Data peserta yang sudah selesai lombanya disimpan sebagai arsip panitia sampai diminta dihapus.',
+    ],
+  },
+  {
+    heading: 'Draft dan cache di perangkat Anda',
+    paragraphs: [
+      'Formulir pendaftaran menyimpan draft isian (tanpa foto mentah dan tanpa bukti pembayaran) di penyimpanan lokal browser perangkat Anda agar isian tidak hilang saat halaman dimuat ulang. Draft kedaluwarsa dan terhapus otomatis setelah 7 hari, setelah pendaftaran berhasil terkirim, atau bila Anda menekan tombol Hapus draft. Draft tidak dikirim ke panitia sebelum Anda menekan tombol kirim pendaftaran.',
+      'Situs ini juga menyimpan cache tampilan dan data terakhir di perangkat (service worker dan penyimpanan lokal) supaya halaman terbuka lebih cepat dan tetap bisa dibaca saat koneksi buruk. Cache bisa menampilkan data yang belum terbaru — halaman menandai keadaan itu dengan spanduk peringatan dan tombol muat ulang. Menghapus data situs dari pengaturan browser akan menghapus draft dan cache tersebut.',
+      'Notifikasi push hanya tersedia di aplikasi APK Laksha Tuah. Situs web ini tidak mengirim notifikasi push; kabar status di web dipantau lewat halaman Cek Status dan WhatsApp panitia.',
     ],
   },
   {
@@ -115,7 +123,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     heading: 'Kategori dan peserta',
     paragraphs: [],
     bullets: [
-      'Kategori Baby: berusia 0 sampai 2,5 tahun. Kategori Kids: berusia di atas 2,5 sampai sebelum 14 tahun. Kategori Open: berusia 14 tahun ke atas, tanpa batas usia atas. Kategori ditentukan dari tanggal lahir yang diisi saat mendaftar, dan hanya kategori yang dibuka pada event tersebut yang bisa didaftari — kategori yang ditutup tampil tercoret "Segera Hadir" di Beranda.',
+      'Kategori Baby: berusia 0 sampai 2,5 tahun. Kategori Kids: berusia di atas 2,5 sampai sebelum 14 tahun. Kategori Open: berusia 14 tahun ke atas, tanpa batas usia atas. Kategori ditentukan dari tanggal lahir yang diisi saat mendaftar, dan hanya kategori yang dibuka pada event tersebut yang bisa didaftari — kategori yang tidak dibuka pada event tersebut ditandai "Tidak dibuka di event ini" di Beranda.',
       'Satu pendaftaran adalah satu nomor peserta untuk semua foto dalam paket yang dipilih. Anak kembar boleh didaftarkan sebagai satu entri: satu paket, satu nomor peserta, satu kuota foto, dan satu harga.',
       'Pemenang gelar Best of the Best boleh mendaftar lagi setelah jeda minimal 3 event sejak meraih gelar tersebut.',
     ],
@@ -149,16 +157,14 @@ export const TERMS_SECTIONS: LegalSection[] = [
     heading: 'Hadiah',
     paragraphs: [
       'Hadiah tiap event ditampilkan di Beranda (piala, uang tunai, e-piagam/piagam, voucher, atau Golden Ticket sesuai predikat). Hadiah fisik dikirim ke alamat yang diisi pemenang di halaman Cek Status; pastikan alamat dan nomor telepon penerima benar. E-sertifikat peserta dapat diunduh dari halaman Cek Status setelah foto diposting panitia.',
-      // OWNER: sesuaikan bila ada batas waktu klaim hadiah / ongkir ditanggung siapa.
+      'Ongkos kirim: paket Promo Anti Zonk termasuk gratis ongkos kirim untuk wilayah Pulau Jawa sesuai keterangan paketnya; di luar Pulau Jawa, selisih ongkir dikonfirmasikan panitia lewat WhatsApp sebelum piala dikirim. Untuk hadiah pemenang, ketentuan ongkir mengikuti keterangan hadiah/paket pada event tersebut dan dikonfirmasikan panitia lewat WhatsApp bila ada biaya tambahan — panitia tidak memungut biaya di luar yang dikonfirmasikan itu.',
       'Bila pemenang tidak mengisi alamat pengiriman atau tidak bisa dihubungi, panitia berhak menentukan tindak lanjut hadiah tersebut.',
     ],
   },
   {
     heading: 'Pembatalan dan pengembalian dana',
     paragraphs: [
-      // OWNER: bagian ini sengaja hati-hati — ubah bila kebijakan refund
-      // panitia sudah pasti (mis. batas waktu, potongan biaya admin).
-      'Pendaftaran yang sudah diverifikasi dan fotonya sudah diposting pada dasarnya tidak dapat dibatalkan. Permintaan pembatalan atau pengembalian dana (refund) di luar itu dipertimbangkan kasus per kasus mengikuti kebijakan panitia; sampaikan lewat WhatsApp resmi ' + LEGAL_CONTACT_WA + ' dengan menyebut nama anak dan nomor peserta.',
+      'Pendaftaran yang sudah diverifikasi dan fotonya sudah diposting pada dasarnya tidak dapat dibatalkan dan biaya pendaftarannya tidak dikembalikan, karena foto sudah masuk proses lomba. Permintaan pembatalan sebelum verifikasi/pemostingan, atau karena kesalahan panitia (misalnya pembayaran ganda), dapat diajukan lewat WhatsApp resmi ' + LEGAL_CONTACT_WA + ' dengan menyebut nama anak, nomor peserta (bila sudah terbit), dan bukti pembayaran; panitia memeriksa data pendaftaran dan pembayaran lalu menyampaikan keputusan serta cara pengembaliannya lewat WhatsApp. Nilai kupon/promo yang dipakai tidak diuangkan terpisah dari biaya yang benar-benar dibayar.',
       'Bila event dibatalkan panitia sebelum penjurian, panitia akan mengumumkan tindak lanjutnya (penjadwalan ulang atau pengembalian dana) lewat Instagram dan WhatsApp peserta.',
     ],
   },

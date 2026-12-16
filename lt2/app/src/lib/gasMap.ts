@@ -267,7 +267,7 @@ export const mapGasPackageToCatalog = (row: GasRow): CatalogPackage => ({
   eventId: toNum(row.eventId),
   name: toStr(row.packageName),
   price: toNum(row.price),
-  photoQuota: toNum(row.photoQuota),
+  photoQuota: Math.min(10, Math.max(0, toNum(row.photoQuota))),
   group: toStr(row.groupName) || 'Reguler',
   trophyText: optStr(row.trophyText),
   benefits: splitList(row.benefits),
@@ -284,7 +284,7 @@ export const mapGasPackageToLegacy = (row: GasRow, numericId: number): EventPack
     eventId: toNum(row.eventId),
     packageCode: toStr(row.packageCode),
     packageName: toStr(row.packageName),
-    photoQuota: toNum(row.photoQuota),
+    photoQuota: Math.min(10, Math.max(0, toNum(row.photoQuota))),
     price: toNum(row.price),
     includesTrophy: trophyText.length > 0 || toStr(row.groupName).includes('Anti Zonk'),
     trophyType: trophyTypeFromText(trophyText),
@@ -311,6 +311,7 @@ export const mapGasEventToLocal = (row: GasRow): ContestEvent => ({
   closeDate: toStr(row.closeDate),
   announcementDate: toStr(row.announcementDate),
   status: castOr(row.status, ['DRAFT', 'OPEN', 'CLOSED_JUDGING', 'ANNOUNCED', 'ARCHIVED'] as const, 'DRAFT'),
+  registrationClosed: row.registrationClosed === undefined ? undefined : toBool(row.registrationClosed),
   isAntiZonkActive: toBool(row.isAntiZonkActive, true),
   isGiveawayActive: toBool(row.isGiveawayActive, true),
   giveawayTitle: toStr(row.giveawayTitle) || 'Giveaway',
@@ -552,6 +553,7 @@ export const mapGasTestimonialToLocal = (row: GasRow): TestimonialItem => ({
   mediaFileId: toStr(row.mediaFileId) || undefined,
   postUrl: toStr(row.postUrl) || undefined,
   registrationId: toStr(row.registrationId) || undefined,
+  rating: row.rating === '' || row.rating === null || row.rating === undefined ? undefined : Math.min(5, Math.max(0, toNum(row.rating))),
 })
 
 export const mapGasHomeSlideToLocal = (row: GasRow): HomeSlide => ({
@@ -589,6 +591,7 @@ export const mapGasPhotoToLocal = (row: GasRow): RegistrationPhoto => ({
   id: toStr(row.id),
   photoIndex: toNum(row.photoIndex, 1),
   rawPhotoUrl: '',
+  frameReady: row.frameReady === undefined ? undefined : toBool(row.frameReady),
   isShortlisted: toBool(row.isShortlisted),
 })
 
@@ -640,6 +643,13 @@ export const mapGasRegistrationToLocal = (
   ),
   rejectionReason: optStr(row.rejectionReason),
   isPostedToIg: toBool(row.isPostedToIg),
+  frameReady: row.frameReady === undefined ? undefined : toBool(row.frameReady),
+  certificateReady: row.certificateReady === undefined ? undefined : toBool(row.certificateReady),
+  antiZonkResi: optStr(row.antiZonkResi) ?? optStr(row.antiZonkTrackingNumber) ?? optStr(row.trackingNumber)
+    ?? optStr((row.antiZonkShipping as GasRow | undefined)?.trackingNumber),
+  antiZonkSent: row.antiZonkSent !== undefined ? toBool(row.antiZonkSent)
+    : (row.antiZonkShipping as GasRow | undefined)?.sent === undefined ? undefined
+    : toBool((row.antiZonkShipping as GasRow).sent),
   isTwin: toBool(row.isTwin),
   twinName: optStr(row.twinName),
   likes: toNum(row.likes),
@@ -1170,6 +1180,7 @@ interface HydrationSource {
   staffRegistrations: GasRow[] | null
   staffTables: Record<string, GasRow[] | undefined> | null
   ownerTables: Record<string, GasRow[] | undefined> | null
+  webapp?: AppState['webapp']
 }
 
 function buildHydration(source: HydrationSource, role?: 'OWNER' | 'ADMIN' | null): GasHydration {
@@ -1212,6 +1223,8 @@ function buildHydration(source: HydrationSource, role?: 'OWNER' | 'ADMIN' | null
     }
     if (detail.couponCost !== undefined) mappedEvent.couponCost = toNum(detail.couponCost)
     if (detail.totalPrizeValue !== undefined) mappedEvent.totalPrizeValue = toNum(detail.totalPrizeValue)
+    const detailClosed = (detail as unknown as Record<string, unknown>).registrationClosed
+    if (detailClosed !== undefined) mappedEvent.registrationClosed = toBool(detailClosed)
     events.push({ ...mappedEvent, packages: legacyPackages, templates: [] })
     catalogPackages.push(...(detail.packages ?? []).map(mapGasPackageToCatalog))
     prizes.push(...(detail.prizes ?? []).map(mapGasPrizeToLocal))
@@ -1424,6 +1437,7 @@ function buildHydration(source: HydrationSource, role?: 'OWNER' | 'ADMIN' | null
       })),
       ...(auditLog ? { auditLog } : {}),
       coupons: [],
+      ...(source.webapp ? { webapp: source.webapp } : {}),
       activeEventId: eventId,
     },
   }
@@ -1553,6 +1567,7 @@ interface GasBootstrapReply {
   announcedWinners?: { events?: GasRow[]; winners?: GasRow[] }
   staff?: { registrations?: GasRow[]; tables?: Record<string, GasRow[]> }
   ownerTables?: Record<string, GasRow[]>
+  webapp?: AppState['webapp']
 }
 
 /** Satu panggilan bootstrap (backend baru). Bentuk/peran jawaban divalidasi
@@ -1617,7 +1632,7 @@ async function loadGasStateBootstrap(
       winners: reply.winners,
       announcements: reply.announcements,
       announcedWinners: hasSession ? null : (reply.announcedWinners ?? null),
-      staffRegistrations, staffTables, ownerTables,
+      staffRegistrations, staffTables, ownerTables, webapp: reply.webapp,
     }, effectiveRole),
     role: effectiveRole ?? 'PUBLIC',
   }

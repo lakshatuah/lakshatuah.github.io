@@ -350,6 +350,10 @@ export interface ContestEvent {
   closeDate: string
   announcementDate: string
   status: EventStatus
+  /** Dari server (bootstrap): pendaftaran sudah melewati tenggat tutup
+   *  walau status event masih OPEN. UI publik wajib jujur tertutup;
+   *  Owner memperpanjang closeDate/status dari pengaturan event. */
+  registrationClosed?: boolean
   isAntiZonkActive: boolean
   isGiveawayActive: boolean
   giveawayTitle: string
@@ -396,6 +400,8 @@ export interface RegistrationPhoto {
   photoIndex: number
   rawPhotoUrl: string
   framedPhotoUrl?: string
+  /** Server: hasil ber-frame foto ini sudah dibuat (bukan tebakan lokal). */
+  frameReady?: boolean
   isShortlisted: boolean
 }
 
@@ -439,6 +445,13 @@ export interface Registration {
   status: RegistrationStatus
   rejectionReason?: string
   isPostedToIg: boolean
+  /** Server: semua foto peserta sudah ber-frame (frameReady bootstrap/lookup). */
+  frameReady?: boolean
+  /** Server: e-sertifikat peserta sudah tersedia untuk diunduh tamu. */
+  certificateReady?: boolean
+  /** Resi piala Anti Zonk dari server (bukan catatan lokal perangkat). */
+  antiZonkResi?: string
+  antiZonkSent?: boolean
   /** Akumulasi interaksi Instagram untuk kategori Best Popular (SOP: like + komentar terbanyak). */
   likes?: number
   comments?: number
@@ -635,6 +648,9 @@ export interface TestimonialItem {
   postUrl?: string
   /** Id pendaftaran pemenang ('' untuk testimoni teks publik). */
   registrationId?: string
+  /** Penilaian bintang asli dari pengirim (1-5); kosong = tidak dinilai,
+   *  UI tidak boleh mengarang 5 bintang. */
+  rating?: number
 }
 
 /** Sesi login staf di perangkat ini (token + ringkasan akun, tanpa hash). */
@@ -875,6 +891,19 @@ export interface AppState {
   faqItems?: FaqItem[]
   /** Meta ekspor lt2. */
   appMeta?: AppMeta
+  /** Catatan perubahan dari backend (bootstrap webapp) — satu sumber
+   *  yang sama untuk webapp + APK. Kosong pada backend lama. */
+  webapp?: {
+    revision?: number
+    changelog?: {
+      id: string
+      date: string
+      scope: 'webapp' | 'backend' | 'apk'
+      version: string
+      title: string
+      items: string[]
+    }[]
+  }
 }
 
 /* ============================================================================
