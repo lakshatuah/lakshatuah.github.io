@@ -40,11 +40,18 @@ const extOf = (dataUrl: string): string => {
  * gabungan 1+2+3 sinkron APK+webapp):
  * 1. Satu layar daftar peserta — foto kecil, nomor+nama, status
  *    Belum/Sudah posting, ringkasan satu baris, cari/filter ringkas;
- *    ketuk baris membuka folder peserta.
- * 2. Folder peserta: tiga tombol besar Bagikan / Unduh untuk IG,
- *    Tandai Diposting, Edit; saklar kecil Mentah/Ber-frame (bawaan
- *    Ber-frame); sisanya (caption, ZIP, interaksi IG, arsip, PNG/PSD,
- *    hapus, Generate Semua) di titik tiga.
+ *    ketuk baris membuka folder peserta. Tiap baris juga punya tombol
+ *    utama marun "Bagikan untuk IG" yang langsung terlihat: ketuk
+ *    langsung membagikan semua foto ber-frame peserta itu (frame yang
+ *    belum ada dibuat saat itu juga) + caption tersalin, tanpa membuka
+ *    folder/panel centang dulu (keluhan pengguna 2026-12-16: Bagikan
+ *    ke IG tidak ketemu di menu titik tiga).
+ * 2. Folder peserta: tombol Bagikan / Unduh untuk IG paling atas dan
+ *    paling menonjol tepat sesudah kepala folder (tanpa scroll), lalu
+ *    Tandai Diposting + Edit; saklar kecil Mentah/Ber-frame (bawaan
+ *    Ber-frame); panel centang tetap untuk pilihan foto/mode; sisanya
+ *    (caption, ZIP, interaksi IG, arsip, PNG/PSD, hapus, Generate
+ *    Semua) di titik tiga saja.
  * 3. Frame dibuat otomatis saat peserta disetujui (store) dan tetap
  *    saat Tandai Diposting bila belum ada; gagal jujur + coba lagi.
  * Batas web jujur: bagikan membuka menu bagikan perangkat atau
@@ -75,6 +82,7 @@ export function AsetPeserta() {
   const [shareKind, setShareKind] = useState<ShareKind>('framed')
   const [shareChecked, setShareChecked] = useState<Record<string, boolean>>({})
   const [sharing, setSharing] = useState(false)
+  const [sharingKey, setSharingKey] = useState<string | null>(null)
   const [archiveMarks, setArchiveMarks] = useState<Record<string, LocalArchiveMark>>(() => readLocalArchiveMarks())
   const [archiving, setArchiving] = useState<string | null>(null)
   const event = getEvent(state.events, eventId)
@@ -265,16 +273,24 @@ export function AsetPeserta() {
     }
   }
 
-  const collectShareFiles = async (folder: ParticipantFolder): Promise<{ name: string; dataUrl: string }[]> => {
+  // Override kind/checked: tombol "Bagikan untuk IG" di daftar peserta
+  // membagikan semua foto ber-frame tanpa bergantung state panel centang
+  // folder (yang belum tentu pernah dibuka). Tanpa override, perilaku
+  // panel folder seperti semula.
+  type ShareOverride = { kind?: ShareKind; checked?: Record<string, boolean> | 'all' }
+
+  const collectShareFiles = async (folder: ParticipantFolder, override?: ShareOverride): Promise<{ name: string; dataUrl: string }[]> => {
+    const kind = override?.kind ?? shareKind
+    const checked = override?.checked ?? shareChecked
     const reg = folder.registration
     const base = `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}`
     const files: { name: string; dataUrl: string }[] = []
     const failed: string[] = []
     for (let i = 0; i < reg.photos.length; i++) {
-      if (!shareChecked[`${folder.key}:${i}`]) continue
+      if (checked !== 'all' && !checked[`${folder.key}:${i}`]) continue
       const photo = reg.photos[i]!
       try {
-        if (shareKind === 'raw') {
+        if (kind === 'raw') {
           const url = await resolvePhotoUrl(photo)
           if (!url) { failed.push(`foto ${i + 1}`); continue }
           files.push({ name: `${base}-mentah-${i + 1}.${extOf(url)}`, dataUrl: url })
@@ -300,19 +316,22 @@ export function AsetPeserta() {
     return files
   }
 
-  const shareFolder = async (folder: ParticipantFolder, mode: 'share' | 'zip') => {
+  const shareFolder = async (folder: ParticipantFolder, mode: 'share' | 'zip', override?: ShareOverride) => {
+    const kind = override?.kind ?? shareKind
+    const checked = override?.checked ?? shareChecked
     const reg = folder.registration
-    const selected = reg.photos.filter((_, i) => shareChecked[`${folder.key}:${i}`]).length
+    const selected = checked === 'all' ? reg.photos.length : reg.photos.filter((_, i) => checked[`${folder.key}:${i}`]).length
     if (!selected) { toast('Centang dulu foto yang mau dibagikan.', 'error'); return }
     setSharing(true)
+    setSharingKey(folder.key)
     try {
       const captionCopied = await copyCaption(reg)
-      const files = await collectShareFiles(folder)
+      const files = await collectShareFiles(folder, override)
       if (!files.length) { toast('Tidak ada foto yang berhasil disiapkan.', 'error'); return }
-      const zipName = `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-${shareKind === 'framed' ? 'berframe' : 'mentah'}.zip`
+      const zipName = `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-${kind === 'framed' ? 'berframe' : 'mentah'}.zip`
       if (mode === 'zip') {
         await downloadZip(files, zipName)
-        toast(`${files.length} foto ${shareKind === 'framed' ? 'ber-frame' : 'mentah'} diunduh sebagai ZIP.${captionCopied ? ' Caption tersalin — tempel manual di Instagram.' : ' Caption gagal disalin — pakai tombol Caption.'}`, 'success')
+        toast(`${files.length} foto ${kind === 'framed' ? 'ber-frame' : 'mentah'} diunduh sebagai ZIP.${captionCopied ? ' Caption tersalin — tempel manual di Instagram.' : ' Caption gagal disalin — pakai tombol Caption.'}`, 'success')
         return
       }
       const caption = event ? buildParticipantCaption(reg, event) : ''
@@ -335,7 +354,15 @@ export function AsetPeserta() {
       toast(`Browser ini tidak mendukung bagikan file langsung — ${files.length} foto diunduh sebagai ZIP, unggah dari folder Unduhan.${captionCopied ? ' Caption tersalin untuk ditempel manual.' : ''}`, 'info')
     } finally {
       setSharing(false)
+      setSharingKey(null)
     }
+  }
+
+  // Aksi utama daftar peserta: semua foto ber-frame + caption tersalin,
+  // Web Share bila didukung, jatuh ke ZIP jujur (di dalam shareFolder).
+  const shareAllFramedToIg = (folder: ParticipantFolder) => {
+    if (!folder.registration.photos.length) { toast('Peserta ini belum punya foto untuk dibagikan.', 'error'); return }
+    void shareFolder(folder, 'share', { kind: 'framed', checked: 'all' })
   }
 
   const engagementOf = (reg: Registration) => engagement[reg.id] ?? { likes: reg.likes ?? 0, comments: reg.comments ?? 0 }
@@ -412,6 +439,61 @@ export function AsetPeserta() {
             </div>
           </div>
 
+          {/* Aksi utama di atas, tepat sesudah kepala folder: Bagikan
+              untuk IG paling menonjol tanpa scroll; panel centang
+              membuka tepat di bawahnya. */}
+          <div className="mt-3 grid gap-2">
+            <button type="button" onClick={() => openShare(folder)} aria-expanded={shareOpenKey === folder.key} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+              <Share2 size={19} /> Bagikan / Unduh untuk IG
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={folder.posted} onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-brand-700 bg-white px-3 text-sm font-bold text-brand-700 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700">
+                {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
+              </button>
+              <button type="button" onClick={() => {
+                if (firstDesign) setEditingDesign(firstDesign)
+                else { const res = retryAutoGenerateParticipantFrame(reg.id); toast('Frame belum ada di perangkat ini — dibuat dulu otomatis, lalu ketuk Edit lagi.', res.ok ? 'info' : 'error') }
+              }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
+                <Pencil size={17} /> Edit
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="flex rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Jenis foto">
+              <button type="button" role="radio" aria-checked={shareKind === 'framed'} onClick={() => setShareKind('framed')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'framed' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Ber-frame</button>
+              <button type="button" role="radio" aria-checked={shareKind === 'raw'} onClick={() => setShareKind('raw')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'raw' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Mentah</button>
+            </div>
+            <span className="text-[11px] text-slate-400">{shareKind === 'framed' ? `Ber-frame ${folder.framedCount}/${folder.rawCount}` : `Mentah ${folder.rawCount} foto`}</span>
+          </div>
+
+
+          {shareOpenKey === folder.key && (
+            <div className="mt-3 space-y-2 rounded-2xl border border-brand-100 bg-brand-50/60 p-3">
+              <p className="text-xs font-bold text-brand-800">Bagikan foto {shareKind === 'framed' ? 'ber-frame' : 'mentah'} — centang yang mau dikirim</p>
+              <div className="flex flex-wrap gap-2">
+                {reg.photos.map((p, i) => {
+                  const checked = !!shareChecked[`${folder.key}:${i}`]
+                  const hasFramed = folder.framedDesigns.some((d) => framedPhotoIndex(d) === i + 1)
+                  return (
+                    <label key={p.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-semibold ring-1 ${checked ? 'bg-white text-brand-800 ring-brand-300' : 'bg-white/60 text-slate-500 ring-slate-200'}`}>
+                      <input type="checkbox" checked={checked} onChange={(e) => setShareChecked((prev) => ({ ...prev, [`${folder.key}:${i}`]: e.target.checked }))} className="h-4 w-4 accent-[#7c1d3e]" />
+                      Foto {i + 1}{shareKind === 'framed' && !hasFramed ? ' · frame dibuat saat dibagikan' : ''}
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => void shareFolder(folder, 'share')} disabled={sharing}>
+                  {sharing ? <Loader2 size={15} className="animate-spin" /> : <Share2 size={15} />} {webShareSupported ? 'Bagikan…' : 'Bagikan (unduh ZIP)'}
+                </Button>
+                <Button variant="ghost" onClick={() => void shareFolder(folder, 'zip')} disabled={sharing}><Package size={15} /> Unduh ZIP</Button>
+                <Button variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption tersalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={15} /> Salin caption</Button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500">Caption otomatis tersalin. Web tidak bisa posting langsung ke Instagram: pilih Instagram di menu bagikan bila muncul lalu tempel caption; bila tidak ada, foto terunduh ZIP untuk diunggah manual.</p>
+            </div>
+          )}
+
           {(job || showRetry) && (
             <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${job?.status === 'failed' ? 'bg-rose-50 text-rose-800' : jobRunning ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
               <span className="min-w-0 flex-1">
@@ -425,14 +507,6 @@ export function AsetPeserta() {
               )}
             </div>
           )}
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <div className="flex rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Jenis foto">
-              <button type="button" role="radio" aria-checked={shareKind === 'framed'} onClick={() => setShareKind('framed')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'framed' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Ber-frame</button>
-              <button type="button" role="radio" aria-checked={shareKind === 'raw'} onClick={() => setShareKind('raw')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'raw' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Mentah</button>
-            </div>
-            <span className="text-[11px] text-slate-400">{shareKind === 'framed' ? `Ber-frame ${folder.framedCount}/${folder.rawCount}` : `Mentah ${folder.rawCount} foto`}</span>
-          </div>
 
           {shareKind === 'raw' ? (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -461,32 +535,6 @@ export function AsetPeserta() {
             </div>
           )}
 
-          {shareOpenKey === folder.key && (
-            <div className="mt-3 space-y-2 rounded-2xl border border-brand-100 bg-brand-50/60 p-3">
-              <p className="text-xs font-bold text-brand-800">Bagikan foto {shareKind === 'framed' ? 'ber-frame' : 'mentah'} — centang yang mau dikirim</p>
-              <div className="flex flex-wrap gap-2">
-                {reg.photos.map((p, i) => {
-                  const checked = !!shareChecked[`${folder.key}:${i}`]
-                  const hasFramed = folder.framedDesigns.some((d) => framedPhotoIndex(d) === i + 1)
-                  return (
-                    <label key={p.id} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-semibold ring-1 ${checked ? 'bg-white text-brand-800 ring-brand-300' : 'bg-white/60 text-slate-500 ring-slate-200'}`}>
-                      <input type="checkbox" checked={checked} onChange={(e) => setShareChecked((prev) => ({ ...prev, [`${folder.key}:${i}`]: e.target.checked }))} className="h-4 w-4 accent-[#7c1d3e]" />
-                      Foto {i + 1}{shareKind === 'framed' && !hasFramed ? ' · frame dibuat saat dibagikan' : ''}
-                    </label>
-                  )
-                })}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => void shareFolder(folder, 'share')} disabled={sharing}>
-                  {sharing ? <Loader2 size={15} className="animate-spin" /> : <Share2 size={15} />} {webShareSupported ? 'Bagikan…' : 'Bagikan (unduh ZIP)'}
-                </Button>
-                <Button variant="ghost" onClick={() => void shareFolder(folder, 'zip')} disabled={sharing}><Package size={15} /> Unduh ZIP</Button>
-                <Button variant="ghost" onClick={async () => { const ok = await copyCaption(reg); toast(ok ? 'Caption tersalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}><ClipboardCopy size={15} /> Salin caption</Button>
-              </div>
-              <p className="text-[11px] leading-relaxed text-slate-500">Caption otomatis tersalin. Web tidak bisa posting langsung ke Instagram: pilih Instagram di menu bagikan bila muncul lalu tempel caption; bila tidak ada, foto terunduh ZIP untuk diunggah manual.</p>
-            </div>
-          )}
-
           {showEngagement && (
             <div className="mt-3 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 px-3 py-2">
               <span className="flex items-center gap-1 text-xs font-semibold text-slate-600"><Heart size={13} className="text-rose-500" /> Interaksi IG (Best Popular)</span>
@@ -497,22 +545,6 @@ export function AsetPeserta() {
             </div>
           )}
 
-          <div className="mt-4 grid gap-2">
-            <button type="button" onClick={() => openShare(folder)} aria-expanded={shareOpenKey === folder.key} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
-              <Share2 size={19} /> Bagikan / Unduh untuk IG
-            </button>
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" disabled={folder.posted} onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-brand-700 bg-white px-3 text-sm font-bold text-brand-700 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700">
-                {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
-              </button>
-              <button type="button" onClick={() => {
-                if (firstDesign) setEditingDesign(firstDesign)
-                else { const res = retryAutoGenerateParticipantFrame(reg.id); toast('Frame belum ada di perangkat ini — dibuat dulu otomatis, lalu ketuk Edit lagi.', res.ok ? 'info' : 'error') }
-              }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
-                <Pencil size={17} /> Edit
-              </button>
-            </div>
-          </div>
         </Card>
         <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
       </div>
@@ -594,8 +626,10 @@ export function AsetPeserta() {
                 {pageFolders.map((folder) => {
                   const reg = folder.registration
                   const job = state.autoGenerateJobs?.[frameJobKey(reg.id)]
+                  const sharingThis = sharing && sharingKey === folder.key
                   return (
-                    <button key={folder.key} type="button" onClick={() => enterFolder(folder)} className="app-press flex min-h-14 w-full items-center gap-3 py-2 text-left">
+                    <div key={folder.key} className="py-2.5">
+                    <button type="button" onClick={() => enterFolder(folder)} aria-label={`Buka folder ${reg.childFullName}`} className="app-press flex min-h-14 w-full items-center gap-3 text-left">
                       {reg.photos[0]
                         ? <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />
                         : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><ImageIcon size={17} /></span>}
@@ -609,6 +643,13 @@ export function AsetPeserta() {
                       </span>
                       <ChevronRight size={17} className="shrink-0 text-slate-300" />
                     </button>
+                    {/* Aksi utama langsung terlihat di daftar — bukan di
+                        titik tiga / dalam folder: semua foto ber-frame
+                        peserta ini + caption tersalin. */}
+                    <button type="button" disabled={sharing} onClick={() => shareAllFramedToIg(folder)} aria-label={`Bagikan untuk IG — ${reg.childFullName}`} className="app-press mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-sm font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)] disabled:opacity-60">
+                      {sharingThis ? <><Loader2 size={17} className="animate-spin" /> Menyiapkan foto untuk IG…</> : <><Share2 size={17} /> Bagikan untuk IG</>}
+                    </button>
+                    </div>
                   )
                 })}
               </div>

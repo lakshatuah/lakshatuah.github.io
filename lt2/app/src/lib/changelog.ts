@@ -27,10 +27,34 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121604
+export const WEBAPP_REVISION = 2026121605
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-16-bagikan-ig-utama",
+    date: "2026-12-16",
+    scope: "webapp",
+    version: "Webapp 16 Des 2026",
+    title: "Bagikan untuk IG jadi tombol utama Aset, langsung dari daftar peserta",
+    items: [
+      "Daftar peserta Aset: tiap peserta punya tombol utama marun Bagikan untuk IG yang langsung terlihat — ketuk membagikan semua foto ber-frame (frame belum ada dibuat saat itu juga) dengan caption tersalin; Web Share bila didukung, jatuh ke ZIP jujur bila tidak.",
+      "Folder peserta: Bagikan / Unduh untuk IG paling atas lebar penuh, Tandai Diposting dan Edit di bawahnya; panel centang foto tepat di bawah tombolnya.",
+      "Menu titik tiga hanya lainnya: salin caption, ZIP, generate ulang, interaksi IG, arsip, hapus. Aksi utama tidak lagi tersembunyi di menu atau di bawah grid foto.",
+    ],
+  },
+  {
+    id: "apk-2.4.4",
+    date: "2026-12-16",
+    scope: "apk",
+    version: "APK 2.4.4",
+    title: "Bagikan ke IG tombol utama di daftar dan folder peserta",
+    items: [
+      "Daftar peserta Aset: tombol marun Bagikan ke IG selalu terlihat di tiap kartu peserta tanpa membuka folder atau titik tiga — semua foto ber-frame ke feed IG, frame belum lengkap dibuat dulu, caption tersalin.",
+      "Folder peserta: Bagikan ke IG lebar penuh paling menonjol di atas Tandai Diposting dan Edit.",
+      "Menu titik tiga hanya lainnya: Story, kolase, WhatsApp/Telegram, salin caption, ZIP, generate ulang, arsip, hapus.",
+    ],
+  },
   {
     id: "webapp-2026-12-16-aset-sederhana",
     date: "2026-12-16",
