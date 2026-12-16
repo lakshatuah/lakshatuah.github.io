@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121607
+export const WEBAPP_REVISION = 2026121608
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-16-generate-lukis",
+    date: "2026-12-16",
+    scope: "webapp",
+    version: "Webapp 16 Des 2026",
+    title: "Generate Frame Peserta dari master Lukis (pilot Tahap 3)",
+    items: [
+      "Template Designer: Owner memilih Mesin Frame Peserta per event — PSD (lama, bawaan) atau Lukis (pilot). Event yang tidak diubah tetap persis seperti sebelumnya.",
+      "Event bermesin Lukis: Generate Semua, generate per peserta, dan unduh frame memakai master .lukis tersimpan; nama/nomor/kategori/tema/foto terisi otomatis, nama panjang mengecil sampai muat.",
+      "Template lain (poster pemenang, sertifikat, stiker, banner) tetap mesin lama.",
+    ],
+  },
   {
     id: "webapp-2026-12-16-master-frame-lukis",
     date: "2026-12-16",

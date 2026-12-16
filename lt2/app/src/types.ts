@@ -210,7 +210,7 @@ export interface GeneratedDesign {
   generatedBy?: string
   /** A11 — status PSD menyusul: 'pending' saat PNG jadi, 'ready' bila PSD
    *  berhasil dibuat, 'failed' bila PSD gagal (PNG tetap ada). */
-  psdStatus?: 'pending' | 'ready' | 'failed'
+  psdStatus?: 'pending' | 'ready' | 'failed' | 'none'
   /** Penyesuaian live-edit terakhir (v1): foto yang dipakai, geser/zoom
    *  foto, varian desain, dan override teks. Disimpan supaya editor dibuka
    *  lagi dari penyesuaian yang sama, dan bertahan lewat meta (assetStore). */
@@ -368,6 +368,9 @@ export interface ContestEvent {
   /** Saklar kategori per event (2026-12-14): kategori yang dibuka untuk
    *  pendaftaran baru. Kosong/tidak ada (event lama) = Baby + Kids. */
   enabledCategories?: Category[]
+  /** Mesin Frame Peserta per event (pilot Lukis Tahap 3): 'lukis' =
+   *  generate dari master .lukis Studio; kosong/'psd' = mesin lama. */
+  frameEngine?: 'psd' | 'lukis'
   /** Pengaturan tampilan Beranda dari Owner; null = tampilan baku. */
   homeConfig?: HomeConfig | null
   /** Syarat & kriteria per event, sudah dipecah per baris (tanpa nomor). Null = pakai teks baku SOP. */

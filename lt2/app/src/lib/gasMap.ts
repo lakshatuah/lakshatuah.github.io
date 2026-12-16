@@ -321,6 +321,7 @@ export const mapGasEventToLocal = (row: GasRow): ContestEvent => ({
   babyMaxMonths: toNum(row.babyMaxMonths, 30) || 30,
   kidsMaxMonths: toNum(row.kidsMaxMonths, 167) || 167,
   enabledCategories: parseEnabledCategories(row.enabledCategories),
+  frameEngine: row.frameEngine === 'lukis' ? 'lukis' : 'psd',
   homeConfig: parseHomeConfig(typeof row.homeConfigJson === 'string' ? row.homeConfigJson : null),
   termsText: splitLines(row.termsText),
   criteriaText: splitLines(row.criteriaText),
@@ -847,6 +848,7 @@ export const eventToGasRow = (e: ContestEvent): GasRow => ({
   criteriaText: (e.criteriaText ?? []).join('\n'),
   createdAt: e.createdAt,
   enabledCategories: enabledCategoriesOf(e).join(','),
+  frameEngine: e.frameEngine === 'lukis' ? 'lukis' : 'psd',
 })
 
 /** Kode paket dari id katalog (`cat-<eventId>-REG_3` / `pkg-reg_3` → `REG_3`). */

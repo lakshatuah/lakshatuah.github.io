@@ -258,7 +258,7 @@ function Fold({ title, summary, children }: { title: string; summary?: string; c
 export function Template() {
   const location = useLocation()
   useFokusSorot(parseDeepLink(location.search).fokus)
-  const { state, setActiveEvent, saveTemplate } = useStore()
+  const { state, setActiveEvent, saveTemplate, saveEvent } = useStore()
   const toast = useToast()
   // Pilihan event satu sumber global (activeEventId) — pemilih halaman
   // ini dan pemilih header selalu sinkron, tidak reset sendiri.
@@ -333,6 +333,23 @@ export function Template() {
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Gagal menyimpan master frame.', 'error')
     } finally { setLukisBusy(false) }
+  }
+  // Mesin Frame Peserta per event (pilot Lukis Tahap 3): Owner memilih
+  // PSD (lama, default) atau Lukis untuk event aktif; tersimpan backend.
+  const [engineBusy, setEngineBusy] = useState(false)
+  const activeEvent = state.events.find((e) => e.id === eventId)
+  const frameEngine = activeEvent?.frameEngine === 'lukis' ? 'lukis' : 'psd'
+  const setFrameEngine = async (engine: 'psd' | 'lukis') => {
+    if (!activeEvent || engine === frameEngine || engineBusy) return
+    setEngineBusy(true)
+    try {
+      const result = await saveEvent({ ...activeEvent, frameEngine: engine })
+      toast(result.ok
+        ? (engine === 'lukis'
+          ? `Event Ke-${activeEvent.eventNumber} kini memakai mesin Lukis untuk Frame Peserta.`
+          : `Event Ke-${activeEvent.eventNumber} kembali memakai mesin PSD untuk Frame Peserta.`)
+        : result.message, result.ok ? 'success' : 'error')
+    } finally { setEngineBusy(false) }
   }
   const previewSeq = useRef(0)
   // Objek draft persis seperti yang terakhir dimuat dari template tersimpan;
@@ -1464,6 +1481,18 @@ export function Template() {
             </Button>
           </div>
           <input ref={lukisRef} type="file" accept=".lukis" hidden onChange={onUploadLukisMaster} />
+          <div className="mt-2.5 border-t border-brand-200/70 pt-2">
+            <p className="text-xs font-semibold text-slate-700">Mesin Frame Peserta — Event Ke-{activeEvent?.eventNumber ?? eventId}</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+              {frameEngine === 'lukis'
+                ? 'Event ini generate Frame Peserta dari master .lukis di atas. Template lain tetap mesin lama.'
+                : 'Event ini memakai mesin PSD seperti biasa. Pilih Lukis untuk pilot generate dari master .lukis di atas.'}
+            </p>
+            <div className="mt-1.5 flex gap-1.5" role="group" aria-label="Pilih mesin Frame Peserta">
+              <Button size="sm" variant={frameEngine === 'psd' ? undefined : 'ghost'} disabled={engineBusy} onClick={() => void setFrameEngine('psd')}>Mesin PSD</Button>
+              <Button size="sm" variant={frameEngine === 'lukis' ? undefined : 'ghost'} disabled={engineBusy} onClick={() => void setFrameEngine('lukis')}>Mesin Lukis (pilot)</Button>
+            </div>
+          </div>
         </div>
         <p className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
           <a className="underline" href="/studio/poster-laksha.lukis" download>Contoh poster (.lukis)</a>

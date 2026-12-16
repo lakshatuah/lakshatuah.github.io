@@ -187,7 +187,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2 sm:border-t-0 sm:pt-0">
                       <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>
-                        PSD: {design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}
+                        {design.psdStatus === 'none' ? 'Lukis' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}
                       </Badge>
                       {archiveMarks[design.id] && (
                         <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>

@@ -16,6 +16,7 @@ import { GeneratedThumb } from '../../components/GeneratedThumb'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
 import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, loadRenderSetup, templateHasMaster, valuesOf } from '../../lib/assetGenerator'
 import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
+import { loadLukisMasterScene, renderLukisFrame } from '../../lib/lukisEngine'
 import { designForTemplate } from '../../assets/masterPsd'
 import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
 import {
@@ -117,6 +118,13 @@ export function AsetPeserta() {
   }
 
   const renderOne = async (reg: Registration, photoUrl: string, tpl: EventTemplate = template!) => {
+    // Pilot Lukis Tahap 3: event bermesin Lukis mengunduh frame dari
+    // master .lukis yang sama dengan Generate Semua.
+    if (event?.frameEngine === 'lukis') {
+      const scene = await loadLukisMasterScene()
+      const { dataUrl } = await renderLukisFrame(scene, valuesOf(reg, state, reg.childFullName), photoUrl)
+      return { dataUrl, photoFailed: false, usedGenericFallback: false }
+    }
     const activeDesign = designForTemplate(tpl)
     if (activeDesign?.custom) {
       const setup = await loadRenderSetup(tpl)
@@ -429,7 +437,7 @@ export function AsetPeserta() {
                         <Button size="sm" variant="ghost" aria-label={`Hapus ${design.title}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /></Button>
                       </div>
                       <p className="mt-1 flex flex-wrap gap-1">
-                        <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>PSD: {design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}</Badge>
+                        <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>{design.psdStatus === 'none' ? 'Lukis' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}</Badge>
                         {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip Telegram: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
                       </p>
                     </div>

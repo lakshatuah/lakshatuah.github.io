@@ -64,6 +64,7 @@ import { FabricDesignEditor } from '../src/components/FabricDesignEditor'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
+import { fitFontPx, parseLukisMaster } from '../src/lib/lukisEngine'
 import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
@@ -8350,7 +8351,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v93'), 'CACHE sw.js belum naik ke v93')
+  assert.ok(sw.includes('laksha-tuah-v94'), 'CACHE sw.js belum naik ke v94')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10982,7 +10983,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v93'), 'CACHE sw.js belum naik ke v93')
+  assert.ok(sw.includes('laksha-tuah-v94'), 'CACHE sw.js belum naik ke v94')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12450,6 +12451,29 @@ test('label status event: OPEN sesudah tenggat = Ditutup kuning, perpanjangan me
   assert.equal(publicEventStatusLabel({ status: 'CLOSED_JUDGING', closeDate: '2026-12-15' } as never, now), 'Penjurian Berlangsung')
   assert.equal(publicEventStatusLabel({ status: 'ANNOUNCED', closeDate: '2026-12-15' } as never, now), 'Pemenang Diumumkan')
   assert.equal(publicEventStatusLabel({ status: 'ARCHIVED', closeDate: '2026-12-15' } as never, now), 'Event Berakhir')
+})
+
+test('lukis tahap 3: parse master bertoken + nama panjang mengecil sampai muat', () => {
+  const master = JSON.stringify({ scenes: { s: { bg: '#FFFDF8', layers: [
+    { id: 'tema_event', kind: 'text', text: 'Sadar Kamera', x: 0, y: 0, w: 700, h: 72 },
+    { id: 'foto', kind: 'image', text: 'data:image/png;base64,x', x: 0, y: 0, w: 840, h: 512 },
+    { id: 'nama_anak', kind: 'text', text: 'Nama Anak', x: 0, y: 0, w: 880, h: 92 },
+    { id: 'nomor_peserta', kind: 'button', text: '#001', x: 0, y: 0, w: 210, h: 78 },
+    { id: 'kategori', kind: 'button', text: 'KIDS', x: 0, y: 0, w: 250, h: 78 },
+  ] } } })
+  assert.equal(parseLukisMaster(master).layers.length, 5)
+  assert.throws(() => parseLukisMaster('{"scenes":{}}'), /layer|token/)
+  assert.throws(() => parseLukisMaster('bukan json'), /JSON/)
+  // Lebar teks sebanding ukuran: 31 karakter, 18px/karakter pada 72px.
+  const measure = (px: number) => 40 * 30 * (px / 72)
+  const fitted = fitFontPx(72, 880, measure)
+  assert.ok(fitted !== null && fitted < 72 && measure(fitted) <= 880, 'nama panjang mengecil sampai muat')
+  assert.equal(fitFontPx(72, 100, measure), null, 'tidak muat sama sekali -> null (baris gagal jelas)')
+  assert.equal(fitFontPx(72, 880, () => 400), 72, 'teks pendek tetap ukuran master')
+  const evLukis = mapGasEventToLocal({ id: 9, eventNumber: 9, title: 'E9', theme: 'X', status: 'DRAFT', frameEngine: 'lukis' } as never)
+  assert.equal(evLukis.frameEngine, 'lukis', 'frameEngine lukis terbaca dari server')
+  const evLama = mapGasEventToLocal({ id: 8, eventNumber: 8, title: 'E8', theme: 'X', status: 'DRAFT' } as never)
+  assert.equal(evLama.frameEngine, 'psd', 'event lama tanpa frameEngine = mesin PSD')
 })
 
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
