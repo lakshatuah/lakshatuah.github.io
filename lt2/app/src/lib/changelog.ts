@@ -1,0 +1,205 @@
+/**
+ * Catatan perubahan Laksha Tuah — SATU sumber yang sama untuk webapp
+ * dan APK (permintaan pengguna 2026-12-16). Isi diambil dari sumber
+ * nyata proyek: riwayat versi APK di ~/workspace/laksha-apk/PARITAS-100.md,
+ * commit webapp di repo lt2, dan versi backend resmi yang tercatat di
+ * dokumen yang sama. Jangan mengarang entri.
+ *
+ * Sinkronisasi APK: backend resmi mengirim `webapp.revision` +
+ * `webapp.changelog` di bootstrap (konstanta WEBAPP_CHANGELOG di
+ * Code.gs — WAJIB diperbarui bersama file ini setiap rilis webapp).
+ * APK membandingkan revision bootstrap dengan revision yang dikenal
+ * versi aplikasi terpasang; lebih besar = "ada perubahan webapp sejak
+ * versi aplikasi ini". Revision naik monoton: YYYYMMDDNN.
+ */
+
+export type ChangelogScope = 'webapp' | 'backend' | 'apk'
+
+export interface ChangelogEntry {
+  /** Id stabil, mis. 'webapp-2026-12-16-folder' / 'apk-2.3.4'. */
+  id: string
+  date: string
+  scope: ChangelogScope
+  /** Label versi tampil, mis. 'APK 2.3.4' / 'Backend v35' / 'Webapp 16 Des 2026'. */
+  version: string
+  title: string
+  items: string[]
+}
+
+/** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
+export const WEBAPP_REVISION = 2026121601
+export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
+
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: 'webapp-2026-12-16-folder-peserta',
+    date: '2026-12-16',
+    scope: 'webapp',
+    version: WEBAPP_VERSION_LABEL,
+    title: 'Aset & Generate: satu folder per peserta + catatan perubahan',
+    items: [
+      'Tab Peserta kini satu folder per peserta (nomor, nama, kategori, status posting, jumlah Mentah/Ber-frame) dengan cari dan saringan — tidak ada lagi folder dobel.',
+      'Folder dibuka berisi dua kelompok Mentah dan Ber-frame dengan pratinjau.',
+      'Tombol Bagikan di folder: pilih Ber-frame (bawaan) atau Mentah, centang foto, bagikan lewat menu perangkat atau unduh ZIP; caption tersalin untuk ditempel manual di Instagram.',
+      'Tandai Diposting membuat frame otomatis bila belum ada; statusnya tampil di folder dan gagal bisa dicoba lagi.',
+      'Catatan perubahan ini tampil sama di webapp dan APK; backend mengirim revisi webapp di bootstrap agar APK tahu ada perubahan webapp.',
+    ],
+  },
+  {
+    id: 'apk-2.4.0',
+    date: '2026-12-16',
+    scope: 'apk',
+    version: 'APK 2.4.0',
+    title: 'Folder peserta satu pintu, auto-generate, maks foto, Catatan Perubahan',
+    items: [
+      'Aset tab Peserta: satu folder per peserta berisi Mentah dan Ber-frame, cari/filter, bagikan Ber-frame (bawaan) atau Mentah dengan centang foto.',
+      'Tandai Diposting memicu auto-generate frame yang belum ada, status terlihat, gagal bisa dicoba lagi.',
+      'Kuota foto jadi maksimal persis webapp: minimum 1, di bawah maksimal konfirmasi "Foto belum penuh".',
+      'Halaman Catatan Perubahan dengan riwayat versi dan deteksi perubahan webapp.',
+    ],
+  },
+  {
+    id: 'backend-v41',
+    date: '2026-12-16',
+    scope: 'backend',
+    version: 'Backend v41',
+    title: 'Bootstrap membawa revisi + catatan perubahan webapp',
+    items: ['Bootstrap publik dan staf kini membawa webapp.revision dan webapp.changelog agar APK mendeteksi perubahan webapp sejak versi aplikasi terpasang.'],
+  },
+  {
+    id: 'apk-2.3.4',
+    date: '2026-12-16',
+    scope: 'apk',
+    version: 'APK 2.3.4',
+    title: 'Bug TEST, widget padat, feed IG semua foto',
+    items: [
+      'Judul event "…Photo Contest…" tidak lagi terbaca event TEST — pemasukan hari ini dan menunggu verifikasi di widget kembali benar.',
+      'Widget tanpa ruang kosong berlebih dan baris keuangan tidak terpotong.',
+      'Tombol "Feed IG (semua foto)" mengirim semua foto terpilih (maks 20) ke Instagram dalam satu intent, caption tersalin; foto juga tersimpan di galeri Pictures/Laksha Tuah sebagai cadangan.',
+    ],
+  },
+  {
+    id: 'apk-2.3.3',
+    date: '2026-12-16',
+    scope: 'apk',
+    version: 'APK 2.3.3',
+    title: 'Master widget pantau semua + thumbnail widget',
+    items: [
+      'Satu master widget "Laksha — Lengkap": peserta, keuangan, target 100, aksi cepat, dengan pratinjau isi sungguhan di pemilih widget.',
+    ],
+  },
+  {
+    id: 'apk-2.3.2',
+    date: '2026-12-16',
+    scope: 'apk',
+    version: 'APK 2.3.2',
+    title: 'Widget error total diperbaiki',
+    items: ['Layout widget memakai kelas yang diizinkan RemoteViews — widget tidak lagi menampilkan error saat dimuat.'],
+  },
+  {
+    id: 'apk-2.3.1',
+    date: '2026-12-16',
+    scope: 'apk',
+    version: 'APK 2.3.1',
+    title: 'Tata letak widget diperbaiki',
+    items: ['Empat angka widget tampil semua, status tidak terpotong, judul tidak pecah, ukuran kecil ringkas.'],
+  },
+  {
+    id: 'apk-2.3.0',
+    date: '2026-12-16',
+    scope: 'apk',
+    version: 'APK 2.3.0',
+    title: 'Satu widget lengkap',
+    items: ['Widget mengambil data sendiri dan menampilkan event, hitung mundur, empat angka peserta, target 100, dan aksi cepat.'],
+  },
+  {
+    id: 'webapp-2026-12-15-kuota-foto',
+    date: '2026-12-15',
+    scope: 'webapp',
+    version: 'Webapp 15 Des 2026',
+    title: 'Kuota foto jadi maksimal, bukan harus penuh',
+    items: [
+      'Boleh unggah di bawah maksimal paket (minimum 1 foto); di bawah maksimal muncul konfirmasi "Foto belum penuh".',
+      'Sisa hasil generate peserta terhapus ikut dibersihkan.',
+      'Nomor event adalah identitas asli — judul disusun sistem dari nomor event.',
+    ],
+  },
+  {
+    id: 'backend-v35',
+    date: '2026-12-15',
+    scope: 'backend',
+    version: 'Backend v35',
+    title: 'Bunyi notifikasi khas Laksha',
+    items: ['Backend memilih kanal bunyi khas per perangkat untuk aplikasi 2.1.0 ke atas; aplikasi lama tetap kanal lama.'],
+  },
+  {
+    id: 'apk-2.2.0',
+    date: '2026-12-15',
+    scope: 'apk',
+    version: 'APK 2.2.0',
+    title: 'QR peserta, live wallpaper pemenang, generate lebih cepat',
+    items: [
+      'QR peserta di Cek Status dan pindai QR oleh Admin membuka detail peserta.',
+      'Live wallpaper pemenang berganti tiap 15 menit.',
+      'Generate batch paralel CPU (bukan GPU) dengan cache foto dan master.',
+    ],
+  },
+  {
+    id: 'apk-2.1.0',
+    date: '2026-12-15',
+    scope: 'apk',
+    version: 'APK 2.1.0',
+    title: 'Kamera panduan, penjurian swipe, bunyi khas, aset pemenang, widget peserta',
+    items: [
+      'Kamera panduan 3:4 dengan peringatan buram/gelap/terang berlebih.',
+      'Penjurian Mode Fokus geser kanan Kandidat, kiri Lewati, dengan getaran.',
+      'Bunyi notifikasi khas peserta dan staf; sertifikat/wallpaper pemenang ke galeri; widget hitung mundur peserta.',
+    ],
+  },
+  {
+    id: 'backend-v34',
+    date: '2026-12-15',
+    scope: 'backend',
+    version: 'Backend v34',
+    title: 'Setujui/Tolak dari notifikasi',
+    items: ['Notifikasi pendaftaran baru staf dikirim data-only agar aplikasi bisa menampilkan tombol Setujui/Tolak.'],
+  },
+  {
+    id: 'apk-2.0.0',
+    date: '2026-12-15',
+    scope: 'apk',
+    version: 'APK 2.0.0',
+    title: 'Widget, aksi notifikasi, kunci biometrik, offline, bagikan IG',
+    items: [
+      'Widget layar utama staf; Setujui/Tolak dari notifikasi pendaftaran baru.',
+      'Kunci sidik jari/wajah + PIN ruang staf; mode offline penuh staf dengan antrean kirim.',
+      'Bagikan ke Instagram dari hasil generate dan poster, caption tersalin.',
+    ],
+  },
+  {
+    id: 'apk-1.9.0',
+    date: '2026-12-15',
+    scope: 'apk',
+    version: 'APK 1.9.0',
+    title: 'Semua push berguna',
+    items: ['Push staf dan peserta untuk pendaftaran, verifikasi, pemenang, upgrade, testimoni, ringkasan harian, dan lainnya, dengan saklar per jenis.'],
+  },
+  {
+    id: 'backend-v28',
+    date: '2026-12-15',
+    scope: 'backend',
+    version: 'Backend v28',
+    title: 'Pemicu push staf dan peserta',
+    items: ['Backend mengirim push per pemicu dengan anti-spam dedupe; ringkasan harian 07.00 WIB.'],
+  },
+]
+
+export const CHANGELOG_SCOPE_LABELS: Record<ChangelogScope, string> = {
+  webapp: 'Webapp',
+  backend: 'Backend',
+  apk: 'APK',
+}
+
+/** Entri terbaru per lingkup (untuk ringkasan sinkronisasi). */
+export const latestChangelogByScope = (scope: ChangelogScope): ChangelogEntry | undefined =>
+  CHANGELOG.find((e) => e.scope === scope)

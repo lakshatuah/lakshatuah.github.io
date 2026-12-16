@@ -5,6 +5,7 @@ import { Badge, Button, Card, SectionTitle, StatCard } from '../../components/ui
 import { RefreshingPill, StatCardSkeleton } from '../../components/StatSkeleton'
 import { eventStatusLabel, formatDate, isApprovedStatus, rupiah } from '../../lib/utils'
 import { eventApprovedCount, isEventDataComplete } from '../owner/Dashboard'
+import { ChangelogCard } from '../../components/ChangelogCard'
 
 export function Dashboard() {
   const { state, gasEnabled, gasStatus, gasRefreshing, gasRefresh } = useStore()
@@ -145,6 +146,7 @@ export function Dashboard() {
           </div>
         </Card>
       </div>
+      <ChangelogCard />
     </div>
   )
 }

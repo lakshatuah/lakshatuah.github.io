@@ -329,6 +329,10 @@ interface StoreValue {
   updateEngagement: (id: string, likes: number, comments: number) => ActionResult | Promise<ActionResult>
   toggleShortlist: (photoId: string) => void
   markPosted: (id: string) => ActionResult | Promise<ActionResult>
+  /** Coba lagi / jalankan auto-generate frame satu peserta (folder Aset):
+   *  hanya foto yang belum punya frame yang dibuat; statusnya tercatat
+   *  di autoGenerateJobs dan tampil di folder peserta. */
+  retryAutoGenerateParticipantFrame: (id: string) => ActionResult
   /** Batalkan posting (MA-18): PUBLISHED → REGISTERED lewat aksi server
    *  unpublishRegistration; lokal hanya berubah bila server ok. */
   unpublishRegistration: (id: string) => ActionResult | Promise<ActionResult>
@@ -2843,6 +2847,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Auto-generate: frame peserta dibuat di latar belakang.
       triggerAutoGenerateParticipantFrame(state, id)
       return { ok: true, message: 'Foto ditandai sudah diposting.' }
+    },
+
+    retryAutoGenerateParticipantFrame: (id) => {
+      const target = state.registrations.find((r) => r.id === id)
+      if (!target) return { ok: false, message: 'Pendaftaran tidak ditemukan.' }
+      // Jalur yang sama persis dengan pemicu Tandai Diposting: dedupe
+      // varian yang sudah ada, gagal tercatat jujur di autoGenerateJobs.
+      triggerAutoGenerateParticipantFrame(state, id)
+      return { ok: true, message: 'Frame peserta sedang dibuat — statusnya tampil di folder peserta.' }
     },
 
     unpublishRegistration: (id) => {

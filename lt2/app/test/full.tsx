@@ -60,6 +60,8 @@ import * as designEditLib from '../src/lib/designEdit'
 import { GeneratedThumb } from '../src/components/GeneratedThumb'
 import { FabricDesignEditor } from '../src/components/FabricDesignEditor'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
+import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
+import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
 import { archiveKindAllowed, archiveSettingKey, ARCHIVE_KIND_LABELS } from '../src/lib/telegramArchive'
@@ -8327,7 +8329,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v86'), 'CACHE sw.js belum naik ke v86')
+  assert.ok(sw.includes('laksha-tuah-v89'), 'CACHE sw.js belum naik ke v89')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10956,7 +10958,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v86'), 'CACHE sw.js belum naik ke v86')
+  assert.ok(sw.includes('laksha-tuah-v89'), 'CACHE sw.js belum naik ke v89')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -11038,7 +11040,7 @@ test('folder hasil: default terbuka hanya bila sedikit', () => {
   assert.equal(defaultOpenGroupKeys(mkGroups(100, 10)).size, 0, '100 peserta Anti Zonk: semua folder tertutup')
 })
 
-test('folder hasil: 30 hasil tampil sebagai folder tertutup tanpa thumbnail', async () => {
+test('folder peserta: 30 hasil masuk folder peserta yang sama, bukan folder dobel', async () => {
   const state = demoState()
   const byEvent = new Map<number, Registration[]>()
   for (const r of state.registrations) byEvent.set(r.eventId, [...(byEvent.get(r.eventId) ?? []), r])
@@ -11064,10 +11066,12 @@ test('folder hasil: 30 hasil tampil sebagai folder tertutup tanpa thumbnail', as
       await new Promise((resolve) => setTimeout(resolve, 300))
     })
     const text = flatText(r.toJSON())
-    assert.ok(text.includes('Hasil Generate'), 'judul Hasil Generate tetap ada')
-    assert.ok(text.includes('10 hasil'), 'folder menampilkan jumlah hasil per peserta')
-    const thumbs = r.root.findAllByType('img').filter((im: any) => im.props['data-testid'] === 'generated-thumb')
-    assert.equal(thumbs.length, 0, 'folder tertutup tidak boleh me-render thumbnail (1000 hasil tidak memberatkan halaman)')
+    // Rancangan 2026-12-16: satu folder per peserta — kepala folder
+    // menampilkan jumlah Mentah/Ber-frame, bukan folder Hasil Generate
+    // terpisah (folder dobel).
+    assert.ok(text.includes('Ber-frame 10/'), 'folder peserta menampilkan jumlah ber-frame')
+    assert.ok(text.includes('Mentah'), 'folder peserta menampilkan kelompok Mentah')
+    assert.equal(text.includes('Hasil Generate ('), false, 'tidak ada lagi daftar Hasil Generate terpisah')
     const search = r.root.findAllByType('input').find((i: any) => String(i.props.placeholder ?? '').includes('Cari'))
     assert.ok(search, 'kotak pencarian nama/nomor harus ada di atas daftar hasil')
   } finally {
@@ -12358,6 +12362,38 @@ test('sisir-3: catalogUsage potensi tukar dicatat tanpa dobel biaya prakiraan', 
   assert.equal(line2.potentialTotal, 45000)
   assert.equal(line2.forecastQty + line2.potentialQty, 2)
 })
+
+
+test('folder peserta: satu folder per peserta, mentah + ber-frame, saring, yatim terpisah', () => {
+  const st = demoState()
+  const regs = st.registrations.filter((r) => isApprovedStatus(r.status)).slice(0, 2)
+  assert.ok(regs.length >= 1)
+  const reg = regs[0]
+  const designs = [
+    { id: 'd2', eventId: reg.eventId, registrationId: reg.id, templateType: 'PARTICIPANT_FRAME', variant: `${reg.id}-foto-2`, title: `${reg.childFullName} · Foto 2`, pngKey: 'k2', createdAt: '2026-12-16T00:00:00.000Z' },
+    { id: 'd1', eventId: reg.eventId, registrationId: reg.id, templateType: 'PARTICIPANT_FRAME', variant: `${reg.id}-foto-1`, title: `${reg.childFullName} · Foto 1`, pngKey: 'k1', createdAt: '2026-12-16T00:00:00.000Z' },
+    { id: 'dX', eventId: reg.eventId, registrationId: 'hilang', templateType: 'PARTICIPANT_FRAME', variant: 'hilang-foto-1', title: 'Hilang · Foto 1', pngKey: 'kx', createdAt: '2026-12-16T00:00:00.000Z' },
+  ] as never[]
+  const folders = buildParticipantFolders(regs, designs)
+  assert.equal(folders.length, regs.length, 'satu folder per peserta, tidak dobel')
+  const folder = folders.find((f) => f.key === reg.id)!
+  assert.equal(folder.rawCount, reg.photos.length)
+  assert.equal(folder.framedCount, 2)
+  assert.equal(folder.framedDesigns[0].id, 'd1', 'ber-frame urut foto 1..N')
+  assert.equal(orphanFramedDesigns(regs, designs).length, 1, 'hasil tanpa peserta aktif terpisah, tidak hilang')
+  assert.equal(filterParticipantFolders(folders, String(reg.participantNumber ?? ''), 'ALL', 'ALL').some((f) => f.key === reg.id), true, 'cari nomor menemukan folder')
+  assert.equal(filterParticipantFolders(folders, '', 'FRAME_READY', 'ALL').every((f) => f.frameComplete), true)
+  assert.equal(filterParticipantFolders(folders, '', 'ALL', reg.category).every((f) => f.registration.category === reg.category), true)
+})
+
+test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
+  assert.ok(WEBAPP_REVISION >= 2026121601)
+  assert.equal(CHANGELOG[0].scope, 'webapp')
+  assert.equal(latestChangelogByScope('apk')?.version, 'APK 2.4.0')
+  assert.ok(latestChangelogByScope('backend'), 'ada catatan backend')
+  assert.equal(new Set(CHANGELOG.map((e) => e.id)).size, CHANGELOG.length, 'id catatan unik')
+})
+
 
 act(() => storeRenderer.unmount())
 
