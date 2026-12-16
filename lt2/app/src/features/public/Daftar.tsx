@@ -12,10 +12,10 @@ import { qrisImageSrc } from '../../lib/assetStore'
 import { handleImgError } from './imgFallback'
 import { catalogPackageCode } from '../../lib/gasMap'
 import { packageIconFor } from '../../lib/packageIcons'
-import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, eventStatusLabel, mainPrizes, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
+import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, mainPrizes, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
 import type { CatalogPackage, ContestEvent, Coupon, EventCoupon, EventPackage, RegistrationPhoto } from '../../types'
 import { activeSpecialOfferFor, resolvePromoCoupon, specialOfferDiscount } from '../../lib/specialOffer'
-import { isRegistrationClosed, publicEventFor } from '../../lib/publicEvent'
+import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
 import { formatDate } from '../../lib/utils'
 
 interface PickedPhoto { id: string; name: string; size: number; dataUrl: string }
@@ -870,7 +870,7 @@ export function Daftar() {
                 Hapus draft
               </button>
             )}
-            <Badge tone={event.status === 'OPEN' ? 'green' : 'amber'}>{event.status === 'OPEN' ? 'Dibuka' : eventStatusLabel(event.status)}</Badge>
+            <Badge tone={eventStatusTone(event)}>{isRegistrationOpen(event) ? 'Dibuka' : publicEventStatusLabel(event)}</Badge>
           </span>
         </div>
         <div className="mt-2.5 flex items-center">

@@ -20,6 +20,7 @@ const Pemenang = lazy(() => import('./features/public/Pemenang').then((m) => ({ 
 const Testimoni = lazy(() => import('./features/public/Testimoni').then((m) => ({ default: m.Testimoni })))
 const Privasi = lazy(() => import('./features/public/Legal').then((m) => ({ default: m.Privasi })))
 const Syarat = lazy(() => import('./features/public/Legal').then((m) => ({ default: m.Syarat })))
+const Tentang = lazy(() => import('./features/public/Tentang').then((m) => ({ default: m.Tentang })))
 
 // Rute Admin/Owner dimuat lazy (percepatan muat 2026-12-11): pengunjung
 // publik tidak lagi mengunduh halaman staf + mesin desain
@@ -169,6 +170,7 @@ function RoleRoutes() {
         <Route path="testimoni" element={<Testimoni />} />
         <Route path="privasi" element={<Privasi />} />
         <Route path="syarat" element={<Syarat />} />
+        <Route path="tentang" element={<Tentang />} />
         <Route path="*" element={<Navigate to="beranda" replace />} />
       </Routes></Suspense></Layout>} />
       <Route path="/admin/*" element={<RequireStaff role="ADMIN"><Layout><Suspense fallback={<RouteLoading />}><Routes>

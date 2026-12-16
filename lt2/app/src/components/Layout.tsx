@@ -1,12 +1,12 @@
-import { Camera, Check, CreditCard, Crown, Home, Images, LayoutDashboard, LayoutGrid, Megaphone, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText } from 'lucide-react'
+import { Camera, Check, CreditCard, Crown, Home, Images, LayoutDashboard, LayoutGrid, Megaphone, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText, Info } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { Badge } from './ui'
 import { NavBadge, useAttentionItems } from './attention'
 import { attentionByRoute } from '../lib/attention'
-import { eventStatusLabel, isTestEventTitle } from '../lib/utils'
-import { isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../lib/publicEvent'
+import { isTestEventTitle } from '../lib/utils'
+import { eventStatusTone, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../lib/publicEvent'
 import {
   dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive,
   offerHasDisplayType, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup,
@@ -26,6 +26,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/public/testimoni', label: 'Testimoni', icon: <Star size={18} /> },
     { to: '/public/privasi', label: 'Kebijakan Privasi', icon: <ShieldCheck size={18} /> },
     { to: '/public/syarat', label: 'Syarat & Ketentuan', icon: <ScrollText size={18} /> },
+    { to: '/public/tentang', label: 'Tentang', icon: <Info size={18} /> },
   ],
   // Rapikan audit 3 ruang (2026-12-12): tiga menu aset lama (Aset Peserta,
   // Aset Pemenang, Generate Semua Aset) digabung jadi satu menu bertab
@@ -86,7 +87,9 @@ export const roleHome: Record<Role, string> = {
 
 // Menu yang disematkan di bilah bawah HP — maksimal 3 menu utama + tombol
 // "Lainnya". Sisanya dibuka lewat bottom sheet agar bilah bawah tidak penuh
-// (Publik 8 menu, Admin 6 menu, Owner 18 menu).
+// (Publik 9 menu: 3 tab utama + Lainnya Galeri/Pemenang/Testimoni/
+// Privasi/Syarat/Tentang — tanpa Catatan Perubahan & notifikasi staf;
+// Admin 6 menu, Owner 18 menu).
 const BOTTOM_PINNED: Record<Role, string[]> = {
   PUBLIC: ['/public/beranda', '/public/daftar', '/public/status'],
   ADMIN: ['/admin/dashboard', '/admin/verifikasi', '/admin/aset-semua'],
@@ -421,7 +424,7 @@ export function Layout({ children }: { children: ReactNode }) {
                                   {e.title && <span className="block truncate text-[11px] font-normal text-slate-500">{e.title}</span>}
                                 </span>
                               </span>
-                              <Badge tone={e.status === 'OPEN' ? 'green' : 'slate'}>{eventStatusLabel(e.status)}</Badge>
+                              <Badge tone={eventStatusTone(e)}>{publicEventStatusLabel(e)}</Badge>
                             </button>
                           )
                         })}

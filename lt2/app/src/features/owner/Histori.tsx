@@ -3,7 +3,8 @@ import { ChartNoAxesCombined, Coins, Ticket, Users } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Card, SectionTitle, StatCard, Tabs } from '../../components/ui'
 import { buildFinance } from '../../lib/finance'
-import { categoryLabel, enabledCategoriesOf, eventStatusLabel, formatDate, isApprovedStatus, rupiah } from '../../lib/utils'
+import { categoryLabel, enabledCategoriesOf, formatDate, isApprovedStatus, rupiah } from '../../lib/utils'
+import { eventStatusTone, publicEventStatusLabel } from '../../lib/publicEvent'
 import type { ContestEvent } from '../../types'
 
 export function Histori() {
@@ -64,7 +65,7 @@ export function Histori() {
                 const s = stats(e)
                 return (
                   <button key={e.id} onClick={() => setEventId(e.id)} className={`rounded-2xl border p-4 text-left transition ${eventId === e.id ? 'border-brand-400 bg-brand-50/60 ring-2 ring-brand-100' : 'border-slate-200 hover:border-brand-300'}`}>
-                    <div className="flex items-center justify-between"><p className="font-display text-base font-bold text-slate-800">Event Ke-{e.eventNumber}</p><Badge tone={e.status === 'ARCHIVED' ? 'slate' : e.status === 'ANNOUNCED' ? 'blue' : 'green'}>{eventStatusLabel(e.status)}</Badge></div>
+                    <div className="flex items-center justify-between"><p className="font-display text-base font-bold text-slate-800">Event Ke-{e.eventNumber}</p><Badge tone={eventStatusTone(e)}>{publicEventStatusLabel(e)}</Badge></div>
                     <p className="mt-2 text-xs text-slate-500">{s.regs.length} pendaftar · {rupiah(s.omzet)}</p>
                   </button>
                 )

@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121602
+export const WEBAPP_REVISION = 2026121603
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: 'webapp-2026-12-16-label-status-staf',
+    date: '2026-12-16',
+    scope: 'webapp',
+    version: WEBAPP_VERSION_LABEL,
+    title: 'Label status event staf jujur sesudah tenggat tutup + menu publik per peran',
+    items: [
+      'Badge status event di pemilih event staf, Dashboard Admin/Owner, Histori, Konten, Laporan Uji, dan Daftar kini membaca tenggat: event OPEN yang tanggal tutupnya sudah lewat tampil "Pendaftaran Ditutup" (kuning), sama seperti Beranda publik — bukan lagi hijau "Pendaftaran Dibuka".',
+      'Pratinjau hero di Konten mengikuti keadaan efektif: sesudah tenggat tombolnya "Cek Status", bukan "Daftar Sekarang".',
+      'Memperpanjang tanggal tutup di pengaturan event membuka label lagi dengan sendirinya; tanggal, status, dan data event tidak diubah.',
+      'Menu publik/peserta disesuaikan per peran (sinkron APK): tab utama Beranda/Daftar/Cek Status, menu Lainnya hanya Galeri, Pemenang & Sertifikat, Testimoni, Privasi, Syarat, dan Tentang baru. Catatan Perubahan hanya tampil untuk Admin/Owner yang sudah login; publik tidak melihat catatan/rencana update maupun pengaturan notifikasi staf.',
+    ],
+  },
   {
     id: 'webapp-2026-12-16-perbaikan-review',
     date: '2026-12-16',

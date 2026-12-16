@@ -591,13 +591,13 @@ export function Beranda() {
                   // (terbaru dulu) dan semua baris tampak sama — dua seri
                   // OPEN dengan tanggal tutup yang sama tidak bisa dibedakan.
                   const series = [...state.events].filter((e) => !isTestEventTitle(e.title))
-                  const openCount = series.filter((e) => e.status === 'OPEN').length
+                  const openCount = series.filter((e) => isRegistrationOpen(e)).length
                   const ordered = [...series].sort((a, b) => {
                     const aActive = a.id === event.id ? 0 : 1
                     const bActive = b.id === event.id ? 0 : 1
                     if (aActive !== bActive) return aActive - bActive
-                    const aOpen = a.status === 'OPEN' ? 0 : 1
-                    const bOpen = b.status === 'OPEN' ? 0 : 1
+                    const aOpen = isRegistrationOpen(a) ? 0 : 1
+                    const bOpen = isRegistrationOpen(b) ? 0 : 1
                     if (aOpen !== bOpen) return aOpen - bOpen
                     return aOpen === 0 ? a.eventNumber - b.eventNumber : b.eventNumber - a.eventNumber
                   })

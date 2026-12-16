@@ -211,7 +211,7 @@ export function Event() {
             ANNOUNCED: 'Pemenang ditampilkan ke publik dan pemenang bisa mengisi alamat pengiriman di Cek Status.',
             ARCHIVED: 'Event jadi arsip; pendaftaran tertutup dan event tidak lagi jadi event berjalan.',
           }
-          return `Status berubah dari ${publicEventStatusLabel(ev)} menjadi ${eventStatusLabel(next)}. ${dampak[next]} Saat ini ada ${peserta} peserta (${pending} menunggu verifikasi). Pengumuman terjadwal ${formatDate(ev.announcementDate)}.`
+          return `Status berubah dari ${publicEventStatusLabel(ev)} menjadi ${publicEventStatusLabel({ ...ev, status: next, registrationClosed: false })}. ${dampak[next]} Saat ini ada ${peserta} peserta (${pending} menunggu verifikasi). Pengumuman terjadwal ${formatDate(ev.announcementDate)}.`
         })() : ''}
         confirmLabel="Ya, ubah status"
         onClose={() => setStatusConfirm(null)}
@@ -358,6 +358,11 @@ export function Event() {
                   {statuses.map((s) => <option key={s} value={s}>{eventStatusLabel(s)}</option>)}
                 </Select>
               </div>
+              {form.status === 'OPEN' && isRegistrationClosed({ ...form, registrationClosed: false }) && (
+                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium leading-relaxed text-amber-900" role="status">
+                  Status OPEN, tetapi tenggat tutup {formatDate(form.closeDate)} 23.59 WIB sudah lewat — pendaftaran tetap <strong>ditutup</strong> di semua halaman sampai tanggal tutup diperpanjang di bawah.
+                </p>
+              )}
             </section>
 
             <section>

@@ -3,6 +3,7 @@ import { ChevronDown, Database, FileText, FlaskConical, KeyRound, Play, RotateCc
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, SectionTitle, useToast } from '../../components/ui'
 import { formatDate } from '../../lib/utils'
+import { eventStatusTone, publicEventStatusLabel } from '../../lib/publicEvent'
 import { BUILD_TEST_REPORT } from '../../assets/buildTestReport'
 import type { ContestEvent, TestReport } from '../../types'
 
@@ -159,7 +160,7 @@ export function LaporanUji() {
               <div key={ev.id} className="rounded-xl border border-[var(--line)] bg-white p-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <p className="min-w-0 flex-1 break-words font-display text-sm font-bold text-slate-900">{ev.title}</p>
-                  <Badge tone={ev.status === 'OPEN' ? 'green' : ev.status === 'DRAFT' ? 'slate' : 'blue'}>{ev.status.replace(/_/g, ' ')}</Badge>
+                  <Badge tone={eventStatusTone(ev)}>{publicEventStatusLabel(ev)}</Badge>
                   {test && <Badge tone="amber">TEST</Badge>}
                   {seeded && <Badge tone="green">Sudah terisi data uji</Badge>}
                 </div>

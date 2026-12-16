@@ -17,7 +17,7 @@ const scopeTone: Record<ChangelogScope, 'green' | 'blue' | 'purple'> = {
  * bootstrap supaya APK bisa mendeteksi perubahan webapp.
  */
 export function ChangelogCard() {
-  const { state } = useStore()
+  const { state, session } = useStore()
   const [open, setOpen] = useState(false)
   // Satu sumber: changelog dari backend (bootstrap webapp.changelog),
   // sama yang dibaca APK. Bundel lokal hanya cadangan backend lama/offline.
@@ -25,6 +25,10 @@ export function ChangelogCard() {
   const entries = backendEntries && backendEntries.length > 0 ? backendEntries : CHANGELOG
   const revision = state.webapp?.revision ?? WEBAPP_REVISION
   const visible = open ? entries : entries.slice(0, 3)
+  // Catatan perubahan adalah urusan staf (2026-12-16, sinkron APK):
+  // tanpa sesi Admin/Owner yang login, kartu ini tidak tampil di mana
+  // pun — publik/peserta tidak melihat catatan/rencana update.
+  if (!session) return null
   return (
     <Card>
       <SectionTitle

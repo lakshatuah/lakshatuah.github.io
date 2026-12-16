@@ -9,6 +9,7 @@ import { resolveArtwork } from '../../lib/assetStore'
 import { dedupeFaqItems } from '../../lib/gasMap'
 import { ctaForStatus, enabledCategoriesOf, formatDate, readFileAsDataURL, uid } from '../../lib/utils'
 import { homeHeroParagraph, migrateLegacyHomeText, resolveHomeConfig } from '../../lib/homeConfig'
+import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../../lib/publicEvent'
 import type { FaqItem, HomeConfig, HomeSlide, TestimonialItem } from '../../types'
 
 // ADAPTASI PORT: live memakai react-query + api.listAllTestimonials dan
@@ -157,14 +158,16 @@ function HomeSettingsCard() {
             <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Pratinjau hero (persis yang tampil di Beranda)</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="chip bg-brand-700 text-white">Event Ke-{event.eventNumber}</span>
-              <Badge tone={event.status === 'OPEN' ? 'green' : 'slate'}>{event.status === 'OPEN' ? 'Pendaftaran Dibuka' : event.status === 'ANNOUNCED' ? 'Pemenang Diumumkan' : event.status === 'CLOSED_JUDGING' ? 'Penjurian Berlangsung' : event.status === 'DRAFT' ? 'Segera Dibuka' : 'Event Berakhir'}</Badge>
+              <Badge tone={eventStatusTone(event)}>{publicEventStatusLabel(event)}</Badge>
               <span className="chip bg-gold-100 text-gold-800 ring-1 ring-gold-200">Tema: {event.theme}</span>
             </div>
             <p className="font-display mt-2 break-words text-[22px] font-extrabold leading-[1.08] text-slate-900">{migrateLegacyHomeText(form.heroTitle, enabledCategoriesOf(event)) || 'Lomba Foto Laksha Tuah'}</p>
             <p className="mt-1.5 max-w-xl break-words text-xs leading-relaxed text-slate-600">{homeHeroParagraph(event, form.heroText)}</p>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <span className="btn btn-primary px-3.5 py-2 text-[13px]">{event.status === 'OPEN' ? (form.ctaPrimaryLabel.trim() || 'Daftar Sekarang') : ctaForStatus(event.status)}</span>
-              {event.status === 'OPEN' && <span className="btn btn-ghost px-3.5 py-2 text-[13px]">{form.ctaSecondaryLabel.trim() || 'Cek Status'}</span>}
+              {/* CTA pratinjau = keadaan efektif Beranda: OPEN tapi tenggat lewat
+                  menampilkan "Cek Status" saja, bukan "Daftar Sekarang". */}
+              <span className="btn btn-primary px-3.5 py-2 text-[13px]">{isRegistrationOpen(event) ? (form.ctaPrimaryLabel.trim() || 'Daftar Sekarang') : event.status === 'OPEN' ? 'Cek Status' : ctaForStatus(event.status)}</span>
+              {isRegistrationOpen(event) && <span className="btn btn-ghost px-3.5 py-2 text-[13px]">{form.ctaSecondaryLabel.trim() || 'Cek Status'}</span>}
             </div>
           </div>
         </div>

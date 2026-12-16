@@ -17,6 +17,8 @@ import { frameShareAvailability, frameShareFileName, frameShareText } from '../s
 import { participantCertificateAvailability, PARTICIPANT_CERTIFICATE_PREDICATE, participantCertificateFileName } from '../src/lib/participantCertificate'
 import { PRIVACY_SECTIONS, TERMS_SECTIONS, LEGAL_CONTACT_WA } from '../src/lib/legalContent'
 import { Privasi, Syarat } from '../src/features/public/Legal'
+import { Tentang } from '../src/features/public/Tentang'
+import { ChangelogCard } from '../src/components/ChangelogCard'
 import { judgingPhotoState, judgingRoundPool, judgingAdvancedCount, judgingNeedsSoftLimitWarning, judgingCurrentRound, judgingCandidates, judgingFocusQueue, judgingFocusNext, judgingFocusSkip, judgingFocusProgress, judgingSwipeDecision, judgingGridFilter, judgingParticipantPhotoInfo, judgingUndoPush, judgingUndoPop, judgingEmptyPredicateSlots, judgingCategories } from '../src/lib/judging'
 import type { JudgingMark } from '../src/types'
 import type { SpecialOffer } from '../src/types'
@@ -62,6 +64,7 @@ import { FabricDesignEditor } from '../src/components/FabricDesignEditor'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
+import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
 import { archiveKindAllowed, archiveSettingKey, ARCHIVE_KIND_LABELS } from '../src/lib/telegramArchive'
@@ -8336,7 +8339,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v90'), 'CACHE sw.js belum naik ke v90')
+  assert.ok(sw.includes('laksha-tuah-v91'), 'CACHE sw.js belum naik ke v91')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10968,7 +10971,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v90'), 'CACHE sw.js belum naik ke v90')
+  assert.ok(sw.includes('laksha-tuah-v91'), 'CACHE sw.js belum naik ke v91')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -11723,6 +11726,20 @@ test('legal: halaman privasi + syarat tampil dan tertaut di menu publik', () => 
   assert.ok(routes.includes('/public/syarat'), 'menu publik tidak memuat syarat')
 })
 
+test('menu publik per peran: Lainnya hanya peserta, Catatan Perubahan hanya staf login', () => {
+  // Tab utama bawah Beranda/Daftar/Cek Status; sisanya (Lainnya) persis
+  // Galeri, Pemenang & Sertifikat, Testimoni, Privasi, Syarat, Tentang.
+  const labels = NAV.PUBLIC.map((n) => n.label)
+  assert.deepEqual(labels, ['Beranda', 'Daftar', 'Cek Status', 'Galeri Peserta', 'Pemenang & Sertifikat', 'Testimoni', 'Kebijakan Privasi', 'Syarat & Ketentuan', 'Tentang'])
+  assert.ok(!labels.some((l) => /catatan perubahan|notifikasi/i.test(l)), 'menu staf bocor ke publik')
+  const htmlTentang = renderToString(<MemoryRouter><StoreProvider><ToastProvider><Tentang /></ToastProvider></StoreProvider></MemoryRouter>)
+  assert.ok(htmlTentang.includes('Tentang Laksha Tuah'))
+  assert.ok(!/Catatan Perubahan|Pengaturan Notifikasi/.test(htmlTentang), 'halaman Tentang memuat menu staf')
+  // Tanpa sesi staf, kartu Catatan Perubahan tidak dirender sama sekali.
+  const htmlChangelogPublik = renderToString(<MemoryRouter><StoreProvider><ToastProvider><ChangelogCard /></ToastProvider></StoreProvider></MemoryRouter>)
+  assert.equal(htmlChangelogPublik.includes('Catatan Perubahan'), false, 'catatan perubahan tampil untuk publik')
+})
+
 
 test('kategori Open nonaktif tampil tercoret Tidak dibuka di Beranda + Seleksi Bertahap penjurian tampil', () => {
   const beranda = renderToString(
@@ -12396,8 +12413,26 @@ test('folder peserta: satu folder per peserta, mentah + ber-frame, saring, yatim
   assert.equal(filterParticipantFolders(folders, '', 'ALL', reg.category).every((f) => f.registration.category === reg.category), true)
 })
 
+test('label status event: OPEN sesudah tenggat = Ditutup kuning, perpanjangan membuka lagi', () => {
+  const now = Date.UTC(2026, 11, 16, 5, 53) // 16 Des 2026 12.53 WIB
+  const lewat = { status: 'OPEN', closeDate: '2026-12-15', registrationClosed: true } as never
+  assert.equal(publicEventStatusLabel(lewat, now), 'Pendaftaran Ditutup')
+  assert.equal(eventStatusTone(lewat, now), 'amber')
+  assert.equal(isRegistrationOpen(lewat, now), false)
+  // Tanpa flag server pun tenggat lewat tetap tertutup.
+  assert.equal(publicEventStatusLabel({ status: 'OPEN', closeDate: '2026-12-15' } as never, now), 'Pendaftaran Ditutup')
+  // Owner memperpanjang closeDate → label membuka lagi murni dari data.
+  const diperpanjang = { status: 'OPEN', closeDate: '2026-12-31', registrationClosed: false } as never
+  assert.equal(publicEventStatusLabel(diperpanjang, now), 'Pendaftaran Dibuka')
+  assert.equal(eventStatusTone(diperpanjang, now), 'green')
+  assert.equal(publicEventStatusLabel({ status: 'DRAFT', closeDate: '2026-12-31' } as never, now), 'Segera Dibuka')
+  assert.equal(publicEventStatusLabel({ status: 'CLOSED_JUDGING', closeDate: '2026-12-15' } as never, now), 'Penjurian Berlangsung')
+  assert.equal(publicEventStatusLabel({ status: 'ANNOUNCED', closeDate: '2026-12-15' } as never, now), 'Pemenang Diumumkan')
+  assert.equal(publicEventStatusLabel({ status: 'ARCHIVED', closeDate: '2026-12-15' } as never, now), 'Event Berakhir')
+})
+
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
-  assert.ok(WEBAPP_REVISION >= 2026121601)
+  assert.ok(WEBAPP_REVISION >= 2026121603)
   assert.equal(CHANGELOG[0].scope, 'webapp')
   assert.equal(latestChangelogByScope('apk')?.version, 'APK 2.4.0')
   assert.ok(latestChangelogByScope('backend'), 'ada catatan backend')
