@@ -1389,6 +1389,20 @@ export function Template() {
         } />
       </Card>
 
+      <Card dense>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-700">Studio Lukis (pilot)</p>
+            <p className="text-[11px] leading-relaxed text-slate-500">Editor desain ala Canva di dalam Laksha. Mesin PSD tetap jalan seperti biasa.</p>
+          </div>
+          <a href="/studio/" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-xl bg-brand-700 px-4 text-sm font-semibold text-white">Buka Studio Lukis</a>
+        </div>
+        <p className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
+          <a className="underline" href="/studio/poster-laksha.lukis" download>Contoh poster (.lukis)</a>
+          <a className="underline" href="/studio/lukis-source.zip" download>Kode sumber (AGPL-3.0)</a>
+        </p>
+      </Card>
+
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-2">
           <Card dense>

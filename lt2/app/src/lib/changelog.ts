@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121605
+export const WEBAPP_REVISION = 2026121606
 export const WEBAPP_VERSION_LABEL = 'Webapp 16 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-16-studio-lukis",
+    date: "2026-12-16",
+    scope: "webapp",
+    version: "Webapp 16 Des 2026",
+    title: "Studio Lukis (pilot) bisa dibuka dari Template Designer",
+    items: [
+      "Template Designer punya tombol Buka Studio Lukis: editor desain ala Canva sebagai halaman terpisah di /studio/, lengkap contoh poster .lukis yang bisa diimpor.",
+      "Ini pilot Tahap 1: mesin PSD dan generate yang ada tidak berubah sama sekali.",
+      "Studio adalah editor open-source Lukis (AGPL-3.0); tautan Kode sumber tersedia di Template Designer dan di halaman studio.",
+    ],
+  },
   {
     id: "webapp-2026-12-16-bagikan-ig-utama",
     date: "2026-12-16",
