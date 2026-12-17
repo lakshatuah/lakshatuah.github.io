@@ -8352,7 +8352,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v97'), 'CACHE sw.js belum naik ke v97')
+  assert.ok(sw.includes('laksha-tuah-v98'), 'CACHE sw.js belum naik ke v98')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10984,7 +10984,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v97'), 'CACHE sw.js belum naik ke v97')
+  assert.ok(sw.includes('laksha-tuah-v98'), 'CACHE sw.js belum naik ke v98')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12511,6 +12511,21 @@ test('lukis edit hasil generate: file terisi peserta + routing editor Studio', (
   assert.equal(isLukisDesign(asetLama, { id: 4 }), false, 'event tanpa frameEngine tetap editor lama')
   assert.equal(isLukisDesign({ ...asetLama, templateType: 'WINNER_SINGLE_FRAME' as const }, { id: 4, frameEngine: 'lukis' }), false, 'template lain tetap editor lama')
   assert.equal(isLukisDesign(asetLama, { id: 5, frameEngine: 'lukis' }), false, 'event lain tidak ikut')
+})
+
+test('lukis edit: pilih foto tertentu + foto GAS kosong tetap dimuat', () => {
+  // Akar gagal muat 2026-12-17: rawPhotoUrl hidrasi GAS = '' sehingga
+  // ?? tidak pernah memanggil getPhoto. Jalur edit wajib memakai ||.
+  const editor = readFileSync('src/components/LukisDesignEditor.tsx', 'utf8')
+  assert.ok(editor.includes('photo.rawPhotoUrl || await fetchPhotoDataUrl(photo.id)'), 'foto kosong dimuat via getPhoto')
+  assert.ok(!editor.includes('photo.rawPhotoUrl ??'), 'tidak ada ?? yang melewatkan getPhoto')
+  assert.ok(editor.includes('role="alert"'), 'error tampil di dalam panel, bukan toast menimpa tombol')
+  // Pilih file tertentu: tombol per frame berlabel Foto N + pemilih
+  // dari tombol Edit besar; bukan selalu framedDesigns[0].
+  const aset = readFileSync('src/features/admin/AsetPeserta.tsx', 'utf8')
+  assert.ok(aset.includes('Pilih frame yang mau diedit'), 'tombol Edit besar membuka pemilih frame')
+  assert.ok(aset.includes('aria-label={`Edit Foto ${framedPhotoIndex(design)}`}'), 'tiap frame punya tombol Edit sendiri')
+  assert.ok(aset.includes('folder.framedDesigns.length > 1) setEditPickerOpen(true)'), 'banyak frame = pilih dulu')
 })
 
 test('jembatan studio lukis: hasil simpan langsung terbaca webapp', () => {

@@ -27,6 +27,7 @@ export function LukisDesignEditor({ design, onClose }: { design: GeneratedDesign
   const { state, saveGeneratedDesign } = useStore()
   const toast = useToast()
   const [busy, setBusy] = useState<'buka' | 'unduh' | 'unggah' | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   if (!design) return null
 
@@ -38,7 +39,11 @@ export function LukisDesignEditor({ design, onClose }: { design: GeneratedDesign
     const photoIndex = framedPhotoIndex(design)
     const photo = reg.photos[photoIndex - 1] ?? reg.photos[0]
     if (!photo) throw new Error('Peserta ini tidak punya foto.')
-    const photoUrl = photo.rawPhotoUrl ?? await fetchPhotoDataUrl(photo.id)
+    // rawPhotoUrl hasil hidrasi GAS adalah '' (bukan null) — wajib ||
+    // supaya getPhoto benar-benar jalan, sama seperti jalur generate
+    // (resolvePhotoUrls). Dengan ?? foto tidak pernah dimuat dan panel
+    // selalu gagal "Foto peserta gagal dimuat" (keluhan HP 2026-12-17).
+    const photoUrl = photo.rawPhotoUrl || await fetchPhotoDataUrl(photo.id)
     if (!photoUrl) throw new Error('Foto peserta gagal dimuat — coba lagi.')
     const masterText = await loadLukisMasterText()
     const scene = await loadLukisMasterScene(masterText)
@@ -49,17 +54,19 @@ export function LukisDesignEditor({ design, onClose }: { design: GeneratedDesign
   }
 
   const openInStudio = async () => {
+    setError(null)
     setBusy('buka')
     try {
       const { text, title } = await buildFilled()
       openStudioWithProject({ kind: 'asset', designId: design.id, title, text })
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Gagal membuka Studio.', 'error')
+      setError(err instanceof Error ? err.message : 'Gagal membuka Studio.')
       setBusy(null)
     }
   }
 
   const downloadFilled = async () => {
+    setError(null)
     setBusy('unduh')
     try {
       const { text } = await buildFilled()
@@ -71,7 +78,7 @@ export function LukisDesignEditor({ design, onClose }: { design: GeneratedDesign
       URL.revokeObjectURL(a.href)
       toast('File edit terunduh (cadangan). Di Studio: Project → Open .lukis.')
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Gagal menyiapkan file edit.', 'error')
+      setError(err instanceof Error ? err.message : 'Gagal menyiapkan file edit.')
     } finally { setBusy(null) }
   }
 
@@ -100,7 +107,7 @@ export function LukisDesignEditor({ design, onClose }: { design: GeneratedDesign
       }
       onClose()
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Gagal menyimpan hasil edit.', 'error')
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan hasil edit.')
     } finally { setBusy(null) }
   }
 
@@ -115,6 +122,9 @@ export function LukisDesignEditor({ design, onClose }: { design: GeneratedDesign
             Selesai edit, ketuk <strong>Simpan ke Laksha</strong> di Studio dan frame ini langsung terganti.
           </p>
         </div>
+        {error && (
+          <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{error}</p>
+        )}
         <div className="grid gap-2">
           <Button onClick={() => void openInStudio()} disabled={busy !== null}>
             {busy === 'buka' ? <Loader2 size={16} className="animate-spin" /> : <PencilRuler size={16} />}

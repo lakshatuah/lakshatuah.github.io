@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121703
+export const WEBAPP_REVISION = 2026121704
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-pilih-foto-edit-lukis",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Edit frame tertentu + foto peserta terisi di Studio",
+    items: [
+      "Folder peserta: tiap frame ber-frame kini punya tombol Edit berlabel Foto 1, Foto 2, dan seterusnya; tombol Edit besar membuka pemilih frame. Yang diedit dan diganti hasil Simpan ke Laksha adalah foto yang dipilih, bukan selalu Foto 1.",
+      "Perbaikan foto gagal dimuat di panel Edit Studio Lukis: foto peserta kini dimuat lewat jalur yang sama dengan generate, jadi Studio terbuka dengan foto peserta terpasang. Pesan gagal tampil di dalam panel, tidak lagi menimpa tombol utama.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-studio-langsung-terisi",
     date: "2026-12-17",

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart, Image as ImageIcon, Loader2, MessageCircle, MoreVertical, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Badge, Button, Card, EmptyState, Input, Select } from '../../components/ui'
+import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { categoryLabel, downloadDataUrl, formatBiayaRibu, getEvent, isApprovedStatus, padNumber, totalEngagement } from '../../lib/utils'
 import { buildParticipantCaption } from '../../lib/publication'
@@ -72,6 +72,7 @@ export function AsetPeserta() {
   const [summary, setSummary] = useState('')
   const [engagement, setEngagement] = useState<Record<string, { likes: number; comments: number }>>({})
   const [editingDesign, setEditingDesign] = useState<GeneratedDesign | null>(null)
+  const [editPickerOpen, setEditPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ParticipantFolderFilter>('ALL')
   const [category, setCategory] = useState('ALL')
@@ -461,7 +462,8 @@ export function AsetPeserta() {
                 {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
               </button>
               <button type="button" onClick={() => {
-                if (firstDesign) setEditingDesign(firstDesign)
+                if (folder.framedDesigns.length > 1) setEditPickerOpen(true)
+                else if (firstDesign) setEditingDesign(firstDesign)
                 else { const res = retryAutoGenerateParticipantFrame(reg.id); toast('Frame belum ada di perangkat ini — dibuat dulu otomatis, lalu ketuk Edit lagi.', res.ok ? 'info' : 'error') }
               }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
                 <Pencil size={17} /> Edit
@@ -536,13 +538,19 @@ export function AsetPeserta() {
                 : 'Belum ada hasil ber-frame di perangkat ini. Frame dibuat otomatis saat peserta disetujui / ditandai Diposting, atau ketuk Bagikan (dibuat saat itu juga).'}
             </p>
           ) : (
+            <>
             <div className="mt-2 flex flex-wrap gap-2">
               {folder.framedDesigns.map((design) => (
-                <button key={design.id} type="button" onClick={() => setEditingDesign(design)} aria-label={`Edit ${design.title}`} className="app-press text-left">
-                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} />
-                </button>
+                <div key={design.id} className="flex w-16 flex-col items-stretch gap-1">
+                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-20 w-16 object-cover" />
+                  <button type="button" onClick={() => setEditingDesign(design)} aria-label={`Edit Foto ${framedPhotoIndex(design)}`} className="app-press flex min-h-9 items-center justify-center gap-1 rounded-lg border border-brand-200 bg-white px-1 text-[11px] font-bold text-brand-700">
+                    <Pencil size={12} /> Foto {framedPhotoIndex(design)}
+                  </button>
+                </div>
               ))}
             </div>
+            <p className="mt-1 text-[11px] text-slate-400">Ketuk tombol Foto di bawah frame untuk mengedit frame itu persis.</p>
+            </>
           )}
 
           {showEngagement && (
@@ -556,6 +564,20 @@ export function AsetPeserta() {
           )}
 
         </Card>
+        {editPickerOpen && (
+          <Modal open onClose={() => setEditPickerOpen(false)} title={`Pilih frame yang mau diedit — ${reg.childFullName}`}>
+            <div className="flex flex-wrap gap-3">
+              {folder.framedDesigns.map((design) => (
+                <div key={design.id} className="flex w-20 flex-col items-stretch gap-1">
+                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-24 w-20 object-cover" />
+                  <button type="button" onClick={() => { setEditPickerOpen(false); setEditingDesign(design) }} aria-label={`Edit Foto ${framedPhotoIndex(design)}`} className="app-press flex min-h-10 items-center justify-center gap-1 rounded-lg bg-brand-700 px-1 text-xs font-bold text-white">
+                    <Pencil size={13} /> Foto {framedPhotoIndex(design)}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </Modal>
+        )}
         {editingDesign && isLukisDesign(editingDesign, event)
           ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
           : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
