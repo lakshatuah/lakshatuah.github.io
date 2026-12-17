@@ -27,10 +27,20 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121704
+export const WEBAPP_REVISION = 2026121705
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-ganti-foto-studio",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Ganti foto di Studio Lukis tetap di dalam frame",
+    items: [
+      "Saat mengedit frame peserta di Studio Lukis kini ada tombol Ganti Foto di header: pilih foto dari galeri, seret untuk menggeser dan atur Zoom, lalu Pakai Foto Ini. Foto baru otomatis terpotong pas mengisi kotak frame yang sama (sudut melengkung utuh, elemen lain tidak bergeser), lalu Simpan ke Laksha seperti biasa.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-pilih-foto-edit-lukis",
     date: "2026-12-17",

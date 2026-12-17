@@ -18,7 +18,8 @@ sebagai modul terpisah di Laksha Tuah Photo Contest.
   Starter (lebih ringan di HP) dengan satu tambahan skrip jembatan
   `laksha-bridge.js` (di folder ini dan di dalam arsip source):
   memuat proyek .lukis terisi dari webapp Laksha langsung ke kanvas,
-  tombol "Simpan ke Laksha", dan tautan "Kode sumber (AGPL-3.0)"
+  tombol "Simpan ke Laksha", tombol "Ganti Foto" (ganti foto peserta
+  tetap di dalam kotak frame, dengan geser + zoom), dan tautan "Kode sumber (AGPL-3.0)"
   kecil di header editor.
 - Lisensi: GNU Affero General Public License v3.0 — teks penuh di
   https://lakshatuah.web.id/studio/LICENSE.txt dan di dalam arsip
