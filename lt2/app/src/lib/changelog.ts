@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121717
+export const WEBAPP_REVISION = 2026121718
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-foto-update-otomatis",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Foto grid lebih tahan gagal dan aplikasi memperbarui diri otomatis",
+    items: [
+      "Grid foto mentah dan ber-frame mengambil foto berkelompok secara bersamaan, mencoba lagi lebih lama, dan membuang salinan rusak di perangkat supaya foto tampil tanpa ketuk Coba lagi.",
+      "Versi baru aplikasi kini terpasang otomatis tanpa menunggu tombol Perbarui, dan nomor revisi tampil di kepala halaman staf.",
+    ],
+  },
   {
     "id": "webapp-2026-12-17-free-transform-instan",
     "date": "2026-12-17",

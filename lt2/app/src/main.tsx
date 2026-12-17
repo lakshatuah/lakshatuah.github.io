@@ -60,7 +60,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
+    const hadController = !!navigator.serviceWorker.controller
     navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then((reg) => {
+      // Cek versi baru sekarang + tiap kembali ke tab (HP lama terbuka).
+      void reg.update().catch(() => {})
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void reg.update().catch(() => {})
+      })
       const promptUpdate = (worker: ServiceWorker) => {
         if (document.getElementById('laksha-sw-update')) return
         const bar = document.createElement('div')
@@ -96,7 +102,13 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       })
       let reloading = false
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloading) return
+        // Hanya muat ulang bila ini PENGGANTIAN versi (bukan install
+        // pertama), dan maksimal sekali per sesi tab.
+        if (!hadController || reloading) return
+        try {
+          if (sessionStorage.getItem('laksha-sw-reloaded')) return
+          sessionStorage.setItem('laksha-sw-reloaded', '1')
+        } catch { /* abaikan */ }
         reloading = true
         window.location.reload()
       })

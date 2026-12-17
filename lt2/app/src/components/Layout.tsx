@@ -13,6 +13,7 @@ import {
 } from '../lib/specialOffer'
 import { SpecialOfferBar, SpecialOfferPopup } from './SpecialOfferCard'
 import { ensureCraftWarm } from '../lib/craftWarm'
+import { WEBAPP_REVISION } from '../lib/changelog'
 import type { Role } from '../types'
 
 export interface NavItem { to: string; label: string; icon: ReactNode; group?: string }
@@ -406,7 +407,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <div className="flex min-w-0 items-center gap-2.5">
                 <button className="app-press flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition hover:bg-brand-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Buka menu"><Menu size={22} /></button>
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] font-medium text-[var(--dim)]">Laksha Tuah Photo Contest</p>
+                  <p className="truncate text-[11px] font-medium text-[var(--dim)]">Laksha Tuah Photo Contest · v{WEBAPP_REVISION}</p>
                   <h1 className="truncate whitespace-nowrap font-display text-[15px] font-bold text-slate-900 md:text-lg">{activeLabel}</h1>
                 </div>
               </div>

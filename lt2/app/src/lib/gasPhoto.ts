@@ -152,7 +152,7 @@ const readDevicePhotoCache = async (photoId: string): Promise<string | null> => 
   if (!backend) return null
   try {
     const entry = await backend.get(photoId)
-    if (!entry?.dataUrl) return null
+    if (!entry?.dataUrl || !entry.dataUrl.startsWith('data:image/')) return null
     if (Date.now() - entry.savedAt > PHOTO_CACHE_TTL_MS) {
       void backend.delete([photoId]).catch(() => {})
       return null
@@ -228,12 +228,15 @@ const flushPhotoBatch = async (): Promise<void> => {
     }
     ;(queue.get(id) ?? []).forEach((resolve) => resolve(url))
   }
-  for (let i = 0; i < ids.length; i += PHOTO_BATCH_MAX) {
-    const chunk = ids.slice(i, i + PHOTO_BATCH_MAX)
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += PHOTO_BATCH_MAX) chunks.push(ids.slice(i, i + PHOTO_BATCH_MAX))
+  // Chunk berjalan PARALEL (dibatasi slot): sebelumnya berurutan, grid
+  // 10 foto = 2 batch x 6-8 dtk bertumpuk di HP (temuan 2026-12-17).
+  await Promise.all(chunks.map(async (chunk) => {
     await acquirePhotoSlot()
     try {
       const res = await gas<{ photos: Array<{ photoId: string; mimeType: string; base64: string }>; failed: string[] }>(
-        'getPhotos', { photoIds: chunk }, { timeoutMs: 90_000 },
+        'getPhotos', { photoIds: chunk }, { timeoutMs: 90_000, withSession: 'optional' },
       )
       const got = new Set<string>()
       for (const ph of res.photos ?? []) {
@@ -246,7 +249,7 @@ const flushPhotoBatch = async (): Promise<void> => {
       // Backend lama / batch gagal: coba satu-satu lewat getPhoto.
       for (const id of chunk) {
         try {
-          const res = await gas<{ photoId: string; mimeType: string; base64: string }>('getPhoto', { photoId: id })
+          const res = await gas<{ photoId: string; mimeType: string; base64: string }>('getPhoto', { photoId: id }, { withSession: 'optional', timeoutMs: 60_000 })
           settle(id, res.base64 ? `data:${res.mimeType || 'image/jpeg'};base64,${res.base64}` : null)
         } catch {
           settle(id, null)
@@ -255,7 +258,7 @@ const flushPhotoBatch = async (): Promise<void> => {
     } finally {
       releasePhotoSlot()
     }
-  }
+  }))
 }
 
 const enqueuePhotoBatch = (photoId: string): Promise<string | null> =>
@@ -270,6 +273,15 @@ const enqueuePhotoBatch = (photoId: string): Promise<string | null> =>
       batchTimer = setTimeout(() => { void flushPhotoBatch() }, PHOTO_BATCH_WINDOW_MS)
     }
   })
+
+/** Buang satu foto dari cache memori + perangkat (cache rusak / img
+ *  error): percobaan berikutnya mengambil ulang dari backend. */
+export const invalidatePhotoCache = (photoId: string): void => {
+  photoCache.delete(photoId)
+  inflight.delete(photoId)
+  const backend = photoBackend()
+  if (backend) void backend.delete([photoId]).catch(() => {})
+}
 
 /** Panaskan cache foto sekaligus (folder peserta dibuka): satu batch
  *  getPhotos untuk semua foto yang belum ter-cache. */
@@ -307,7 +319,8 @@ export const fetchPhotoDataUrl = (photoId: string): Promise<string | null> => {
     } catch {
       return null
     } finally {
-      releasePhotoSlot()
+      // Slot hanya diambil flushPhotoBatch — jangan release di sini
+      // (release ganda mengacaukan pembatas konkurensi).
       // Hapus hanya bila masih janji ini (janji lain untuk foto yang sama
       // bisa dimulai sesudah timeout — jangan hapus entri janji baru).
       if (inflight.get(photoId) === p) inflight.delete(photoId)

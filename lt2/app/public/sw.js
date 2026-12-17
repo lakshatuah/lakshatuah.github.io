@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v111'
+const CACHE = 'laksha-tuah-v112'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
@@ -43,8 +43,11 @@ self.addEventListener('install', (event) => {
         // tidak boleh menggagalkan install SW aplikasi.
         await Promise.allSettled(CRAFT.map((url) => cache.add(url)))
       })
-      // Tidak skipWaiting otomatis: versi baru menunggu persetujuan
-      // pengguna lewat prompt update di halaman (main.tsx).
+      // Update OTOMATIS (2026-12-17): prompt "Perbarui" yang tidak
+      // diketuk membuat HP terjebak bundle lama berhari-hari (grid foto
+      // gagal padahal perbaikan sudah live). Versi baru langsung aktif;
+      // halaman memuat ulang sekali lewat controllerchange (main.tsx).
+      await self.skipWaiting()
   )
 })
 

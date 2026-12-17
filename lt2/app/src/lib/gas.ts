@@ -162,7 +162,7 @@ export const clearGasSession = (): void => setGasSession(null)
 export async function gas<T>(
   action: string,
   params: Record<string, unknown> = {},
-  opts: { withSession?: boolean; timeoutMs?: number } = {},
+  opts: { withSession?: boolean | 'optional'; timeoutMs?: number } = {},
 ): Promise<T> {
   const cfg = getGasConfig()
   if (!cfg.url) {
@@ -172,7 +172,7 @@ export async function gas<T>(
     throw new GasError('Token API backend belum dikonfigurasi (VITE_GAS_API_TOKEN kosong).')
   }
   const session = opts.withSession ? getGasSession() : null
-  if (opts.withSession && !session) {
+  if (opts.withSession === true && !session) {
     throw new GasError('Sesi login staf tidak ditemukan. Silakan login dulu.')
   }
   let res: Response

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchPhotoDataUrlTimed } from '../lib/gasPhoto'
+import { fetchPhotoDataUrlTimed, invalidatePhotoCache } from '../lib/gasPhoto'
 import { IMG_FALLBACK_SRC } from '../features/public/imgFallback'
 
 /** GIF transparan 1×1 — src sementara sebelum foto proksi selesai dimuat. */
@@ -78,7 +78,7 @@ export function PhotoImg({ photoId, src, alt, className, eager = false, onClick 
       // Gagal sesaat → coba lagi bertahap (1,5 / 4 / 9 dtk): GAS bisa
       // cold-start berdetik-detik dan grid 10 foto tidak boleh langsung
       // menyerah jadi placeholder semua (temuan HP 2026-12-17).
-      const delays = [1500, 4000, 9000]
+      const delays = [1500, 4000, 9000, 20000]
       if (attempt < delays.length) {
         timer = setTimeout(() => { void load(attempt + 1) }, delays[attempt])
         return
@@ -117,7 +117,18 @@ export function PhotoImg({ photoId, src, alt, className, eager = false, onClick 
         // URL rusak: jangan tampilkan ikon gambar rusak — jatuh ke
         // placeholder + tombol Coba lagi (bila ada photoId untuk
         // diambil ulang lewat proksi), selain itu gambar cadangan.
-        if (photoId) { setFailed(true); setLoading(false); return }
+        if (photoId) {
+          // Data URL dari cache bisa rusak: buang + ambil ulang sekali
+          // sebelum menyerah ke placeholder.
+          if (!e.currentTarget.dataset.photoRetried) {
+            e.currentTarget.dataset.photoRetried = '1'
+            invalidatePhotoCache(photoId)
+            setUrl(null)
+            setRetryTick((x) => x + 1)
+            return
+          }
+          setFailed(true); setLoading(false); return
+        }
         const img = e.currentTarget
         if (img.dataset.fallbackApplied) return
         img.dataset.fallbackApplied = '1'
