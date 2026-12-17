@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121714
+export const WEBAPP_REVISION = 2026121715
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-edit-lebih-instan",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Membuka Edit kini jauh lebih instan",
+    items: [
+      "Editor kini dipanaskan di latar sejak halaman Aset dibuka dan dipakai ulang antar Edit, jadi ketuk Edit langsung menampilkan editor tanpa memuat ulang berkas dan font editor.",
+      "Selama desain dimuat, gambar desain tampil seketika sebagai kanvas sementara; membuka desain yang sama lagi langsung bisa diedit tanpa menunggu.",
+      "Font dan master PSD kini disajikan dari cache perangkat lebih dulu (diperbarui di latar), sehingga mini editor Template Owner juga terbuka jauh lebih cepat.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-edit-instan-atur-foto",
     date: "2026-12-17",

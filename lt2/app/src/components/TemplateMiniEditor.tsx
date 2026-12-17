@@ -4,6 +4,7 @@ import {
   craftExpectedOrigin, craftIframeUrl, isCraftMessageFrom,
   type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
+import { ensureCraftWarm } from '../lib/craftWarm'
 import { uid } from '../lib/utils'
 
 export interface TemplateEditorPayload {
@@ -53,6 +54,11 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   }
   const sendLoadRef = useRef(sendLoad)
   sendLoadRef.current = sendLoad
+
+  // Panaskan editor layar-penuh + font di latar: cache SW/HTTP yang
+  // sama membuat iframe mini ini (dan Edit berikutnya) tidak lagi
+  // menunggu unduhan font/editor.
+  useEffect(() => { ensureCraftWarm() }, [])
 
   useEffect(() => {
     let cancelled = false

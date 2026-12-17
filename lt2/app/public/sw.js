@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v108'
+const CACHE = 'laksha-tuah-v109'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
@@ -126,38 +126,60 @@ self.addEventListener('fetch', (event) => {
   // cache-first membuat master lama terus disajikan walau berkas di situs
   // sudah diganti (redesign 2026-12-05: browser live merender master lama
   // padahal berkas baru sudah live, terbukti dari piksel statis yang
-  // identik dengan komposit master lama). Untuk PSD, pakai network-first —
-  // ambil dari server saat online (dan simpan salinan segarnya), cache
-  // hanya sebagai fallback saat offline.
+  // identik dengan komposit master lama). Dulu network-first; kini
+  // stale-while-revalidate di bawah (aman karena CACHE naik tiap deploy).
   if (url.pathname.includes('/templates/') && url.pathname.endsWith('.psd')) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
+    // Stale-while-revalidate (percepatan Edit 2026-12-17 malam): master
+    // 1,1–4,6 MB network-first membuat mini editor/Edit master menunggu
+    // unduhan penuh tiap dibuka (terukur 19–21 dtk di 1,6 Mbps). Cache
+    // tampil seketika, salinan segar diambil di latar. Master hanya
+    // berubah lewat deploy dan setiap deploy menaikkan CACHE (activate
+    // menghapus cache lama), jadi master lama tidak bertahan melewati
+    // rilis — kekhawatiran redesign 2026-12-05 tetap tertutup.
+    const network = fetch(event.request)
+      .then((response) => {
+        if (response.ok) {
           const copy = response.clone()
           caches.open(CACHE).then((cache) => cache.put(event.request, copy))
-          return response
-        })
-        .catch(() => caches.match(event.request)),
+        }
+        return response
+      })
+      .catch(() => null)
+    event.waitUntil(network)
+    event.respondWith(
+      caches.match(event.request)
+        .then((cached) => cached || network.then((response) => response || caches.match(event.request))),
     )
     return
   }
 
   // Font upload-an (public/fonts/*) juga TIDAK ber-hash di nama berkas:
-  // font baru diunggah Owner bisa memakai nama file yang sama dengan font
-  // lama, dan font yang baru di-deploy harus langsung terambil — pakai
-  // network-first seperti master PSD (cache hanya fallback offline).
+  // font baru yang di-deploy memakai nama file yang sama dengan font
+  // lama — stale-while-revalidate di bawah mengambil salinan segarnya
+  // di latar, dan CACHE yang naik tiap deploy membuang salinan lama.
   // CATATAN: pemeriksaan status "Menunggu deploy" memakai HEAD (bukan GET)
   // sehingga tidak pernah melewati service worker ini (hanya GET yang
   // dicegat di atas).
   if (url.pathname.includes('/fonts/')) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
+    // Stale-while-revalidate (percepatan Edit 2026-12-17 malam): font
+    // editor Craft (4 TTF = 1,64 MB) network-first membuat bridge
+    // editor menunggu unduhan font sebelum membuka PSD — bottleneck
+    // terbesar terukur (PSD termuat 6,3–9,2 dtk). Cache tampil
+    // seketika + refresh latar; font hanya berubah lewat deploy yang
+    // menaikkan CACHE, jadi salinan basi tidak bertahan melewati rilis.
+    const network = fetch(event.request)
+      .then((response) => {
+        if (response.ok) {
           const copy = response.clone()
           caches.open(CACHE).then((cache) => cache.put(event.request, copy))
-          return response
-        })
-        .catch(() => caches.match(event.request)),
+        }
+        return response
+      })
+      .catch(() => null)
+    event.waitUntil(network)
+    event.respondWith(
+      caches.match(event.request)
+        .then((cached) => cached || network.then((response) => response || caches.match(event.request))),
     )
     return
   }

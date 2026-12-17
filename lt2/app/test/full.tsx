@@ -2446,9 +2446,10 @@ test('editor Craft: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan memb
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
     const text = rootText(r.root)
-    const iframes = r.root.findAllByType('iframe')
-    assert.equal(iframes.length, 1, 'editor Craft (iframe) harus terbuka untuk sertifikat')
-    assert.ok(String(iframes[0].props.src).includes('craft/v1/index.html?embed=1'), 'iframe harus editor Craft embed')
+    // Editor hangat tinggal di wadah craftWarm (imperatif, di luar
+    // pohon React) — yang ter-render React adalah overlay dialognya.
+    const dialogs = r.root.findAll((n: any) => n.props?.role === 'dialog')
+    assert.equal(dialogs.length, 1, 'editor Craft harus terbuka untuk sertifikat')
     assert.equal(text.includes('belum bisa diedit'), false, 'editor tidak boleh menampilkan pesan belum bisa diedit')
   } finally {
     if (r) act(() => { r.unmount() })
@@ -2571,9 +2572,10 @@ test('editor Craft: hasil Grid 20 lama punya tombol Edit dan membuka editor Craf
       await new Promise((resolve) => setTimeout(resolve, 1000))
     })
     const text = rootText(r.root)
-    const iframes = r.root.findAllByType('iframe')
-    assert.equal(iframes.length, 1, 'editor Craft (iframe) harus terbuka untuk grid')
-    assert.ok(String(iframes[0].props.src).includes('craft/v1/index.html?embed=1'), 'iframe harus editor Craft embed')
+    // Editor hangat tinggal di wadah craftWarm (imperatif, di luar
+    // pohon React) — yang ter-render React adalah overlay dialognya.
+    const dialogs = r.root.findAll((n: any) => n.props?.role === 'dialog')
+    assert.equal(dialogs.length, 1, 'editor Craft harus terbuka untuk grid')
     assert.equal(text.includes('belum bisa diedit'), false)
   } finally {
     if (r) act(() => { r.unmount() })
@@ -2697,9 +2699,10 @@ test('editor Craft: hasil banner lama punya tombol Edit dan membuka editor Craft
       await new Promise((resolve) => setTimeout(resolve, 1000))
     })
     const text = rootText(r.root)
-    const iframes = r.root.findAllByType('iframe')
-    assert.equal(iframes.length, 1, 'editor Craft (iframe) harus terbuka untuk banner')
-    assert.ok(String(iframes[0].props.src).includes('craft/v1/index.html?embed=1'), 'iframe harus editor Craft embed')
+    // Editor hangat tinggal di wadah craftWarm (imperatif, di luar
+    // pohon React) — yang ter-render React adalah overlay dialognya.
+    const dialogs = r.root.findAll((n: any) => n.props?.role === 'dialog')
+    assert.equal(dialogs.length, 1, 'editor Craft harus terbuka untuk banner')
     assert.equal(text.includes('belum bisa diedit'), false)
   } finally {
     if (r) act(() => { r.unmount() })
@@ -3335,7 +3338,7 @@ test('editor Craft: PSD desain masih pending = editor langsung dibuka instan, ta
         await new Promise((resolve) => setTimeout(resolve, 300))
       })
       assert.ok(!rootText(r.root).includes('Menunggu PSD'), 'layar menunggu PSD tidak boleh tampil lagi')
-      assert.equal(r.root.findAllByType('iframe').length, 1, 'iframe editor Craft langsung dibuka walau PSD pending')
+      assert.equal(r.root.findAll((n: any) => n.props?.role === 'dialog').length, 1, 'editor Craft langsung dibuka walau PSD pending')
     } finally {
       if (r) act(() => { r.unmount() })
       resetDemo()
@@ -8448,13 +8451,14 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
   assert.equal(measureLayerTextInkBands(tema), null)
 })
 
-test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
+test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v108'), 'CACHE sw.js belum naik ke v108')
+  assert.ok(sw.includes('laksha-tuah-v109'), 'CACHE sw.js belum naik ke v109')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
-  // Font upload-an juga network-first (nama file tidak ber-hash).
-  assert.ok(sw.includes('/fonts/'), 'sw.js tidak punya cabang khusus font (network-first /fonts/)')
+  // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
+  assert.ok(sw.includes('/fonts/'), 'sw.js tidak punya cabang khusus font (/fonts/)')
+  assert.ok(sw.includes('Stale-while-revalidate (percepatan Edit'), 'cabang SWR font/PSD hilang')
   // Percepatan muat: precache JS/CSS entry dari manifest build +
   // navigasi stale-while-revalidate.
   assert.ok(sw.includes('precache-manifest.json'), 'sw.js tidak precache aset entry dari manifest build')
@@ -8463,6 +8467,23 @@ test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di c
   assert.ok(sw.includes("craft/v1/index.html?embed=1"), 'sw.js tidak precache editor Craft')
   assert.ok(sw.indexOf("includes('/craft/')") < sw.indexOf("mode === 'navigate'"), 'cabang /craft/ harus sebelum handler navigasi aplikasi')
   assert.ok(sw.includes("caches.match('./index.html')"), 'navigasi SWR: index cache harus disajikan dulu')
+})
+
+test('editor Craft hangat: dipanaskan di Aset, dipakai ulang, bridge preload/adopt', () => {
+  const editor = readSrc('src/components/CraftDesignEditor.tsx')
+  assert.ok(editor.includes('ensureCraftWarm()'), 'editor harus dipanaskan saat halaman Aset dibuka')
+  assert.ok(editor.includes('acquireCraftWarm('), 'Edit harus memakai editor hangat, bukan iframe baru')
+  assert.ok(editor.includes('alreadyLoaded'), 'desain sama harus tampil seketika tanpa muat ulang')
+  assert.ok(editor.includes('getArtworkBlob(design.pngKey)'), 'kanvas sementara PNG harus tampil selama PSD dimuat')
+  const warm = readSrc('src/lib/craftWarm.ts')
+  assert.ok(warm.includes("laksha:preload"), 'pemanasan harus memuat font editor di latar')
+  assert.ok(warm.includes('releaseCraftWarm'), 'tutup editor tidak boleh menghancurkan iframe hangat')
+  const bridge = readSrc('public/craft/v1/assets/bridge.js')
+  assert.ok(bridge.includes('laksha:preload') && bridge.includes('laksha:preloaded'), 'bridge harus mendukung preload font')
+  assert.ok(bridge.includes('laksha:adopt'), 'bridge harus mendukung adopt desain yang sudah termuat')
+  assert.ok(bridge.includes('e.participant?0:400'), 'muat tanpa peserta tidak boleh menunggu semua font')
+  const engine = readSrc('src/lib/craftEngine.ts')
+  assert.ok(engine.includes('designPsdCache'), 'byte PSD desain harus di-cache antar Edit')
 })
 
 test('templateHasMaster: master bawaan dihitung siap walau tanpa photopea', () => {
@@ -11083,15 +11104,15 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
   cancel()
 })
 
-test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
+test('percepat-2: sw.js artwork proto cache-first, master PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v108'), 'CACHE sw.js belum naik ke v108')
+  assert.ok(sw.includes('laksha-tuah-v109'), 'CACHE sw.js belum naik ke v109')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
   const protoBranch = sw.slice(protoIdx, protoIdx + 600)
   assert.ok(protoBranch.indexOf('caches.match') >= 0 && protoBranch.indexOf('caches.match') < protoBranch.indexOf('fetch('), 'artwork proto harus cache-first (match dulu, fetch hanya bila kosong)')
-  assert.ok(sw.includes("endsWith('.psd')"), 'master PSD harus tetap cabang network-first')
+  assert.ok(sw.includes("endsWith('.psd')"), 'master PSD harus tetap cabang khusus SWR')
 })
 
 test('percepat-2: slide Beranda terkompres (total < 400 KB)', () => {

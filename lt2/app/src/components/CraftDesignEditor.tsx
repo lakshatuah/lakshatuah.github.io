@@ -4,10 +4,15 @@ import { Loader2 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, useToast } from './ui'
 import {
-  craftExpectedOrigin, craftIframeUrl, getDesignPsdBytes, isCraftMessageFrom,
+  craftExpectedOrigin, getDesignPsdBytes, isCraftMessageFrom,
   participantFromRow, saveCraftEditedDesign, tokenMapFromMapping,
   type CraftChildMessage, type CraftLoadMessage, type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
+import {
+  acquireCraftWarm, clearCraftWarmLoaded, craftDesignKey, destroyCraftWarm,
+  ensureCraftWarm, markCraftWarmLoaded, releaseCraftWarm,
+} from '../lib/craftWarm'
+import { getArtworkBlob } from '../lib/assetStore'
 import { buildEditRow, registrationOfDesign, resolveEditDefaults } from '../lib/designEdit'
 import { effectiveTemplate, gridWinnerEntries, loadRenderSetup } from '../lib/assetGenerator'
 import { designById, designEngine, designForTemplate } from '../assets/masterPsd'
@@ -50,6 +55,14 @@ const LOAD_TIMEOUT_MS = 90_000
  * (getDesignPsdBytes) tanpa menunggu PSD generate latar belakang.
  * Balapan simpan dicegah di store: hasil generate latar belakang yang
  * datang sesudah edit tersimpan tidak menimpa desain hasil edit.
+ *
+ * LEBIH instan (2026-12-17 malam): iframe editor DIPANASKAN sejak
+ * halaman Aset dibuka dan DIPAKAI ULANG antar Edit (craftWarm) —
+ * parse editor/ag-psd + unduhan font selesai di latar, bukan sesudah
+ * ketuk Edit. Membuka Edit hanya menampilkan wadah yang sudah hidup;
+ * desain yang sama dibuka lagi tampil seketika tanpa memuat PSD.
+ * Selama PSD desain lain dimuat, PNG desain tampil seketika sebagai
+ * kanvas sementara lalu berganti ke editor hidup tanpa layar kosong.
  */
 export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEditorProps) {
   const { state, saveGeneratedDesign } = useStore()
@@ -57,9 +70,11 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const requestIdRef = useRef<string>('')
+  const designKeyRef = useRef<string>('')
   const payloadRef = useRef<CraftPayload | null>(null)
   const childReadyRef = useRef(false)
   const loadSentRef = useRef(false)
@@ -73,6 +88,25 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
 
   const designId = design?.id
 
+  // Komponen ini selalu terpasang di halaman Aset (design null saat
+  // tertutup) — panaskan editor begitu halaman dibuka.
+  useEffect(() => {
+    ensureCraftWarm()
+  }, [])
+
+  // Parent menutup dari luar (design → null): sembunyikan editor
+  // hangat, jangan hancurkan — Edit berikutnya memakainya lagi.
+  useEffect(() => {
+    if (!design) releaseCraftWarm()
+  }, [design])
+
+  const closeEditor = () => {
+    releaseCraftWarm()
+    latestRef.current.onClose()
+  }
+  const closeEditorRef = useRef(closeEditor)
+  closeEditorRef.current = closeEditor
+
   const sendLoad = () => {
     const payload = payloadRef.current
     const target = iframeRef.current?.contentWindow
@@ -80,7 +114,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     if (!payload || !target || !origin || loadSentRef.current) return
     loadSentRef.current = true
     // Salin byte PSD: salinan asli dipertahankan untuk coba-lagi,
-    // yang di-transfer tidak boleh ter-detach dari payload.
+    // yang di-transfer tidak boleh ter-detach dari payload/cache.
     const bytesCopy = payload.psdBytes.slice(0)
     const message: CraftLoadMessage = {
       type: 'laksha:load',
@@ -102,25 +136,52 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     if (!design) return
     let cancelled = false
     requestIdRef.current = uid('craft')
+    designKeyRef.current = craftDesignKey(design)
     payloadRef.current = null
-    childReadyRef.current = false
     loadSentRef.current = false
     savingRef.current = false
-    setPhase('loading')
     setError(null)
+    setPreviewUrl(null)
+
+    // Ambil editor hangat + tampilkan SEKETIKA. Desain yang sama
+    // masih termuat → langsung bisa diedit, tanpa payload sama sekali
+    // (adopt hanya menyelaraskan requestId untuk pesan simpan).
+    const session = acquireCraftWarm(designKeyRef.current)
+    iframeRef.current = session?.iframe ?? null
+    childReadyRef.current = session?.ready ?? false
+    if (session?.alreadyLoaded) {
+      setPhase('ready')
+      const origin = craftExpectedOrigin()
+      if (origin) {
+        session.iframe.contentWindow?.postMessage(
+          { type: 'laksha:adopt', requestId: requestIdRef.current }, origin,
+        )
+      }
+      return () => { cancelled = true }
+    }
+    setPhase('loading')
+
+    // Kanvas sementara: PNG desain tampil seketika selama PSD dimuat.
+    let objectUrl: string | null = null
+    void getArtworkBlob(design.pngKey).then((blob) => {
+      if (cancelled || !blob || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
+      objectUrl = URL.createObjectURL(blob)
+      setPreviewUrl(objectUrl)
+    }).catch(() => { /* tanpa pratinjau pun editor tetap jalan */ })
 
     const loadTimer = setTimeout(() => {
       if (cancelled || phaseRef.current === 'ready' || phaseRef.current === 'saving') return
       setError('Editor Craft tidak kunjung siap — periksa koneksi lalu coba lagi.')
       setPhase('error')
+      releaseCraftWarm()
     }, LOAD_TIMEOUT_MS)
 
     void (async () => {
-      // Tiga persiapan berjalan PARALEL (percepatan 2026-12-17): byte PSD,
-      // peserta+foto ter-resolve, dan tokenMap template. Dulu berurutan,
-      // jadi waktu tunggu backend foto menumpuk sesudah unduhan PSD.
-      const psdPromise = getDesignPsdBytes(state, design)
-      const participantPromise = (async (): Promise<CraftParticipant | undefined> => {
+      // Persiapan peserta/tokenMap hanya dimulai bila mungkin dipakai:
+      // desain ber-psdKey hampir pasti alreadyFilled (hasilnya dibuang)
+      // — jangan berebut jaringan/CPU dengan pemuatan PSD. Bila blob
+      // psdKey ternyata hilang, persiapan dimulai terlambat di bawah.
+      const startParticipant = (): Promise<CraftParticipant | undefined> => (async () => {
         try {
           const edit = resolveEditDefaults(state, design)
           const reg = registrationOfDesign(state, design)
@@ -139,7 +200,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           return undefined
         }
       })()
-      const tokenMapPromise = (async (): Promise<CraftTokenMap | null> => {
+      const startTokenMap = (): Promise<CraftTokenMap | null> => (async () => {
         try {
           const event = getEvent(state.events, design.eventId)
           const template = effectiveTemplate(event, design.templateType)
@@ -160,15 +221,20 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
         }
         return null
       })()
+      const participantPromise = design.psdKey ? null : startParticipant()
+      const tokenMapPromise = design.psdKey ? null : startTokenMap()
       try {
         // INSTAN: PSD yang sudah terisi tidak butuh peserta/tokenMap —
         // jangan tunggu resolve foto backend (2-7 dtk/foto) yang hasilnya
         // memang dibuang. Hanya byte master mentah menunggu keduanya.
-        const psd = await psdPromise
+        const psd = await getDesignPsdBytes(state, design)
         if (cancelled) return
         const [participant, tokenMap] = psd.alreadyFilled
           ? [undefined, null] as const
-          : await Promise.all([participantPromise, tokenMapPromise])
+          : await Promise.all([
+              participantPromise ?? startParticipant(),
+              tokenMapPromise ?? startTokenMap(),
+            ])
         if (cancelled) return
         payloadRef.current = {
           psdName: `${design.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
@@ -181,12 +247,16 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
         if (cancelled) return
         setError(err instanceof Error ? err.message : 'PSD desain ini gagal dimuat untuk diedit.')
         setPhase('error')
+        releaseCraftWarm()
       }
     })()
 
     return () => {
       cancelled = true
       clearTimeout(loadTimer)
+      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl)
+      }
     }
     // state sengaja tidak jadi dependensi: payload disiapkan sekali per
     // desain/coba-lagi; state terbaru dibaca lewat latestRef saat simpan.
@@ -214,6 +284,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           sendLoadRef.current()
           break
         case 'laksha:loaded':
+          markCraftWarmLoaded(designKeyRef.current)
           setError(null)
           setPhase('ready')
           break
@@ -230,9 +301,12 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           }).then((res) => {
             savingRef.current = false
             if (res.ok) {
+              // Desain tersimpan berubah kunci (psdKey/editedAt baru):
+              // Edit berikutnya memuat ulang dari hasil simpan.
+              clearCraftWarmLoaded()
               latest.toast('Hasil edit tersimpan.')
               latest.onSaved?.()
-              latest.onClose()
+              closeEditorRef.current()
             } else {
               // Editor tetap terbuka supaya hasil edit tidak hilang.
               setError(res.message)
@@ -255,12 +329,14 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
             if (phaseRef.current === 'saving') setPhase('ready')
             savingRef.current = false
           } else {
+            clearCraftWarmLoaded()
             setError(data.message || 'Editor Craft gagal membuka desain ini.')
             setPhase('error')
+            releaseCraftWarm()
           }
           break
         case 'laksha:close':
-          if (!savingRef.current) latest.onClose()
+          if (!savingRef.current) closeEditorRef.current()
           break
         default:
           break
@@ -269,58 +345,62 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [designId])
+  }, [designId, retryNonce])
 
   if (!design) return null
 
-  // Portal ke body + z tinggi: overlay di dalam <main> terkurung
-  // stacking context animasi halaman, sehingga navbar bawah aplikasi
-  // menimpa toolbar editor di HP (screenshot user 2026-12-17). Tanpa
-  // header kedua — bar atas editor (X, judul, undo/redo, Simpan)
-  // adalah satu-satunya bar atas.
+  // Iframe editor tinggal di wadah craftWarm (z-90, layar penuh) —
+  // TIDAK dirender React di sini karena memindah node iframe memuat
+  // ulang dokumennya. Portal ini hanya lapisan di atasnya (z-91):
+  // kanvas sementara PNG + chip status + panel error. Tanpa header
+  // kedua — bar atas editor adalah satu-satunya bar atas.
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex h-[100dvh] flex-col bg-white" role="dialog" aria-modal="true" aria-label={`Edit — ${design.title}`}>
+    <div
+      className="pointer-events-none fixed inset-0 z-[91] flex h-[100dvh] flex-col"
+      role="dialog" aria-modal="true" aria-label={`Edit — ${design.title}`}
+    >
+      {phase === 'loading' && previewUrl && (
+        <img
+          src={previewUrl}
+          alt=""
+          className="absolute inset-0 h-full w-full bg-white object-contain"
+          draggable={false}
+        />
+      )}
       {phase === 'saving' && (
         <span className="absolute right-3 top-14 z-10 flex items-center gap-1 rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-semibold text-white">
           <Loader2 size={14} className="animate-spin" /> Menyimpan…
         </span>
       )}
-
+      {phase === 'loading' && (
+        <span className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-semibold text-white">
+          <Loader2 size={14} className="animate-spin" /> Menyiapkan desain…
+        </span>
+      )}
       {phase === 'error' ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+        <div className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-3 bg-white px-4 text-center">
           <b className="text-sm text-slate-700">{design.title}</b>
           <p className="max-w-md rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
             {error ?? 'Editor Craft gagal membuka desain ini.'}
           </p>
           <div className="flex gap-2">
-            <Button size="sm" type="button" onClick={() => setRetryNonce((n) => n + 1)} className="min-h-11 px-4">
+            <Button
+              size="sm" type="button" className="min-h-11 px-4"
+              onClick={() => { destroyCraftWarm(); setRetryNonce((n) => n + 1) }}
+            >
               Coba lagi
             </Button>
-            <Button size="sm" variant="ghost" type="button" onClick={onClose} className="min-h-11 px-4">
+            <Button size="sm" variant="ghost" type="button" onClick={closeEditor} className="min-h-11 px-4">
               Tutup
             </Button>
           </div>
         </div>
       ) : (
-        <div className="relative min-h-0 flex-1">
-          <iframe
-            key={retryNonce}
-            ref={iframeRef}
-            src={craftIframeUrl()}
-            title={`Editor Craft — ${design.title}`}
-            className="h-full w-full border-0"
-          />
-          {phase === 'loading' && (
-            <span className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-semibold text-white">
-              <Loader2 size={14} className="animate-spin" /> Menyiapkan desain…
-            </span>
-          )}
-          {error && phase !== 'loading' && (
-            <p className="absolute inset-x-2 top-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 shadow">
-              {error}
-            </p>
-          )}
-        </div>
+        error && phase !== 'loading' && (
+          <p className="absolute inset-x-2 top-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 shadow">
+            {error}
+          </p>
+        )
       )}
     </div>,
     document.body,

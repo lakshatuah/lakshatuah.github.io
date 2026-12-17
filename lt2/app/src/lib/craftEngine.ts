@@ -541,7 +541,43 @@ export interface CraftPsdSource {
   alreadyFilled: boolean
 }
 
+/**
+ * Cache byte PSD editor per desain (percepatan Edit 2026-12-17 malam):
+ * Edit ulang desain yang sama tidak membangun ulang PSD proto
+ * (render kanvas + tulis PSD) / tidak fetch ulang blob psdKey.
+ * Kunci memuat psdKey+editedAt+createdAt — simpan edit atau generate
+ * ulang mengubah kunci, jadi byte basi tidak pernah terpakai.
+ * Batas 4 entri (PSD 0,3–4,6 MB) agar memori HP lemah aman.
+ * Pemanggil WAJIB menyalin byte sebelum transfer postMessage
+ * (CraftDesignEditor sudah slice(0)) supaya cache tidak ter-detach.
+ */
+const designPsdCache = new Map<string, CraftPsdSource>()
+export const designPsdCacheKey = (design: GeneratedDesign): string =>
+  `${design.id}|${design.psdKey ?? ''}|${design.editedAt ?? ''}|${design.createdAt}`
+
 export const getDesignPsdBytes = async (
+  state: AppState,
+  design: GeneratedDesign,
+): Promise<CraftPsdSource> => {
+  const cacheKey = designPsdCacheKey(design)
+  const cached = designPsdCache.get(cacheKey)
+  if (cached) {
+    // Segarkan urutan LRU.
+    designPsdCache.delete(cacheKey)
+    designPsdCache.set(cacheKey, cached)
+    return cached
+  }
+  const result = await buildDesignPsdBytes(state, design)
+  designPsdCache.set(cacheKey, result)
+  while (designPsdCache.size > 4) {
+    const oldest = designPsdCache.keys().next().value
+    if (oldest === undefined) break
+    designPsdCache.delete(oldest)
+  }
+  return result
+}
+
+const buildDesignPsdBytes = async (
   state: AppState,
   design: GeneratedDesign,
 ): Promise<CraftPsdSource> => {
