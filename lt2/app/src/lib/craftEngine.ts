@@ -529,15 +529,27 @@ export const generateCraftRows = async (
  *   mekanisme cleanup yang ada); desain di store tidak diubah.
  * Gagal → lempar Error berpesan jelas untuk ditampilkan editor.
  */
+export interface CraftPsdSource {
+  bytes: ArrayBuffer
+  /**
+   * true = PSD sudah berisi data peserta (hasil generate/edit/proto);
+   * editor TIDAK boleh menerapkan pratinjau peserta lagi di atasnya —
+   * itu yang membuat token tampil kacau (biaya 100rbu jadi Rp100
+   * raksasa, tema digambar ulang font fallback) pada 2026-12-17.
+   * false = byte master mentah; editor mengisi token dari participant.
+   */
+  alreadyFilled: boolean
+}
+
 export const getDesignPsdBytes = async (
   state: AppState,
   design: GeneratedDesign,
-): Promise<ArrayBuffer> => {
+): Promise<CraftPsdSource> => {
   if (design.psdKey) {
     const url = await resolveArtwork(design.psdKey)
     if (url) {
       const bytes = await (await fetch(url)).arrayBuffer()
-      if (bytes.byteLength) return bytes
+      if (bytes.byteLength) return { bytes, alreadyFilled: true }
     }
     // Blob PSD tidak ada di browser ini — jatuh ke generate ulang di bawah.
   }
@@ -613,7 +625,7 @@ export const getDesignPsdBytes = async (
     })
     const handle = await createProtoFrame(document.createElement('canvas'), input, { doc: edit.protoDoc })
     try {
-      return buildProtoPsd(handle)
+      return { bytes: buildProtoPsd(handle), alreadyFilled: true }
     } finally {
       handle.dispose()
     }
@@ -623,7 +635,7 @@ export const getDesignPsdBytes = async (
   if (variantDesign && designEngine(variantDesign) !== 'proto' && fitIsDefault && !isGrid && !isBanner) {
     const { loadRenderSetup } = await import('./assetGenerator')
     const setup = await loadRenderSetup(templateForEdit)
-    return setup.masterBytes.slice(0)
+    return { bytes: setup.masterBytes.slice(0), alreadyFilled: false }
   }
 
   const captured = await new Promise<GeneratedDesign>((resolve, reject) => {
@@ -673,7 +685,7 @@ export const getDesignPsdBytes = async (
   if (!url) throw new Error('PSD desain ini sudah dibuat tetapi berkasnya tidak ditemukan di browser ini.')
   const bytes = await (await fetch(url)).arrayBuffer()
   if (!bytes.byteLength) throw new Error('PSD desain ini kosong — coba generate ulang desainnya dulu.')
-  return bytes
+  return { bytes, alreadyFilled: true }
 }
 
 export interface SaveCraftEditedDesignDeps {

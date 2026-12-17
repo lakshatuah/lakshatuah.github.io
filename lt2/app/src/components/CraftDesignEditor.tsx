@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Loader2 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, useToast } from './ui'
 import {
@@ -162,15 +163,19 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
         return null
       })()
       try {
-        const [psdBytes, participant, tokenMap] = await Promise.all([
+        const [psd, participant, tokenMap] = await Promise.all([
           psdPromise, participantPromise, tokenMapPromise,
         ])
         if (cancelled) return
         payloadRef.current = {
           psdName: `${design.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
-          psdBytes,
-          participant,
-          tokenMap,
+          psdBytes: psd.bytes,
+          // PSD yang sudah berisi data peserta (proto/hasil generate/
+          // edit) tidak boleh dipratinjau peserta lagi di editor —
+          // tokennya jadi kacau. Peserta+tokenMap hanya untuk byte
+          // master mentah yang memang belum terisi.
+          participant: psd.alreadyFilled ? undefined : participant,
+          tokenMap: psd.alreadyFilled ? null : tokenMap,
         }
         if (childReadyRef.current) sendLoadRef.current()
       } catch (err) {
@@ -263,19 +268,18 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
 
   if (!design) return null
 
-  return (
-    <div className="fixed inset-0 z-50 flex h-[100dvh] flex-col bg-white" role="dialog" aria-modal="true" aria-label={`Edit — ${design.title}`}>
-      <div className="flex shrink-0 items-center gap-1 border-b border-slate-100 px-2 py-1">
-        <Button size="sm" variant="ghost" type="button" aria-label="Tutup editor" onClick={onClose} className="min-h-11 min-w-11 shrink-0 px-2">
-          <X size={17} />
-        </Button>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">{design.title}</span>
-        {phase === 'saving' && (
-          <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-600">
-            <Loader2 size={14} className="animate-spin" /> Menyimpan…
-          </span>
-        )}
-      </div>
+  // Portal ke body + z tinggi: overlay di dalam <main> terkurung
+  // stacking context animasi halaman, sehingga navbar bawah aplikasi
+  // menimpa toolbar editor di HP (screenshot user 2026-12-17). Tanpa
+  // header kedua — bar atas editor (X, judul, undo/redo, Simpan)
+  // adalah satu-satunya bar atas.
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex h-[100dvh] flex-col bg-white" role="dialog" aria-modal="true" aria-label={`Edit — ${design.title}`}>
+      {phase === 'saving' && (
+        <span className="absolute right-3 top-14 z-10 flex items-center gap-1 rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-semibold text-white">
+          <Loader2 size={14} className="animate-spin" /> Menyimpan…
+        </span>
+      )}
 
       {psdPending ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-slate-500">
@@ -319,6 +323,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           )}
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   )
 }

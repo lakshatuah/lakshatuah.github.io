@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121712
+export const WEBAPP_REVISION = 2026121713
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-editor-rapi",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Tampilan editor di HP dirapikan: satu bar atas, satu bar bawah, desain tidak kacau lagi",
+    items: [
+      "Editor kini full satu layar tanpa header dan navbar aplikasi menimpa: satu bar atas (tutup, judul, undo/redo, Simpan ke Laksha) dan satu bar bawah yang bergantian antara kategori dan alat elemen terpilih, dengan tombol selesai terpaku.",
+      "Desain frame tampil persis hasil generate: data peserta tidak lagi diterapkan dua kali di atas PSD yang sudah terisi, biaya terformat seperti 100rbu tidak berubah, dan font tema/biaya tampil dengan font aslinya.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-edit-langsung",
     date: "2026-12-17",
