@@ -64,12 +64,15 @@ export const ensureCraftWarm = (): void => {
     warmScheduled = false
     createCraftWarm()
   }
-  // requestIdleCallback bila ada; fallback timer pendek.
+  // Tunda pemanasan: halaman Aset memuat foto peserta lebih dulu —
+  // iframe editor + font 1,64 MB tidak boleh berebut CPU/jaringan
+  // dengan grid foto di HP lemah (temuan 2026-12-17: Aset lama,
+  // foto gagal). Idle sungguhan atau 6 dtk, mana yang duluan.
   const ric = (window as unknown as {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void
   }).requestIdleCallback
-  if (ric) ric(start, { timeout: 1500 })
-  else setTimeout(start, 600)
+  if (ric) ric(start, { timeout: 6000 })
+  else setTimeout(start, 2500)
 }
 
 const createCraftWarm = (): void => {

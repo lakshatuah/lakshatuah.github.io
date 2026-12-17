@@ -208,10 +208,79 @@ const releasePhotoSlot = (): void => {
   if (next) next()
 }
 
+/** Penggabung batch getPhotos: id yang diminta dalam jendela singkat
+ *  dikirim sekali (maks 20), hasil masuk cache memori + perangkat.
+ *  Backend lama tanpa getPhotos → fallback getPhoto satu-satu. */
+const PHOTO_BATCH_WINDOW_MS = 80
+const PHOTO_BATCH_MAX = 5
+let batchQueue = new Map<string, Array<(url: string | null) => void>>()
+let batchTimer: ReturnType<typeof setTimeout> | undefined
+
+const flushPhotoBatch = async (): Promise<void> => {
+  const queue = batchQueue
+  batchQueue = new Map()
+  batchTimer = undefined
+  const ids = [...queue.keys()]
+  const settle = (id: string, url: string | null) => {
+    if (url) {
+      photoCache.set(id, url)
+      writeDevicePhotoCache(id, url)
+    }
+    ;(queue.get(id) ?? []).forEach((resolve) => resolve(url))
+  }
+  for (let i = 0; i < ids.length; i += PHOTO_BATCH_MAX) {
+    const chunk = ids.slice(i, i + PHOTO_BATCH_MAX)
+    await acquirePhotoSlot()
+    try {
+      const res = await gas<{ photos: Array<{ photoId: string; mimeType: string; base64: string }>; failed: string[] }>(
+        'getPhotos', { photoIds: chunk }, { timeoutMs: 90_000 },
+      )
+      const got = new Set<string>()
+      for (const ph of res.photos ?? []) {
+        if (!ph.base64) continue
+        got.add(String(ph.photoId))
+        settle(String(ph.photoId), `data:${ph.mimeType || 'image/jpeg'};base64,${ph.base64}`)
+      }
+      chunk.forEach((id) => { if (!got.has(id)) settle(id, null) })
+    } catch {
+      // Backend lama / batch gagal: coba satu-satu lewat getPhoto.
+      for (const id of chunk) {
+        try {
+          const res = await gas<{ photoId: string; mimeType: string; base64: string }>('getPhoto', { photoId: id })
+          settle(id, res.base64 ? `data:${res.mimeType || 'image/jpeg'};base64,${res.base64}` : null)
+        } catch {
+          settle(id, null)
+        }
+      }
+    } finally {
+      releasePhotoSlot()
+    }
+  }
+}
+
+const enqueuePhotoBatch = (photoId: string): Promise<string | null> =>
+  new Promise((resolve) => {
+    const waiters = batchQueue.get(photoId) ?? []
+    waiters.push(resolve)
+    batchQueue.set(photoId, waiters)
+    if (batchQueue.size >= PHOTO_BATCH_MAX) {
+      if (batchTimer !== undefined) clearTimeout(batchTimer)
+      void flushPhotoBatch()
+    } else if (batchTimer === undefined) {
+      batchTimer = setTimeout(() => { void flushPhotoBatch() }, PHOTO_BATCH_WINDOW_MS)
+    }
+  })
+
+/** Panaskan cache foto sekaligus (folder peserta dibuka): satu batch
+ *  getPhotos untuk semua foto yang belum ter-cache. */
+export const prefetchPhotos = (photoIds: string[]): void => {
+  photoIds.filter(Boolean).forEach((id) => { void fetchPhotoDataUrl(id) })
+}
+
 /** Batas waktu satu foto saat dimuat progresif (editor hasil generate):
  *  lewat dari ini foto dianggap tidak tersedia untuk saat ini — editor
  *  tidak menunggu, dan percobaan ulang bisa dimulai dari tombol. */
-export const PHOTO_LOAD_TIMEOUT_MS = 30_000
+export const PHOTO_LOAD_TIMEOUT_MS = 60_000
 
 /** Ambil satu foto sebagai data URL lewat getPhoto (null bila gagal /
  *  mode GAS mati). Hasil di-cache; pemanggilan bersamaan digabung. */
@@ -229,15 +298,12 @@ export const fetchPhotoDataUrl = (photoId: string): Promise<string | null> => {
       photoCache.set(photoId, fromDevice)
       return fromDevice
     }
-    await acquirePhotoSlot()
     try {
       if (!isGasEnabled()) return null
-      const res = await gas<{ photoId: string; mimeType: string; base64: string }>('getPhoto', { photoId })
-      if (!res.base64) return null
-      const url = `data:${res.mimeType || 'image/jpeg'};base64,${res.base64}`
-      photoCache.set(photoId, url)
-      writeDevicePhotoCache(photoId, url)
-      return url
+      // Batch: permintaan foto yang datang berdekatan digabung jadi satu
+      // aksi getPhotos (grid Mentah 10 foto gagal semua 2026-12-17 saat
+      // tiap foto = satu eksekusi GAS 5-11 dtk + antrean timeout).
+      return await enqueuePhotoBatch(photoId)
     } catch {
       return null
     } finally {
@@ -338,6 +404,10 @@ export const resolveRegistrationPhotos = async (regs: Registration[]): Promise<R
 /** Kosongkan cache memori saja (cache perangkat tetap) — mensimulasikan
  *  kunjungan berikutnya; dipakai tes. */
 export const resetPhotoMemoryCache = (): void => {
+  batchQueue.forEach((waiters) => waiters.forEach((resolve) => resolve(null)))
+  batchQueue = new Map()
+  if (batchTimer !== undefined) clearTimeout(batchTimer)
+  batchTimer = undefined
   photoCache.clear()
   inflight.clear()
   testimonialMediaCache.clear()

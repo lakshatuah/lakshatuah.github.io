@@ -75,10 +75,12 @@ export function PhotoImg({ photoId, src, alt, className, eager = false, onClick 
         setLoading(false)
         return
       }
-      // Gagal sesaat → satu percobaan ulang (jeda 1,5 dtk, cukup untuk
-      // antrean getPhoto mereda); baru sesudah itu placeholder.
-      if (attempt === 0) {
-        timer = setTimeout(() => { void load(1) }, 1500)
+      // Gagal sesaat → coba lagi bertahap (1,5 / 4 / 9 dtk): GAS bisa
+      // cold-start berdetik-detik dan grid 10 foto tidak boleh langsung
+      // menyerah jadi placeholder semua (temuan HP 2026-12-17).
+      const delays = [1500, 4000, 9000]
+      if (attempt < delays.length) {
+        timer = setTimeout(() => { void load(attempt + 1) }, delays[attempt])
         return
       }
       setFailed(true)

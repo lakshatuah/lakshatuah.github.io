@@ -9,7 +9,7 @@ import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate } from '
 import { renderFramePng } from '../../lib/protoEngine/render'
 import { makeFrameInfo } from '../../lib/protoEngine/frameInfo'
 import { resolveArtwork } from '../../lib/assetStore'
-import { fetchPhotoDataUrl, resolveRegistrationPhotos } from '../../lib/gasPhoto'
+import { fetchPhotoDataUrl, prefetchPhotos, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { PhotoImg } from '../../components/PhotoImg'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { GeneratedThumb } from '../../components/GeneratedThumb'
@@ -105,6 +105,9 @@ export function AsetPeserta() {
   if (!template) return <Card><p className="text-sm text-slate-500">Template frame peserta belum tersedia.</p></Card>
 
   const enterFolder = (folder: ParticipantFolder) => {
+    // Foto mentah peserta diambil sekaligus (satu batch getPhotos)
+    // sejak folder dibuka — grid Mentah tidak menunggu satu-satu.
+    prefetchPhotos(folder.registration.photos.map((ph) => ph.id))
     setOpenKey(folder.key)
     setShareKind('framed')
     setShareOpenKey(null)

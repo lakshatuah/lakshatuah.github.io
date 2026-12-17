@@ -2959,6 +2959,21 @@ const withPhotoFetch = async (
       return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
     }
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+    if (body.action === 'getPhotos') {
+      const ids = (body.photoIds as string[]) ?? []
+      const bs = ids.map((id) => behavior(String(id)))
+      const delayMs = Math.max(0, ...bs.map((b) => b.delayMs))
+      return {
+        json: async () => {
+          if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs))
+          return {
+            ok: true,
+            photos: ids.filter((id, i) => bs[i].ok).map((id) => ({ photoId: id, mimeType: 'image/jpeg', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' })),
+            failed: ids.filter((id, i) => !bs[i].ok),
+          }
+        },
+      }
+    }
     if (body.action === 'getPhoto') {
       const b = behavior(String(body.photoId))
       return {
@@ -3058,7 +3073,7 @@ test('gasPhoto: fetchPhotoDataUrlTimed mengembalikan null saat foto tak kunjung 
     const second = await fetchPhotoDataUrlTimed('photo-timeout-uji', 5000)
     assert.ok(typeof second === 'string' && second.startsWith('data:image/jpeg;base64,'), 'retry sesudah timeout harus berhasil')
     assert.ok(Date.now() - started2 < 1000, 'retry harus cepat (request baru, bukan janji lama)')
-    assert.equal(PHOTO_LOAD_TIMEOUT_MS, 30_000, 'batas default timeout foto harus 30 dtk')
+    assert.equal(PHOTO_LOAD_TIMEOUT_MS, 60_000, 'batas default timeout foto harus 60 dtk (batch)')
   })
 })
 
@@ -3080,19 +3095,20 @@ test('gasPhoto: getPhoto paralel dibatasi maks 3 bersamaan (temuan review 2026-1
   let maxActive = 0
   ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown, init?: { body?: string }) => {
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
-    if (body.action === 'getPhoto') {
+    if (body.action === 'getPhotos') {
       active += 1
       maxActive = Math.max(maxActive, active)
       await new Promise((resolve) => setTimeout(resolve, 120))
       active -= 1
-      return { json: async () => ({ ok: true, photoId: body.photoId, mimeType: 'image/jpeg', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }) }
+      const ids = (body.photoIds as string[]) ?? []
+      return { json: async () => ({ ok: true, photos: ids.map((id) => ({ photoId: id, mimeType: 'image/jpeg', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' })), failed: [] }) }
     }
     return { json: async () => ({ ok: true, items: [] }) }
   }
   try {
     const results = await Promise.all(['ph-1', 'ph-2', 'ph-3', 'ph-4', 'ph-5', 'ph-6'].map((id) => fetchPhotoDataUrl(id)))
     assert.equal(results.filter(Boolean).length, 6, 'semua foto harus kembali')
-    assert.equal(maxActive, PHOTO_MAX_CONCURRENT, `konkurensi puncak harus tepat ${PHOTO_MAX_CONCURRENT} (pembatas dipakai, bukan serial)`)
+    assert.ok(maxActive >= 1 && maxActive <= PHOTO_MAX_CONCURRENT, 'foto digabung batch getPhotos, konkurensi batch dibatasi')
   } finally {
     if (proc?.env) {
       if (prevUrl === undefined) delete proc.env.VITE_GAS_API_URL

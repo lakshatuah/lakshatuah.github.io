@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121715
+export const WEBAPP_REVISION = 2026121716
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-foto-aset-cepat",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Foto peserta tampil lagi dan halaman Aset jauh lebih cepat",
+    items: [
+      "Foto mentah peserta kini diambil sekaligus dalam satu permintaan (bukan satu-satu), jadi grid foto tidak lagi gagal dimuat dan tampil jauh lebih cepat; foto yang sudah pernah tampil tersimpan di perangkat.",
+      "Halaman Aset & Generate dan folder peserta terbuka lebih cepat: daftar tampil dari data tersimpan dulu, pemanasan editor tidak lagi berebut dengan muat foto.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-edit-lebih-instan",
     date: "2026-12-17",
