@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Crop, Download, Eye, EyeOff, FileDown, Image as ImageIcon,
-  Layers, Loader2, Lock, LockOpen, Minus, Plus, Type,
+  Layers, Loader2, Lock, LockOpen, Minus, Plus, Type, X,
 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
@@ -34,7 +34,7 @@ import {
   createProtoPoster, exportPosterPng, loadPhotoImage, posterTransformToPhotoFit,
 } from '../lib/protoEngine/render'
 import { attachCanvaCanvas, makeUnitsSelectable, unitKeyOf, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
-import { CanvaToolbar, CropBar, ToolBtn } from './CanvaToolbar'
+import { CanvaToolbar, CropBar, EditorSheet, EditorTabBar, ToolBtn } from './CanvaToolbar'
 
 interface ProtoPosterEditorProps {
   design: GeneratedDesign | null
@@ -61,6 +61,8 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
   const [loadingIds, setLoadingIds] = useState<ReadonlySet<string>>(new Set())
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set())
   const [tab, setTab] = useState<PosterTab>('foto')
+  const [panelOpen, setPanelOpen] = useState(false)
+  const openTab = (id: PosterTab) => { setTab(id); setPanelOpen(true) }
   const [saving, setSaving] = useState(false)
   const [ready, setReady] = useState(false)
   const [canvasError, setCanvasError] = useState<string | null>(null)
@@ -102,7 +104,7 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
     if (!design) return
     const initialEdit = resolveEditDefaults(state, design)
     setEdit(initialEdit)
-    setTab('foto')
+    setTab('foto'); setPanelOpen(false)
     setSelectedKey(null)
     setCropMode(false)
     setLockedUnits(initialEdit.protoPosterDoc?.lockedUnits ?? [])
@@ -350,7 +352,8 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
 
   return (
     <Modal open onClose={onClose} title={`Edit — ${design.title}`} fullScreen>
-      <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-2">
+      <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-1">
+        <Button size="sm" variant="ghost" type="button" aria-label="Tutup editor" onClick={onClose} className="min-h-11 min-w-11 shrink-0 px-2"><X size={17} /></Button>
         <Button size="sm" variant="ghost" type="button" onClick={downloadPng} disabled={!ready} className="min-h-11 shrink-0">
           <Download size={14} /> <span className="hidden sm:inline">PNG</span>
         </Button>
@@ -358,13 +361,16 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
           <FileDown size={14} /> <span className="hidden sm:inline">PSD</span>
         </Button>
         <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">Poster Pemenang · mesin baru · 1080×1350</span>
+        <Button size="sm" type="button" onClick={() => void save()} disabled={!ready || saving || psdPending} title={psdPending ? 'PSD masih dibuat…' : undefined} className="min-h-11 shrink-0">
+          {saving ? <Loader2 size={14} className="animate-spin" /> : null} Simpan
+        </Button>
       </div>
       {!reg && <EditorRegMissing refreshing={gasRefreshing} onRetry={() => setRetryNonce((n) => n + 1)} />}
       {reg && reg.photos.length === 0 && (
         <p className="mt-2 shrink-0 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">Desain ini tidak bisa diedit — peserta ini tidak punya foto.</p>
       )}
       {reg && reg.photos.length > 0 && (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 pt-2">
+        <div className="relative flex min-h-0 flex-1 flex-col gap-2 pt-2">
           {selectedFailed && (
             <p className="shrink-0 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
               Foto utama gagal dimuat.{' '}
@@ -373,7 +379,7 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
           )}
           <div
             ref={canvasBoxRef}
-            className="relative mx-auto flex min-h-0 w-full max-w-[420px] flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:max-w-[520px]"
+            className="relative mx-auto flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:max-w-[640px]"
             style={{ touchAction: 'none' }}
           >
             <canvas ref={canvasElRef} aria-label="Kanvas edit poster" className="absolute inset-0 h-full w-full" />
@@ -386,17 +392,17 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
             )}
           </div>
 
-          {selectedKey && h && (
-            <CanvaToolbar label={POSTER_UNIT_LABELS[selectedKey] ?? selectedKey} onDone={() => { h.canvas.discardActiveObject(); h.canvas.requestRenderAll(); setSelectedKey(null); setCropMode(false) }} locked={lockedUnits.includes(selectedKey)} onUnlock={() => { setLockedUnits((prev) => prev.filter((k) => k !== selectedKey)); for (const o of posterUnitObjs(h, selectedKey)) o.set({ lockMovementX: selectedKey !== 'photo', lockMovementY: selectedKey !== 'photo', lockScalingX: selectedKey !== 'photo', lockScalingY: selectedKey !== 'photo', hasControls: true }); h.canvas.requestRenderAll() }} onLayer={() => setTab('layer')}>
+          {selectedKey && h && !cropMode && (
+            <CanvaToolbar label={POSTER_UNIT_LABELS[selectedKey] ?? selectedKey} onDone={() => { h.canvas.discardActiveObject(); h.canvas.requestRenderAll(); setSelectedKey(null); setCropMode(false) }} locked={lockedUnits.includes(selectedKey)} onUnlock={() => { setLockedUnits((prev) => prev.filter((k) => k !== selectedKey)); for (const o of posterUnitObjs(h, selectedKey)) o.set({ lockMovementX: selectedKey !== 'photo', lockMovementY: selectedKey !== 'photo', lockScalingX: selectedKey !== 'photo', lockScalingY: selectedKey !== 'photo', hasControls: true }); h.canvas.requestRenderAll() }} onLayer={() => openTab('layer')}>
               {selectedKey === 'photo' && (
                 <>
-                  <ToolBtn label="Ganti foto" onClick={() => setTab('foto')}><ImageIcon size={14} /> Ganti foto</ToolBtn>
+                  <ToolBtn label="Ganti foto" onClick={() => openTab('foto')}><ImageIcon size={14} /> Ganti foto</ToolBtn>
                   <ToolBtn label="Crop foto" active={cropMode} onClick={() => setCropMode((v) => !v)}><Crop size={14} /> Crop</ToolBtn>
                   <ToolBtn label="Pas ke kotak" onClick={() => { fitPosterPhoto(h); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}>Pas ke kotak</ToolBtn>
                 </>
               )}
               {(selectedKey === 'nama' || selectedKey === 'arc') && (
-                <ToolBtn label="Edit teks" onClick={() => setTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
+                <ToolBtn label="Edit teks" onClick={() => openTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
               )}
               <ToolBtn label="Layer naik" disabled={selectedKey === 'data'} onClick={() => moveUnit(selectedKey, 1)}><ChevronUp size={15} /></ToolBtn>
               <ToolBtn label="Layer turun" disabled={selectedKey === 'data'} onClick={() => moveUnit(selectedKey, -1)}><ChevronDown size={15} /></ToolBtn>
@@ -419,20 +425,12 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
               onFit={() => { fitPosterPhoto(h); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}
               onDone={() => setCropMode(false)} onCancel={() => setCropMode(false)} />
           )}
+          {!(selectedKey && h) && !cropMode && (
+            <EditorTabBar tabs={tabs} active={tab} panelOpen={panelOpen} onPick={(id) => (panelOpen && tab === id ? setPanelOpen(false) : openTab(id))} />
+          )}
 
-          <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-            {tabs.map((t) => (
-              <button
-                key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-semibold transition ${tab === t.id ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <t.icon size={17} /> {t.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="max-h-[24dvh] shrink-0 overflow-y-auto overscroll-contain">
+          {panelOpen && (
+            <EditorSheet title={tabs.find((t) => t.id === tab)?.label ?? 'Panel'} onClose={() => setPanelOpen(false)}>
             {tab === 'foto' && (
               <div className="space-y-3 p-1">
                 <div>
@@ -525,15 +523,8 @@ export function ProtoPosterEditor({ design, onClose, onSaved }: ProtoPosterEdito
                 <p className="text-[10px] leading-relaxed text-slate-500">Data tersembunyi (nomor/kategori/tema/usia/domisili) selalu ikut di PSD sebagai layer hidden, seperti master lama.</p>
               </div>
             )}
-          </div>
-
-          <div className="flex shrink-0 gap-2 pb-1">
-            <Button variant="ghost" type="button" onClick={onClose} className="min-h-11">Batal</Button>
-            <Button type="button" onClick={() => void save()} disabled={!ready || saving || psdPending} className="min-h-11 min-w-0 flex-1">
-              {saving ? <Loader2 size={15} className="animate-spin" /> : null}
-              {psdPending ? 'PSD masih dibuat…' : 'Simpan hasil edit'}
-            </Button>
-          </div>
+            </EditorSheet>
+          )}
         </div>
       )}
     </Modal>

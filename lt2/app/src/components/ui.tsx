@@ -366,11 +366,18 @@ export const Modal = ({ open, onClose, title, children, width = 'max-w-lg', fill
   // membawa header + tombol simpan di dalam layar.
   return createPortal(
     <div className={`animate-fade fixed inset-0 z-50 flex bg-brand-900/50 ${fullScreen ? 'items-stretch justify-center' : 'items-end justify-center sm:items-center sm:p-4'}`} onClick={onClose} role="presentation">
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={`animate-modal fit-scroll w-full ${fullScreen ? 'flex h-[100dvh] max-w-none flex-col overflow-hidden rounded-none bg-white p-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] shadow-2xl sm:p-4' : `${width} ${fillHeight ? 'flex h-[92dvh] flex-col overflow-hidden' : 'max-h-[92dvh] overflow-y-auto'} rounded-t-[1.75rem] bg-white p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] shadow-2xl sm:rounded-3xl sm:p-6`}`} onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex shrink-0 items-start justify-between gap-2 sm:mb-5">
-          <h3 id={titleId} className="min-w-0 break-words font-display text-base font-bold [overflow-wrap:anywhere] sm:text-lg">{title}</h3>
-          <button autoFocus onClick={onClose} aria-label="Tutup" className="app-press shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-brand-50 hover:text-brand-700"><X size={18} /></button>
-        </div>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={`animate-modal fit-scroll w-full ${fullScreen ? 'flex h-[100dvh] max-w-none flex-col overflow-hidden rounded-none bg-white p-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] shadow-2xl sm:p-3' : `${width} ${fillHeight ? 'flex h-[92dvh] flex-col overflow-hidden' : 'max-h-[92dvh] overflow-y-auto'} rounded-t-[1.75rem] bg-white p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] shadow-2xl sm:rounded-3xl sm:p-6`}`} onClick={(e) => e.stopPropagation()}>
+        {/* fullScreen = editor full satu layar: judul hanya untuk pembaca
+            layar; bar atas editor sendiri yang membawa tutup + Simpan,
+            supaya tidak ada baris header ganda yang mengecilkan kanvas. */}
+        {fullScreen ? (
+          <h3 id={titleId} className="sr-only">{title}</h3>
+        ) : (
+          <div className="mb-3 flex shrink-0 items-start justify-between gap-2 sm:mb-5">
+            <h3 id={titleId} className="min-w-0 break-words font-display text-base font-bold [overflow-wrap:anywhere] sm:text-lg">{title}</h3>
+            <button autoFocus onClick={onClose} aria-label="Tutup" className="app-press shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-brand-50 hover:text-brand-700"><X size={18} /></button>
+          </div>
+        )}
         {children}
       </div>
     </div>,

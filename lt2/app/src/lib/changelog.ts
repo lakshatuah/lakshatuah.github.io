@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121708
+export const WEBAPP_REVISION = 2026121709
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-editor-full-satu-layar",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Editor full satu layar: kanvas terbesar, panel jadi sheet bawah",
+    items: [
+      "Membuka Edit kini mode editor layar penuh satu layar HP tanpa gulir halaman: bar atas satu baris (tutup, undo/redo, judul, unduh, Simpan), kanvas mengisi sisa ruang semaksimal mungkin.",
+      "Bar bawah hanya satu baris: kategori (Foto/Frame/Teks/Stiker/Layer) atau toolbar elemen terpilih dengan tombol \u2713 terpaku — tidak lagi menumpuk dua-tiga baris.",
+      "Panel Foto/Teks/Layer/Font/Warna/Posisi membuka sebagai sheet bawah yang menimpa sementara dengan gagang dan tombol tutup; menutupnya mengembalikan kanvas penuh. Berlaku di semua editor.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-canva-langsung",
     date: "2026-12-17",

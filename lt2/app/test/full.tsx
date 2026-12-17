@@ -1572,6 +1572,7 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
       })
       const canvas2 = await waitEditorPreview(r, 15000)
       assert.equal(bandFillOf(canvas2), '#d96b8f', 'dibuka ulang: pita harus tetap Pink (bukan Maroon aktif)')
+      await clickEditorTab(r, 'Foto')
       assert.equal(zoomOf(r), 200, 'dibuka ulang: zoom harus tetap 200%')
       // Simpan ulang tanpa perubahan TIDAK boleh mengembalikan ke Maroon.
       const saveBtn2 = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan'))
@@ -1650,6 +1651,7 @@ test('fabric-fusion: editor menampilkan kanvas prototipe dan slider zoom memakai
       assert.ok(canvas.getObjects().length >= 16, 'kanvas harus berisi objek frame prototipe')
       const photo = canvas.getObjects().find((o: any) => o.__kind === 'photo')
       assert.ok(photo, 'foto harus ada di kanvas')
+      await clickEditorTab(r, 'Foto')
       // Foto stub 600x750 di kotak Pink 525x657 (kanvas 1254×1254) → lantai
       // 100%: aspek foto (0,8) praktis sama dengan aspek kotak (525/657 =
       // 0,799), jadi foto sudah terlihat utuh tepat saat menutupi kotak.
@@ -1702,6 +1704,7 @@ test('fabric-fusion: gestur scaling foto mengubah zoom editor', async () => {
       await waitFabricCanvas()
       const photo = canvas.getObjects().find((o: any) => o.__kind === 'photo')
       assert.ok(photo, 'foto harus ada di kanvas')
+      await clickEditorTab(r, 'Foto')
       assert.equal(zoomSlider().props.value, 100, 'zoom awal harus 100%')
       const startScale = photo.scaleX
       await act(async () => {
@@ -2727,6 +2730,7 @@ test('proto-poster: tab Foto punya kontrol Ganti foto eksplisit + foto pilihan i
         )
         await new Promise((resolve) => setTimeout(resolve, 500))
       })
+      await clickEditorTab(r, 'Foto')
       const text = rootText(r.root)
       assert.ok(text.includes('Ganti foto'), 'tab Foto harus punya kontrol Ganti foto eksplisit')
       const pick2 = r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === 'Pilih foto 2')
@@ -2737,7 +2741,7 @@ test('proto-poster: tab Foto punya kontrol Ganti foto eksplisit + foto pilihan i
       })
       const pick2After = r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === 'Pilih foto 2')
       assert.equal(pick2After.props['aria-pressed'], true, 'foto 2 harus terpilih setelah diklik')
-      const saveBtn = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan hasil edit'))
+      const saveBtn = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan'))
       assert.ok(saveBtn, 'tombol Simpan harus ada')
       await act(async () => {
         await saveBtn.props.onClick()
@@ -3204,9 +3208,12 @@ test('live-edit: editor baru hanya menampilkan satu panel per tab', async () => 
         )
       })
       await waitEditorPreview(r, 15000)
-      // Default: panel Foto saja — 5 tab mesin baru (Foto, Frame, Teks, Stiker, Layer).
+      // Default full satu layar: sheet panel tertutup, kanvas penuh.
       let text = rootText(r.root)
-      assert.ok(text.includes('Foto peserta'), 'panel Foto harus tampil saat editor dibuka')
+      assert.ok(!text.includes('Foto peserta'), 'panel harus tertutup saat editor dibuka (kanvas penuh)')
+      await clickEditorTab(r, 'Foto')
+      text = rootText(r.root)
+      assert.ok(text.includes('Foto peserta'), 'panel Foto harus tampil setelah tab Foto diketuk')
       assert.ok(!text.includes('Varian desain'), 'panel Frame tidak boleh tampil bersama Foto')
       assert.ok(!text.includes('Nama anak'), 'panel Teks tidak boleh tampil bersama Foto')
       assert.ok(!text.includes('Tambah ke kanvas'), 'panel Stiker tidak boleh tampil bersama Foto')
@@ -3281,17 +3288,20 @@ test('live-edit: hierarki kanvas dominan — toolbar satu baris, kanvas fit utuh
       assert.ok(importBtn && importBtn.type === 'button', 'tombol Impor PSD harus ada')
       // Wadah kanvas: flex centering (kanvas persegi menempel di tengah
       // wadah) dan tanpa aspect-ratio inline (dulu dilanggar flex).
-      const canvasBox = divs.find((d: any) => String(d.props.className || '').includes('max-w-[420px]'))
+      const canvasBox = divs.find((d: any) => String(d.props.className || '').includes('sm:max-w-[640px]'))
       assert.ok(canvasBox, 'wadah kanvas harus ada')
       assert.ok(String(canvasBox.props.className).includes('items-center'), 'wadah kanvas harus menengahkan kanvas (items-center)')
       assert.ok(String(canvasBox.props.className).includes('justify-center'), 'wadah kanvas harus menengahkan kanvas (justify-center)')
       assert.ok(!canvasBox.props.style || !('aspectRatio' in (canvasBox.props.style || {})), 'wadah kanvas tidak boleh memaksa aspect-ratio inline')
-      // Panel ringkas (24dvh) + pemilih foto strip horizontal.
-      const panel = divs.find((d: any) => String(d.props.className || '').includes('max-h-[24dvh]'))
-      assert.ok(panel, 'panel tab harus dibatasi 24dvh')
-      const strip = divs.find((d: any) => String(d.props.className || '').includes('overflow-x-auto'))
+      // Panel = sheet overlay (absolute), bukan baris yang mengecilkan kanvas.
+      assert.ok(!text.includes('Foto peserta'), 'panel harus tertutup saat dibuka (full satu layar)')
+      await clickEditorTab(r, 'Foto')
+      const panel = r.root.findAllByType('div').find((d: any) => String(d.props.className || '').includes('max-h-[46dvh]'))
+      assert.ok(panel, 'sheet panel harus dibatasi 46dvh')
+      assert.ok(String(panel.props.className).includes('absolute'), 'sheet panel harus menimpa (absolute), bukan mengecilkan kanvas')
+      const strip = r.root.findAllByType('div').find((d: any) => String(d.props.className || '').includes('overflow-x-auto'))
       assert.ok(strip, 'pemilih foto harus strip horizontal (overflow-x-auto)')
-      assert.ok(text.includes('Foto peserta'), 'panel Foto harus tetap tampil')
+      assert.ok(rootText(r.root).includes('Foto peserta'), 'panel Foto harus tampil setelah tab diketuk')
     } finally {
       if (r) act(() => { r.unmount() })
       resetDemo()
@@ -8350,7 +8360,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v102'), 'CACHE sw.js belum naik ke v102')
+  assert.ok(sw.includes('laksha-tuah-v103'), 'CACHE sw.js belum naik ke v103')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10982,7 +10992,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v102'), 'CACHE sw.js belum naik ke v102')
+  assert.ok(sw.includes('laksha-tuah-v103'), 'CACHE sw.js belum naik ke v103')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")

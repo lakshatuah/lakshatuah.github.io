@@ -16,7 +16,8 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical,
   AlignStartHorizontal, AlignStartVertical, Check, ChevronDown, ChevronUp, Copy,
   FlipHorizontal2, Layers, Lock, LockOpen, Search, Trash2,
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, X,
+  type LucideIcon,
 } from 'lucide-react'
 import { Button } from './ui'
 
@@ -333,6 +334,73 @@ export function ColorSwatches({
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/**
+ * Sheet bawah editor full satu layar (2026-12-17): panel menimpa
+ * sementara di atas bar bawah dengan gagang + tombol tutup; kanvas di
+ * belakangnya tidak menyusut, menutup sheet mengembalikan kanvas penuh.
+ * Wadah editor harus `relative`.
+ */
+export function EditorSheet({
+  title, onClose, children,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-label={`Panel ${title}`}
+      className="absolute inset-x-0 bottom-14 z-30 flex max-h-[46dvh] flex-col rounded-t-2xl border border-slate-200 bg-white px-3 pb-3 pt-1.5 shadow-[0_-10px_30px_rgba(0,0,0,0.18)]"
+    >
+      <div aria-hidden="true" className="mx-auto mb-1 h-1 w-10 shrink-0 rounded-full bg-slate-300" />
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <p className="text-xs font-bold text-brand-800">{title}</p>
+        <button
+          type="button"
+          aria-label={`Tutup panel ${title}`}
+          onClick={onClose}
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-brand-50 hover:text-brand-700"
+        >
+          <X size={17} />
+        </button>
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain">{children}</div>
+    </div>
+  )
+}
+
+/**
+ * Bar kategori bawah editor: SATU baris. Ketuk kategori membuka sheet-nya,
+ * ketuk lagi menutup. Saat elemen terpilih bar ini digantikan toolbar
+ * kontekstual (pemanggil yang mengatur), jadi tidak pernah dua baris.
+ */
+export function EditorTabBar<T extends string>({
+  tabs, active, panelOpen, onPick,
+}: {
+  tabs: { id: T; label: string; icon: LucideIcon }[]
+  active: T
+  panelOpen: boolean
+  onPick: (id: T) => void
+}) {
+  return (
+    <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={panelOpen && active === t.id}
+          onClick={() => onPick(t.id)}
+          className={`flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1 py-1.5 text-[11px] font-semibold transition ${panelOpen && active === t.id ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+        >
+          <t.icon size={16} /> {t.label}
+        </button>
+      ))}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fabric } from 'fabric'
-import { Image as ImageIcon, Loader2, Minus, Move, Palette, Plus, RotateCcw, Type } from 'lucide-react'
+import { Image as ImageIcon, Loader2, Minus, Move, Palette, Plus, RotateCcw, Type, X } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
 import { PhotoImg } from './PhotoImg'
@@ -22,6 +22,7 @@ import { ProtoGridEditor } from './ProtoGridEditor'
 import { isGridType } from '../lib/protoEngine/gridDesign'
 import { ProtoBannerEditor } from './ProtoBannerEditor'
 import { EditorRegMissing } from './EditorRegMissing'
+import { EditorSheet, EditorTabBar } from './CanvaToolbar'
 import { isBannerType } from '../lib/protoEngine/bannerDesign'
 
 interface FabricDesignEditorProps {
@@ -158,6 +159,8 @@ function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEdit
   const [saving, setSaving] = useState(false)
   /** Panel kontrol yang sedang terbuka (satu dalam satu waktu). */
   const [tab, setTab] = useState<EditorTab>('posisi')
+  const [panelOpen, setPanelOpen] = useState(false)
+  const openTab = (id: EditorTab) => { setTab(id); setPanelOpen(true) }
   const previewBoxRef = useRef<HTMLDivElement | null>(null)
   const fabricCanvasRef = useRef<HTMLCanvasElement | null>(null)
   /** Kanvas + rect seleksi Fabric (null bila pratinjau belum tampil). */
@@ -222,7 +225,7 @@ function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEdit
     setPreviewNonce(0)
     setLoadingIds(new Set())
     setFailedIds(new Set())
-    setTab('posisi')
+    setTab('posisi'); setPanelOpen(false)
     pinchPointersRef.current.clear()
     pinchRef.current = null
     pinchedRef.current = false
@@ -660,7 +663,17 @@ function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEdit
         <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">Desain ini tidak bisa diedit — pendaftaran atau foto aslinya tidak ditemukan (mungkin sudah dihapus).</p>
       )}
       {editableType && template && reg && (!photoRequired || reg.photos.length > 0) && (row || (photoRequired && !selectedReady)) && (
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="relative flex min-h-0 flex-1 flex-col gap-2">
+          <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-1">
+            <Button size="sm" variant="ghost" type="button" aria-label="Tutup editor" onClick={onClose} className="min-h-11 min-w-11 shrink-0 px-2"><X size={17} /></Button>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">{design.title}</span>
+            <Button size="sm" variant="ghost" type="button" aria-label="Reset perubahan" title="Reset perubahan" disabled={!row} className="min-h-11 min-w-11 shrink-0 px-2" onClick={() => setEdit(resolveEditDefaults(state, design))}>
+              <RotateCcw size={15} />
+            </Button>
+            <Button size="sm" type="button" onClick={() => void save()} disabled={saving || psdPending || !previewUrl} title={psdPending ? 'Menunggu PSD selesai dibuat…' : undefined} className="min-h-11 shrink-0">
+              {saving ? <Loader2 size={14} className="animate-spin" /> : null} Simpan
+            </Button>
+          </div>
           {/* Foto utama gagal: pesan jelas + tombol coba-lagi (bukan loading tanpa akhir). */}
           {selectedFailed && (
             <p className="shrink-0 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
@@ -715,25 +728,10 @@ function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEdit
               <button type="button" className="font-semibold underline" onClick={() => setPreviewNonce((n) => n + 1)}>Coba lagi</button>
             </p>
           )}
+          <EditorTabBar tabs={tabs} active={activeTab} panelOpen={panelOpen} onPick={(id) => (panelOpen && activeTab === id ? setPanelOpen(false) : openTab(id))} />
 
-          {/* Bar tab: satu panel terbuka dalam satu waktu. */}
-          <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-semibold transition ${activeTab === t.id ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <t.icon size={17} /> {t.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Panel aktif saja yang dirender — kontrol lain tidak tampil. */}
-          <div className="max-h-[30dvh] shrink-0 overflow-y-auto overscroll-contain">
+          {panelOpen && (
+            <EditorSheet title={tabs.find((t) => t.id === activeTab)?.label ?? 'Panel'} onClose={() => setPanelOpen(false)}>
 
             {activeTab === 'foto' && (
               <div>
@@ -837,24 +835,8 @@ function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEdit
                 </div>
               </div>
             )}
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-            <Button size="sm" variant="ghost" disabled={!row} onClick={() => setEdit(resolveEditDefaults(state, design))}>
-              <RotateCcw size={14} /> Reset perubahan
-            </Button>
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={onClose}>Batal</Button>
-              <Button
-                size="sm"
-                onClick={() => void save()}
-                disabled={saving || psdPending || !previewUrl}
-                title={psdPending ? 'Menunggu PSD selesai dibuat…' : undefined}
-              >
-                {saving ? <Loader2 size={14} className="animate-spin" /> : null} {saving ? 'Menyimpan…' : 'Simpan'}
-              </Button>
-            </div>
-          </div>
+            </EditorSheet>
+          )}
           {psdPending && (
             <p className="shrink-0 text-[11px] text-amber-700">Menunggu PSD hasil generate selesai dibuat sebelum menyimpan edit…</p>
           )}

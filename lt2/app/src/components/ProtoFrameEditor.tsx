@@ -16,7 +16,7 @@ import { fabric } from 'fabric'
 import {
   ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, FlipHorizontal2, GripVertical, Image as ImageIcon,
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, Bold, Copy, Crop, Italic, Layers, Loader2, Lock, LockOpen, Minus, MoreVertical, Move, Palette, Plus, Redo2, RotateCcw, RotateCw, Shapes, Trash2,
-  Move3d, Star, Type, Undo2, Upload, Wand2,
+  Move3d, Star, Type, Undo2, Upload, Wand2, X,
 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
@@ -47,7 +47,7 @@ import { createProtoFrame, exportProtoPng, loadPhotoImage, minZoomForPhoto, tran
 import { importPsdToFrame } from '../lib/protoEngine/importPsd'
 import { makeFrameInfo } from '../lib/protoEngine/frameInfo'
 import { attachCanvaCanvas, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
-import { CanvaToolbar, ColorSwatches, CropBar, FontPicker, MiniToolbar, PositionPanel, ToolBtn } from './CanvaToolbar'
+import { CanvaToolbar, ColorSwatches, CropBar, EditorSheet, EditorTabBar, FontPicker, MiniToolbar, PositionPanel, ToolBtn } from './CanvaToolbar'
 
 interface ProtoFrameEditorProps {
   /** Desain yang diedit; null = editor tertutup. */
@@ -132,6 +132,8 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   /** Foto yang gagal dimuat / timeout (per photoId) — bisa dicoba lagi. */
   const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(new Set())
   const [tab, setTab] = useState<ProtoTab>('foto')
+  const [panelOpen, setPanelOpen] = useState(false)
+  const openTab = (id: ProtoTab) => { setTab(id); setPanelOpen(true) }
   const [saving, setSaving] = useState(false)
   /** Handle sudah jadi dan siap diedit. */
   const [ready, setReady] = useState(false)
@@ -215,7 +217,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     if (!design) return
     const initialEdit = resolveEditDefaults(state, design)
     setEdit(initialEdit)
-    setTab('foto')
+    setTab('foto'); setPanelOpen(false); setSheet(null)
     setReady(false)
     setCanvasError(null)
     setSelectedKey(null)
@@ -837,7 +839,8 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
           label disembunyikan di layar kecil (ikon saja, tetap 44px), label
           tampil lagi di sm+; tanpa flex-wrap supaya tidak makan 2 baris dan
           kanvas dapat ruang lebih. */}
-      <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-2">
+      <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-1">
+        <Button size="sm" variant="ghost" type="button" aria-label="Tutup editor" onClick={onClose} className="min-h-11 min-w-11 shrink-0 px-2"><X size={17} /></Button>
         <Button size="sm" variant="ghost" type="button" aria-label="Urungkan" disabled={undoRef.current.length === 0} onClick={undo} className="min-h-11 min-w-11 shrink-0 px-2">
           <Undo2 size={16} />
         </Button>
@@ -855,13 +858,31 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
         <Button size="sm" variant="ghost" type="button" onClick={downloadPsd} disabled={!ready} className="min-h-11 shrink-0">
           <FileDown size={14} /> <span className="hidden sm:inline">PSD</span>
         </Button>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">{design.title}</span>
+        <Button size="sm" variant="ghost" type="button" aria-label="Reset perubahan" title="Reset perubahan" disabled={!ready} className="min-h-11 min-w-11 shrink-0 px-2" onClick={() => {
+          const defaults = resolveEditDefaults(state, design)
+          handleRef.current?.dispose()
+          handleRef.current = null
+          lastDocRef.current = null
+          undoRef.current = []
+          redoRef.current = []
+          setEdit(defaults)
+          setReady(false)
+          setRebuildNonce((n) => n + 1)
+          setDocVersion((v) => v + 1)
+        }}>
+          <RotateCcw size={15} />
+        </Button>
+        <Button size="sm" type="button" onClick={() => void save()} disabled={saving || psdPending || !ready} title={psdPending ? 'Menunggu PSD selesai dibuat…' : undefined} className="min-h-11 shrink-0">
+          {saving ? <Loader2 size={14} className="animate-spin" /> : null} Simpan
+        </Button>
       </div>
       {!reg && <EditorRegMissing refreshing={gasRefreshing} onRetry={() => setRetryNonce((n) => n + 1)} />}
       {reg && reg.photos.length === 0 && (
         <p className="mt-2 shrink-0 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">Desain ini tidak bisa diedit — peserta ini tidak punya foto.</p>
       )}
       {reg && reg.photos.length > 0 && (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 pt-2">
+        <div className="relative flex min-h-0 flex-1 flex-col gap-2 pt-2">
           {selectedFailed && (
             <p className="shrink-0 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
               Foto utama gagal dimuat — mungkin koneksi lambat atau foto tidak tersedia.{' '}
@@ -875,7 +896,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
               kanvas adalah elemen paling dominan di layar, bukan panel. */}
           <div
             ref={canvasBoxRef}
-            className="relative mx-auto flex min-h-0 w-full max-w-[420px] flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:max-w-[520px]"
+            className="relative mx-auto flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:max-w-[640px]"
             style={{ touchAction: 'none' }}
           >
             <canvas ref={canvasElRef} aria-label="Kanvas edit frame" className="absolute inset-0 h-full w-full" />
@@ -924,17 +945,17 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
 
           {/* Toolbar kontekstual ala Canva: muncul saat elemen terpilih,
               isinya mengikuti jenis elemen — tanpa membuka panel panjang. */}
-          {selObj && h && selectedKey && (
+          {selObj && h && selectedKey && !cropMode && (
             <CanvaToolbar
               label={layerLabelOf(selectedKey)}
               onDone={deselect}
               locked={!!selObj.lockMovementX}
               onUnlock={toggleLockSelected}
-              onLayer={() => setTab('layer')}
+              onLayer={() => openTab('layer')}
             >
               {selIsText && selText && (
                 <>
-                  <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => { const t = selObj as fabric.Textbox; if (typeof t.enterEditing === 'function') { t.enterEditing(); t.selectAll() } else setTab('teks') }}>
+                  <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => { const t = selObj as fabric.Textbox; if (typeof t.enterEditing === 'function') { t.enterEditing(); t.selectAll() } else openTab('teks') }}>
                     <Type size={14} /> Ketik
                   </Button>
                   <Button size="sm" variant={Number(selText.fontWeight) >= 700 ? 'primary' : 'ghost'} type="button" aria-label="Tebal" className="min-h-11 min-w-11 shrink-0" onClick={() => patchSelectedText({ fontWeight: Number(selText.fontWeight) >= 700 ? 400 : 700 })}>
@@ -963,7 +984,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
               )}
               {selectedKey === 'photo' && (
                 <>
-                  <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => setTab('foto')}>
+                  <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => openTab('foto')}>
                     <ImageIcon size={14} /> Ganti foto
                   </Button>
                   <Button size="sm" variant={cropMode ? 'primary' : 'ghost'} type="button" className="min-h-11 shrink-0" onClick={() => (cropMode ? setCropMode(false) : enterCrop())}>
@@ -1010,7 +1031,8 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
           )}
 
           {sheet === 'font' && selIsText && selText && (
-            <div className="shrink-0 space-y-2">
+            <EditorSheet title="Font" onClose={() => setSheet(null)}>
+            <div className="space-y-2">
               <FontPicker families={families} value={selText.fontFamily} onPick={(f) => patchSelectedText({ fontFamily: f })} />
               <div className="flex items-center gap-2 rounded-xl border border-brand-200 bg-white px-2 py-1">
                 <span className="shrink-0 text-[11px] font-bold text-brand-800">Ukuran</span>
@@ -1018,14 +1040,18 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                 <input type="number" min={10} max={160} value={Math.round(selText.fontSize ?? 32)} aria-label="Ukuran font (angka)" className="min-h-11 w-16 shrink-0 rounded-lg border border-slate-300 px-2 text-sm" onChange={(e) => patchSelectedText({ fontSize: Math.min(160, Math.max(10, Number(e.target.value) || 10)) })} />
               </div>
             </div>
+            </EditorSheet>
           )}
           {sheet === 'warna' && selIsText && selText && (
-            <div className="shrink-0 space-y-1.5 rounded-xl border border-brand-200 bg-white p-2">
+            <EditorSheet title="Warna" onClose={() => setSheet(null)}>
+            <div className="space-y-1.5">
               <p className="text-[11px] font-bold text-brand-800">Warna dokumen</p>
               <ColorSwatches colors={[...new Set([...FRAME_COLORS, ...FRAME_BG_COLORS])]} value={selText.fill || ''} labelPrefix="Warna teks" onPick={(c) => patchSelectedText({ fill: c })} />
             </div>
+            </EditorSheet>
           )}
           {sheet === 'posisi' && selObj && h && selectedKey && (
+            <EditorSheet title="Posisi" onClose={() => setSheet(null)}>
             <PositionPanel
               values={(() => { const b = selObj.getBoundingRect(true, true); return { x: b.left, y: b.top, w: b.width, h: b.height, angle: selObj.angle ?? 0 } })()}
               onValues={(v) => {
@@ -1046,6 +1072,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
               onNudge={nudgeSelected}
               canOrder={selectedKey !== 'bg'}
             />
+            </EditorSheet>
           )}
           {cropMode && h?.photo && (
             <CropBar
@@ -1059,26 +1086,12 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
               onFlip={() => { if (h.photo) { h.photo.flipX = !h.photo.flipX; h.canvas.requestRenderAll(); commit() } }}
             />
           )}
+          {!(selObj && h && selectedKey) && !cropMode && (
+            <EditorTabBar tabs={tabs} active={activeTab} panelOpen={panelOpen} onPick={(id) => (panelOpen && activeTab === id ? setPanelOpen(false) : openTab(id))} />
+          )}
 
-          {/* Bar tab: satu panel terbuka dalam satu waktu. */}
-          <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-semibold transition ${activeTab === t.id ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-              >
-                <t.icon size={17} /> {t.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Panel aktif saja yang dirender — ringkas (maks 24dvh) dengan
-              scroll internal, supaya kanvas tetap dominan. */}
-          <div className="max-h-[24dvh] shrink-0 overflow-y-auto overscroll-contain">
+          {panelOpen && (
+            <EditorSheet title={tabs.find((t) => t.id === activeTab)?.label ?? 'Panel'} onClose={() => setPanelOpen(false)}>
             {activeTab === 'foto' && (
               <div className="space-y-3">
                 <div>
@@ -1402,7 +1415,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                               <>
                                 <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-slate-100" onClick={() => { setRenameKey(key); setRenameValue(layerLabelOf(key)); }}>Ubah nama</button>
                                 {isTextObj(obj) && (
-                                  <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-slate-100" onClick={() => { setMenuKey(null); setSelectedKey(key); setTab('teks') }}>Edit teks</button>
+                                  <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-slate-100" onClick={() => { setMenuKey(null); setSelectedKey(key); openTab('teks') }}>Edit teks</button>
                                 )}
                                 {isExtraObj(h, obj) && (
                                   <button type="button" className="block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-slate-100" onClick={() => { const copy = duplicateObject(h, obj); if (copy) { h.canvas.setActiveObject(copy); setSelectedKey(rowKeyFor(h, copy)); } setMenuKey(null); commit() }}>Gandakan</button>
@@ -1434,40 +1447,8 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                 <p className="text-[11px] text-slate-400">Seret baris (≡) untuk mengubah urutan; ketuk ••• untuk rename, gandakan, mask, clipping mask, gabung ke bawah, atau hapus.</p>
               </div>
             )}
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!ready}
-              onClick={() => {
-                const defaults = resolveEditDefaults(state, design)
-                handleRef.current?.dispose()
-                handleRef.current = null
-                lastDocRef.current = null
-                undoRef.current = []
-                redoRef.current = []
-                setEdit(defaults)
-                setReady(false)
-                setRebuildNonce((n) => n + 1)
-                setDocVersion((v) => v + 1)
-              }}
-            >
-              <RotateCcw size={14} /> Reset perubahan
-            </Button>
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={onClose}>Batal</Button>
-              <Button
-                size="sm"
-                onClick={() => void save()}
-                disabled={saving || psdPending || !ready}
-                title={psdPending ? 'Menunggu PSD selesai dibuat…' : undefined}
-              >
-                {saving ? <Loader2 size={14} className="animate-spin" /> : null} {saving ? 'Menyimpan…' : 'Simpan'}
-              </Button>
-            </div>
-          </div>
+            </EditorSheet>
+          )}
           {psdPending && (
             <p className="shrink-0 text-[11px] text-amber-700">Menunggu PSD hasil generate selesai dibuat sebelum menyimpan edit…</p>
           )}

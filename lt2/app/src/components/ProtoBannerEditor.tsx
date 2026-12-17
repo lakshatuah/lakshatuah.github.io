@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, Layers, Loader2, Lock, LockOpen, Type,
+  ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, Layers, Loader2, Lock, LockOpen, Type, X,
 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
@@ -23,7 +23,7 @@ import {
 import { buildBannerPsd } from '../lib/protoEngine/psdWriter'
 import { createProtoBanner, exportBannerPng } from '../lib/protoEngine/render'
 import { attachCanvaCanvas, makeUnitsSelectable, unitKeyOf, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
-import { CanvaToolbar, ToolBtn } from './CanvaToolbar'
+import { CanvaToolbar, EditorSheet, EditorTabBar, ToolBtn } from './CanvaToolbar'
 
 interface ProtoBannerEditorProps {
   design: GeneratedDesign | null
@@ -47,6 +47,8 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
   const toast = useToast()
   const [edit, setEdit] = useState<DesignEdit>(() => (design ? resolveEditDefaults(state, design) : {}))
   const [tab, setTab] = useState<BannerTab>('teks')
+  const [panelOpen, setPanelOpen] = useState(false)
+  const openTab = (id: BannerTab) => { setTab(id); setPanelOpen(true) }
   const [saving, setSaving] = useState(false)
   const [ready, setReady] = useState(false)
   const [canvasError, setCanvasError] = useState<string | null>(null)
@@ -84,7 +86,7 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
     if (!design) return
     const initialEdit = resolveEditDefaults(state, design)
     setEdit(initialEdit)
-    setTab('teks')
+    setTab('teks'); setPanelOpen(false)
     setSelectedKey(null)
     setLockedUnits(initialEdit.protoBannerDoc?.lockedUnits ?? [])
     setReady(false)
@@ -236,7 +238,8 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
 
   return (
     <Modal open onClose={onClose} title={`Edit — ${design.title}`} fullScreen>
-      <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-2">
+      <div className="flex shrink-0 flex-nowrap items-center gap-1 border-b border-slate-100 pb-1">
+        <Button size="sm" variant="ghost" type="button" aria-label="Tutup editor" onClick={onClose} className="min-h-11 min-w-11 shrink-0 px-2"><X size={17} /></Button>
         <Button size="sm" variant="ghost" type="button" onClick={downloadPng} disabled={!ready} className="min-h-11 shrink-0">
           <Download size={14} /> <span className="hidden sm:inline">PNG</span>
         </Button>
@@ -244,11 +247,14 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
           <FileDown size={14} /> <span className="hidden sm:inline">PSD</span>
         </Button>
         <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">{TEMPLATE_LABELS[bannerType]} · mesin baru · {bannerDef.width}×{bannerDef.height}</span>
+        <Button size="sm" type="button" onClick={() => void save()} disabled={!ready || saving || psdPending} title={psdPending ? 'PSD masih dibuat…' : undefined} className="min-h-11 shrink-0">
+          {saving ? <Loader2 size={14} className="animate-spin" /> : null} Simpan
+        </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 pt-2">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-2 pt-2">
         <div
           ref={canvasBoxRef}
-          className="relative mx-auto flex min-h-0 w-full max-w-[420px] flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:max-w-[520px]"
+          className="relative mx-auto flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 sm:max-w-[640px]"
           style={{ touchAction: 'none' }}
         >
           <canvas ref={canvasElRef} aria-label="Kanvas edit desain" className="absolute inset-0 h-full w-full" />
@@ -260,8 +266,8 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
         </div>
 
         {selectedKey && h && (
-          <CanvaToolbar label={bannerDef.unitLabels[selectedKey] ?? selectedKey} onDone={() => { h.canvas.discardActiveObject(); h.canvas.requestRenderAll(); setSelectedKey(null); }} locked={lockedUnits.includes(selectedKey)} onUnlock={() => { setLockedUnits((prev) => prev.filter((k) => k !== selectedKey)); for (const o of bannerUnitObjs(h, selectedKey)) o.set({ lockMovementX: selectedKey !== 'photo', lockMovementY: selectedKey !== 'photo', lockScalingX: selectedKey !== 'photo', lockScalingY: selectedKey !== 'photo', hasControls: true }); h.canvas.requestRenderAll() }} onLayer={() => setTab('layer')}>
-            <ToolBtn label="Edit teks" onClick={() => setTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
+          <CanvaToolbar label={bannerDef.unitLabels[selectedKey] ?? selectedKey} onDone={() => { h.canvas.discardActiveObject(); h.canvas.requestRenderAll(); setSelectedKey(null); }} locked={lockedUnits.includes(selectedKey)} onUnlock={() => { setLockedUnits((prev) => prev.filter((k) => k !== selectedKey)); for (const o of bannerUnitObjs(h, selectedKey)) o.set({ lockMovementX: selectedKey !== 'photo', lockMovementY: selectedKey !== 'photo', lockScalingX: selectedKey !== 'photo', lockScalingY: selectedKey !== 'photo', hasControls: true }); h.canvas.requestRenderAll() }} onLayer={() => openTab('layer')}>
+            <ToolBtn label="Edit teks" onClick={() => openTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
             <ToolBtn label="Layer naik" onClick={() => moveUnit(selectedKey, 1)}><ChevronUp size={15} /></ToolBtn>
             <ToolBtn label="Layer turun" onClick={() => moveUnit(selectedKey, -1)}><ChevronDown size={15} /></ToolBtn>
             <ToolBtn label={h.hiddenUnits.has(selectedKey) ? 'Tampilkan' : 'Sembunyikan'} onClick={() => toggleUnit(selectedKey)}>
@@ -275,20 +281,12 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
             </ToolBtn>
           </CanvaToolbar>
         )}
+          {!(selectedKey && h) && (
+            <EditorTabBar tabs={tabs} active={tab} panelOpen={panelOpen} onPick={(id) => (panelOpen && tab === id ? setPanelOpen(false) : openTab(id))} />
+          )}
 
-        <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-          {tabs.map((t) => (
-            <button
-              key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-              className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-semibold transition ${tab === t.id ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-            >
-              <t.icon size={17} /> {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="max-h-[24dvh] shrink-0 overflow-y-auto overscroll-contain">
+        {panelOpen && (
+            <EditorSheet title={tabs.find((t) => t.id === tab)?.label ?? 'Panel'} onClose={() => setPanelOpen(false)}>
           {tab === 'teks' && (
             <div className="space-y-3 p-1">
               <label className="block">
@@ -320,15 +318,8 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
               <p className="text-[10px] leading-relaxed text-slate-500">Urutan + tampil/sembunyi unit ikut tersimpan dan tercermin di PSD.</p>
             </div>
           )}
-        </div>
-
-        <div className="flex shrink-0 gap-2 pb-1">
-          <Button variant="ghost" type="button" onClick={onClose} className="min-h-11">Batal</Button>
-          <Button type="button" onClick={() => void save()} disabled={!ready || saving || psdPending} className="min-h-11 min-w-0 flex-1">
-            {saving ? <Loader2 size={15} className="animate-spin" /> : null}
-            {psdPending ? 'PSD masih dibuat…' : 'Simpan hasil edit'}
-          </Button>
-        </div>
+            </EditorSheet>
+          )}
       </div>
     </Modal>
   )
