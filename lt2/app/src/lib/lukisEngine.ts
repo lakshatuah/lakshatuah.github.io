@@ -13,7 +13,7 @@
  * sampai ukuran minimum pun tidak muat, baris GAGAL dengan pesan jelas
  * (bukan hasil meluber/rusak).
  */
-import type { EventTemplate, GeneratedDesign } from '../types'
+import type { ContestEvent, EventTemplate, GeneratedDesign } from '../types'
 import { saveArtwork, saveGeneratedDesignMeta } from './assetStore'
 import { recordAssetEvent } from './assetAudit'
 import { gasGetLukisMaster, isGasEnabled } from './gas'
@@ -95,9 +95,18 @@ export const loadLukisMasterScene = async (overrideText?: string): Promise<Lukis
   return scene
 }
 
-/** Hasil generate bermesin Lukis? (badge Lukis; editornya Studio). */
-export const isLukisDesign = (design: Pick<GeneratedDesign, 'designId' | 'psdStatus'>): boolean =>
+/** Hasil generate bermesin Lukis? (badge Lukis; editornya Studio).
+ *  Aset lama bisa kehilangan metadata mesinnya (dibuat sebelum routing
+ *  Edit ada, atau dipulihkan dari meta lokal yang tidak membawa
+ *  designId) — untuk Frame Peserta pada event bermesin Lukis, mesinnya
+ *  disimpulkan dari pengaturan event supaya Edit tetap membuka Studio.
+ *  Event mesin PSD dan template lain tidak berubah. */
+export const isLukisDesign = (
+  design: Pick<GeneratedDesign, 'designId' | 'psdStatus'> & Partial<Pick<GeneratedDesign, 'templateType' | 'eventId'>>,
+  event?: Pick<ContestEvent, 'id' | 'frameEngine'> | null,
+): boolean =>
   design.designId === 'lukis' || design.psdStatus === 'none'
+  || (design.templateType === 'PARTICIPANT_FRAME' && !!event && event.frameEngine === 'lukis' && design.eventId === event.id)
 
 // Font Lukis yang dipakai master (Playfair sudah ada di public/fonts;
 // DM Sans + JetBrains Mono disalin dari repo Lukis, lisensi OFL).

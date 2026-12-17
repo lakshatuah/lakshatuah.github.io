@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121701
+export const WEBAPP_REVISION = 2026121702
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-edit-lukis-aset-lama",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Edit frame Lukis lama kini membuka Studio Lukis",
+    items: [
+      "Frame Peserta hasil mesin Lukis yang dibuat sebelum panel Edit Studio ada (atau yang metadata mesinnya hilang sesudah muat ulang) kini tetap membuka panel Edit di Studio Lukis, disimpulkan dari mesin event-nya. Tidak perlu generate ulang.",
+      "Badge Lukis pada hasil generate juga tidak hilang lagi sesudah halaman dimuat ulang. Event mesin PSD dan template lain tetap editor lama seperti sebelumnya.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-edit-lukis-studio",
     date: "2026-12-17",

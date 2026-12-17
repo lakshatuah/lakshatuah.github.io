@@ -1698,6 +1698,9 @@ const restoreGeneratedDesignsFromMeta = (
       if (m.kind === 'png') existing.pngKey = m.key
       else existing.psdKey = m.key
       if (existing.pngKey && existing.psdKey) existing.psdStatus = 'ready'
+      if (m.designId && !existing.designId) existing.designId = m.designId
+      if (m.designLabel && !existing.designLabel) existing.designLabel = m.designLabel
+      if (existing.designId === 'lukis' && !existing.psdKey) existing.psdStatus = 'none'
       if (m.edit && !existing.edit) existing.edit = m.edit
       continue
     }
@@ -1710,7 +1713,12 @@ const restoreGeneratedDesignsFromMeta = (
       title: m.title,
       pngKey: m.kind === 'png' ? m.key : '',
       psdKey: m.kind === 'psd' ? m.key : undefined,
-      psdStatus: m.kind === 'psd' ? 'ready' : 'pending',
+      // Metadata mesin dipertahankan: hasil Lukis tidak punya PSD
+      // menyusul ('none'), bukan 'pending' selamanya — tanpa ini badge
+      // Lukis hilang dan Edit jatuh ke editor PSD lama sesudah hidrasi.
+      designId: m.designId,
+      designLabel: m.designLabel,
+      psdStatus: m.kind === 'psd' ? 'ready' : m.designId === 'lukis' ? 'none' : 'pending',
       ...(m.edit ? { edit: m.edit } : {}),
       createdAt: m.createdAt,
     })

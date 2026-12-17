@@ -250,7 +250,7 @@ export function AsetSemua() {
         danger
         onConfirm={() => void cleanupOrphans()}
       />
-      {editingDesign && isLukisDesign(editingDesign)
+      {editingDesign && isLukisDesign(editingDesign, event)
           ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
           : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
     </div>

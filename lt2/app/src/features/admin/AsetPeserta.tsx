@@ -439,7 +439,7 @@ export function AsetPeserta() {
                         <Button size="sm" variant="ghost" aria-label={`Hapus ${design.title}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /></Button>
                       </div>
                       <p className="mt-1 flex flex-wrap gap-1">
-                        <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>{design.psdStatus === 'none' ? 'Lukis' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}</Badge>
+                        <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>{isLukisDesign(design, event) ? 'Lukis' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}</Badge>
                         {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip Telegram: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
                       </p>
                     </div>
@@ -556,7 +556,7 @@ export function AsetPeserta() {
           )}
 
         </Card>
-        {editingDesign && isLukisDesign(editingDesign)
+        {editingDesign && isLukisDesign(editingDesign, event)
           ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
           : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
       </div>
@@ -693,7 +693,7 @@ export function AsetPeserta() {
           </>
         )}
       </Card>
-      {editingDesign && isLukisDesign(editingDesign)
+      {editingDesign && isLukisDesign(editingDesign, event)
           ? <LukisDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
           : <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />}
     </div>

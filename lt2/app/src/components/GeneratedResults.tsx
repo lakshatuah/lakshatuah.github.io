@@ -10,13 +10,14 @@ import { padNumber } from '../lib/utils'
 import { defaultOpenGroupKeys, filterGeneratedGroups, groupGeneratedDesigns, type GeneratedGroup } from '../lib/generatedGroups'
 import type { GeneratedDesign, Registration } from '../types'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../lib/telegramArchive'
+import { isLukisDesign } from '../lib/lukisEngine'
 
 interface GeneratedResultsProps {
   designs: GeneratedDesign[]
   registrations: Pick<Registration, 'id' | 'childFullName' | 'participantNumber' | 'eventId'>[]
   /** Event aktif yang sedang dibuka + daftar event untuk label Event Ke-N. */
   activeEventId?: number
-  events?: { id: number; eventNumber: number }[]
+  events?: { id: number; eventNumber: number; frameEngine?: 'psd' | 'lukis' }[]
   /** Teks kosong bila belum ada hasil sama sekali. */
   emptyText: string
   /** Sembunyikan tombol Edit per desain bila mengembalikan false. */
@@ -187,7 +188,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2 sm:border-t-0 sm:pt-0">
                       <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>
-                        {design.psdStatus === 'none' ? 'Lukis' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}
+                        {isLukisDesign(design, events?.find((e) => e.id === design.eventId)) ? 'Lukis' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}
                       </Badge>
                       {archiveMarks[design.id] && (
                         <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>

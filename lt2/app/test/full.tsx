@@ -8351,7 +8351,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v95'), 'CACHE sw.js belum naik ke v95')
+  assert.ok(sw.includes('laksha-tuah-v96'), 'CACHE sw.js belum naik ke v96')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10983,7 +10983,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v95'), 'CACHE sw.js belum naik ke v95')
+  assert.ok(sw.includes('laksha-tuah-v96'), 'CACHE sw.js belum naik ke v96')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12501,6 +12501,15 @@ test('lukis edit hasil generate: file terisi peserta + routing editor Studio', (
   assert.equal(isLukisDesign({ designId: 'lukis', psdStatus: 'none' }), true)
   assert.equal(isLukisDesign({ designId: 'maroon', psdStatus: 'ready' }), false)
   assert.equal(isLukisDesign({ designId: undefined, psdStatus: 'ready' }), false)
+  // Aset Lukis lama tanpa metadata mesin (dibuat sebelum routing Edit /
+  // dipulihkan dari meta): Frame Peserta di event bermesin Lukis tetap
+  // membuka Studio; event PSD dan template lain tetap editor lama.
+  const asetLama = { designId: undefined, psdStatus: 'pending' as const, templateType: 'PARTICIPANT_FRAME' as const, eventId: 4 }
+  assert.equal(isLukisDesign(asetLama, { id: 4, frameEngine: 'lukis' }), true, 'aset lama event Lukis -> Studio')
+  assert.equal(isLukisDesign(asetLama, { id: 4, frameEngine: 'psd' }), false, 'event PSD tetap editor lama')
+  assert.equal(isLukisDesign(asetLama, { id: 4 }), false, 'event tanpa frameEngine tetap editor lama')
+  assert.equal(isLukisDesign({ ...asetLama, templateType: 'WINNER_SINGLE_FRAME' as const }, { id: 4, frameEngine: 'lukis' }), false, 'template lain tetap editor lama')
+  assert.equal(isLukisDesign(asetLama, { id: 5, frameEngine: 'lukis' }), false, 'event lain tidak ikut')
 })
 
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
