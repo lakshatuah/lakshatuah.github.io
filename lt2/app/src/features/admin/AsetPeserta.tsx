@@ -19,7 +19,7 @@ import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
 import { designForTemplate } from '../../assets/masterPsd'
 import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
 import {
-  buildParticipantFolders, filterParticipantFolders, framedPhotoIndex,
+  buildParticipantFolders, filterParticipantFolders, framedPhotoIndex, participantFrameEditDesign,
   orphanFramedDesigns, type ParticipantFolder, type ParticipantFolderFilter,
 } from '../../lib/participantFolders'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
@@ -452,9 +452,13 @@ export function AsetPeserta() {
                 {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
               </button>
               <button type="button" onClick={() => {
-                if (folder.framedDesigns.length > 1) setEditPickerOpen(true)
-                else if (firstDesign) setEditingDesign(firstDesign)
-                else { const res = retryAutoGenerateParticipantFrame(reg.id); toast('Frame belum ada di perangkat ini — dibuat dulu otomatis, lalu ketuk Edit lagi.', res.ok ? 'info' : 'error') }
+                // Edit LANGSUNG membuka editor (2026-12-17): frame yang
+                // belum ada di perangkat ini tidak lagi digenerate dulu
+                // (persiapan itu bisa >60 dtk di HP) — editor Craft
+                // memuat desain + token + foto peserta langsung, aset
+                // tercipta saat Simpan di editor.
+                if (reg.photos.length > 1) setEditPickerOpen(true)
+                else setEditingDesign(firstDesign ?? participantFrameEditDesign(reg, 1))
               }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
                 <Pencil size={17} /> Edit
               </button>
@@ -557,14 +561,19 @@ export function AsetPeserta() {
         {editPickerOpen && (
           <Modal open onClose={() => setEditPickerOpen(false)} title={`Pilih frame yang mau diedit — ${reg.childFullName}`}>
             <div className="flex flex-wrap gap-3">
-              {folder.framedDesigns.map((design) => (
-                <div key={design.id} className="flex w-20 flex-col items-stretch gap-1">
-                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-24 w-20 object-cover" />
-                  <button type="button" onClick={() => { setEditPickerOpen(false); setEditingDesign(design) }} aria-label={`Edit Foto ${framedPhotoIndex(design)}`} className="app-press flex min-h-10 items-center justify-center gap-1 rounded-lg bg-brand-700 px-1 text-xs font-bold text-white">
-                    <Pencil size={13} /> Foto {framedPhotoIndex(design)}
-                  </button>
-                </div>
-              ))}
+              {reg.photos.map((photo, i) => {
+                const design = folder.framedDesigns.find((d) => framedPhotoIndex(d) === i + 1)
+                return (
+                  <div key={photo.id} className="flex w-20 flex-col items-stretch gap-1">
+                    {design
+                      ? <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-24 w-20 object-cover" />
+                      : <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto mentah ${i + 1} ${reg.childFullName}`} className="h-24 w-20 rounded-xl border border-slate-200 object-cover" />}
+                    <button type="button" onClick={() => { setEditPickerOpen(false); setEditingDesign(design ?? participantFrameEditDesign(reg, i + 1)) }} aria-label={`Edit Foto ${i + 1}`} className="app-press flex min-h-10 items-center justify-center gap-1 rounded-lg bg-brand-700 px-1 text-xs font-bold text-white">
+                      <Pencil size={13} /> Foto {i + 1}
+                    </button>
+                  </div>
+                )
+              })}
             </div>
           </Modal>
         )}

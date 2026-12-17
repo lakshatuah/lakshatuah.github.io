@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121711
+export const WEBAPP_REVISION = 2026121712
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-edit-langsung",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Edit frame peserta langsung membuka editor, tanpa menunggu frame dibuat",
+    items: [
+      "Ketuk Edit pada folder peserta yang framenya belum ada di perangkat ini kini langsung membuka editor Craft dengan desain, data, dan foto peserta itu — tidak lagi menunggu generate frame otomatis selesai dulu.",
+      "Aset PNG+PSD tercipta saat menekan Simpan di editor, sama seperti hasil generate biasa termasuk arsipnya.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-craft-cepat",
     date: "2026-12-17",

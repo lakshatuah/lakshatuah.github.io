@@ -39,6 +39,35 @@ export const framedPhotoIndex = (design: Pick<GeneratedDesign, 'variant' | 'titl
   return fromTitle ? Number(fromTitle[1]) : Number.MAX_SAFE_INTEGER
 }
 
+/**
+ * Desain edit langsung untuk frame peserta yang BELUM ada di perangkat
+ * ini (perbaikan 2026-12-17): tombol Edit tidak lagi menunggu generate
+ * frame otomatis selesai (bisa >60 dtk di HP: resolve foto backend +
+ * render semua foto + simpan aset), melainkan membuka editor Craft
+ * seketika dengan desain sintetis bervarian sama persis hasil generate
+ * (`<regId>-foto-N`, judul `<nama> · Foto N`). Editor memuat master/
+ * desain + token + foto peserta langsung; aset PNG+PSD baru tercipta
+ * saat pengguna menekan Simpan di editor (saveCraftEditedDesign →
+ * saveGeneratedDesign, dedupe varian yang sama), jadi tidak ada aset
+ * setengah jadi dan arsip Telegram tetap lewat jalur simpan biasa.
+ * `pngKey` kosong = belum ada berkas; psdStatus 'none' supaya gerbang
+ * menunggu-PSD editor tidak menahan.
+ */
+export const participantFrameEditDesign = (
+  registration: Registration,
+  photoIndex: number,
+): GeneratedDesign => ({
+  id: `edit-langsung-${registration.id}-foto-${photoIndex}`,
+  eventId: registration.eventId,
+  registrationId: registration.id,
+  templateType: 'PARTICIPANT_FRAME',
+  variant: `${registration.id}-foto-${photoIndex}`,
+  title: `${registration.childFullName} · Foto ${photoIndex}`,
+  pngKey: '',
+  psdStatus: 'none',
+  createdAt: new Date().toISOString(),
+})
+
 export const buildParticipantFolders = (
   registrations: Registration[],
   designs: GeneratedDesign[],

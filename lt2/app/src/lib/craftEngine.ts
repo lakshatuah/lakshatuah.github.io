@@ -580,11 +580,51 @@ export const getDesignPsdBytes = async (
   }
   // Varian desain yang diedit menang atas desain aktif event (sama
   // seperti editor lama): tanpa ini PSD Pink dibuat dari master Maroon.
-  const { designForTemplate } = await import('../assets/masterPsd')
+  const { designForTemplate, designById, designEngine } = await import('../assets/masterPsd')
   const templateForEdit: EventTemplate =
     edit.designId && edit.designId !== designForTemplate(template)?.id
       ? { ...template, layoutConfig: { ...template.layoutConfig, designId: edit.designId } }
       : template
+
+  // Jalur cepat Edit langsung (2026-12-17): PSD untuk editor TIDAK perlu
+  // generate penuh (PNG + simpan aset + audit + PSD latar belakang —
+  // persiapan frame otomatis itu terukur >60 dtk di HP peserta yy).
+  // - Frame peserta desain bawaan (proto): bangun PSD-nya langsung dari
+  //   baris peserta (createProtoFrame + buildProtoPsd, PSD Txt2 yang sama
+  //   persis dengan hasil generate), tanpa fase PNG/simpan.
+  // - Desain master/custom: kirim byte master apa adanya; editor Craft
+  //   mengisi token + foto peserta dari payload participant/tokenMap
+  //   (jalur yang sama dengan generate Craft), jadi render perantara
+  //   tidak diperlukan. photoFit kustom hasil edit lama tetap lewat
+  //   jalur generate di bawah supaya geser/zoom tersimpan tidak hilang.
+  const variantDesign = designById(design.templateType, edit.designId ?? design.designId, templateForEdit.layoutConfig)
+    ?? designForTemplate(templateForEdit)
+  if (design.templateType === 'PARTICIPANT_FRAME' && variantDesign && designEngine(variantDesign) === 'proto') {
+    const [{ frameInputFromRow }, { createProtoFrame }, { buildProtoPsd }] = await Promise.all([
+      import('./protoEngine/generateFrame'),
+      import('./protoEngine/render'),
+      import('./protoEngine/psdWriter'),
+    ])
+    const input = frameInputFromRow(templateForEdit, row, {
+      edit,
+      eventLabel: `Event Ke-${templateForEdit.eventId}`,
+      prizes: state.prizes.filter((p) => p.eventId === design.eventId),
+      event: event ?? null,
+    })
+    const handle = await createProtoFrame(document.createElement('canvas'), input, { doc: edit.protoDoc })
+    try {
+      return buildProtoPsd(handle)
+    } finally {
+      handle.dispose()
+    }
+  }
+  const fit = edit.photoFit
+  const fitIsDefault = !fit || ((fit.dx ?? 0) === 0 && (fit.dy ?? 0) === 0 && (fit.zoom ?? 1) === 1)
+  if (variantDesign && designEngine(variantDesign) !== 'proto' && fitIsDefault && !isGrid && !isBanner) {
+    const { loadRenderSetup } = await import('./assetGenerator')
+    const setup = await loadRenderSetup(templateForEdit)
+    return setup.masterBytes.slice(0)
+  }
 
   const captured = await new Promise<GeneratedDesign>((resolve, reject) => {
     let settled = false

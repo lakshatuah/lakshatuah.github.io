@@ -65,7 +65,7 @@ import { ProtoFrameEditor } from '../src/components/ProtoFrameEditor'
 import { ProtoPosterEditor } from '../src/components/ProtoPosterEditor'
 import { craftIframeUrl, participantFromRow, tokenMapFromMapping } from '../src/lib/craftEngine'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
-import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
+import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns, participantFrameEditDesign, framedPhotoIndex } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
 import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
@@ -8450,7 +8450,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v105'), 'CACHE sw.js belum naik ke v105')
+  assert.ok(sw.includes('laksha-tuah-v106'), 'CACHE sw.js belum naik ke v106')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -11086,7 +11086,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v105'), 'CACHE sw.js belum naik ke v105')
+  assert.ok(sw.includes('laksha-tuah-v106'), 'CACHE sw.js belum naik ke v106')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12544,6 +12544,17 @@ test('folder peserta: satu folder per peserta, mentah + ber-frame, saring, yatim
   assert.equal(filterParticipantFolders(folders, String(reg.participantNumber ?? ''), 'ALL', 'ALL').some((f) => f.key === reg.id), true, 'cari nomor menemukan folder')
   assert.equal(filterParticipantFolders(folders, '', 'FRAME_READY', 'ALL').every((f) => f.frameComplete), true)
   assert.equal(filterParticipantFolders(folders, '', 'ALL', reg.category).every((f) => f.registration.category === reg.category), true)
+  // Edit langsung (2026-12-17): frame belum ada → desain sintetis
+  // bervarian sama hasil generate, editor membuka seketika tanpa
+  // menunggu generate otomatis; aset tercipta saat Simpan.
+  const langsung = participantFrameEditDesign(reg, 1)
+  assert.equal(langsung.variant, `${reg.id}-foto-1`, 'varian sama dengan hasil generate (dedupe simpan)')
+  assert.equal(langsung.title, `${reg.childFullName} · Foto 1`)
+  assert.equal(langsung.templateType, 'PARTICIPANT_FRAME')
+  assert.equal(langsung.registrationId, reg.id)
+  assert.equal(langsung.pngKey, '', 'belum ada berkas sebelum Simpan')
+  assert.equal(langsung.psdStatus, 'none', 'tidak ditahan gerbang menunggu PSD')
+  assert.equal(framedPhotoIndex(langsung), 1)
 })
 
 test('label status event: OPEN sesudah tenggat = Ditutup kuning, perpanjangan membuka lagi', () => {
