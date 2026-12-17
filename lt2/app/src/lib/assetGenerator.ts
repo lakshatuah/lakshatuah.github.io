@@ -4,7 +4,6 @@ import { recordAssetEvent } from './assetAudit'
 import { downloadZip, withDpi } from './canvasEngine'
 import { generatePsd, loadMasterPsd, photoBoxOf, readPsdLayers, renderPsdPngFromParsedDetailed, type PsdRenderDetail } from './psdEngine'
 import { generateFrameRows } from './protoEngine/generateFrame'
-import { generateLukisRows } from './lukisEngine'
 import { generatePosterRows } from './protoEngine/generatePoster'
 import { generateAwardRows } from './protoEngine/generateAward'
 import { isAwardType } from './protoEngine/awardDesign'
@@ -389,8 +388,6 @@ export interface GenerateTypeOptions {
   loadGridArtwork?: GridArtworkLoader
   /** Loader artwork banner/slide (default dari situs) — seam test Fase 3. */
   loadBannerArtwork?: BannerArtworkLoader
-  /** Teks master .lukis eksplisit — seam test/verifikasi Tahap 3. */
-  lukisMasterText?: string
 }
 
 const buildPsdValues = (row: AssetRow, mapping: Record<string, string>): { values: Record<string, string>; missingTokens: string[] } => {
@@ -521,12 +518,6 @@ export const generateType = async (
   // master itu + mapping-nya. loadRenderSetup menurunkan master dari
   // desain aktif (designForTemplate), bukan dari photopea saja.
   if (template.templateType === 'PARTICIPANT_FRAME') {
-    // Pilot Lukis Tahap 3: event yang Owner set frameEngine 'lukis'
-    // generate dari master .lukis tersimpan; event lain persis seperti
-    // sebelumnya (default PSD/prototipe).
-    if (opts.event?.frameEngine === 'lukis') {
-      return generateLukisRows(template, rows, onSave, onProgress, opts)
-    }
     const activeDesign = designForTemplate(template)
     if (activeDesign && designEngine(activeDesign) === 'proto') {
       return generateFrameRows(template, rows, onSave, onProgress, {

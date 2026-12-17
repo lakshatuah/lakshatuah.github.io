@@ -12,8 +12,7 @@ import { bytesToDataUrl, downloadDataUrl, eventIg, formatBiayaRibu, enabledCateg
 import { renderGrid20, renderTemplate } from '../../lib/canvasEngine'
 import { generateDesign, readPsdLayers, renderPsdPng, renderPsdPngFromParsedDetailed, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, MASTER_PSD_FILE_NAME, bundledAssetKeyForFile, bundledDesignByFile, bundledMasterFile, bundledMasterFileForTemplate, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, isBundledAssetKey, loadBundledMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
-import { gasDeleteMaster, gasGetLukisMaster, gasSaveLukisMaster, gasUploadMaster, type LukisMasterState } from '../../lib/gas'
-import { openStudioWithProject } from '../../lib/lukisStudioBridge'
+import { gasDeleteMaster, gasUploadMaster } from '../../lib/gas'
 import { loadFontRegistry } from '../../lib/fonts'
 import { renderFramePng, createProtoFrame, exportProtoPng, renderPosterPng, createProtoPoster, exportPosterPng, renderAwardPng, createProtoAward, exportAwardPng, renderGridPng, createProtoGrid, exportGridPng, renderBannerPng, createProtoBanner, exportBannerPng, previewExportScale } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
@@ -259,7 +258,7 @@ function Fold({ title, summary, children }: { title: string; summary?: string; c
 export function Template() {
   const location = useLocation()
   useFokusSorot(parseDeepLink(location.search).fokus)
-  const { state, setActiveEvent, saveTemplate, saveEvent } = useStore()
+  const { state, setActiveEvent, saveTemplate } = useStore()
   const toast = useToast()
   // Pilihan event satu sumber global (activeEventId) — pemilih halaman
   // ini dan pemilih header selalu sinkron, tidak reset sendiri.
@@ -287,68 +286,6 @@ export function Template() {
     [state.registrations, eventId],
   )
   const masterRef = useRef<HTMLInputElement>(null)
-  // Master Frame .lukis (pilot Studio Lukis Tahap 2): status tersimpan di
-  // server (null = belum dicek), unduh untuk diedit di Studio, unggah
-  // kembali file hasil Save Studio. Generate peserta belum memakai ini.
-  const [lukisMaster, setLukisMaster] = useState<LukisMasterState | null>(null)
-  const [lukisBusy, setLukisBusy] = useState(false)
-  const lukisRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    let alive = true
-    gasGetLukisMaster()
-      .then((s) => { if (alive) setLukisMaster(s) })
-      .catch(() => { if (alive) setLukisMaster({ exists: false }) })
-    return () => { alive = false }
-  }, [])
-  const downloadLukisMaster = async () => {
-    setLukisBusy(true)
-    try {
-      const s = await gasGetLukisMaster()
-      setLukisMaster(s)
-      const text = s.exists && s.lukis
-        ? s.lukis
-        : await (await fetch('/studio/master-frame-peserta.lukis')).text()
-      // Langsung terbuka terisi master tersimpan di Studio; tombol
-      // "Simpan ke Laksha" di Studio mengembalikan hasil edit ke sini.
-      openStudioWithProject({ kind: 'master', title: 'Master Frame Peserta', text })
-    } catch (error) {
-      toast(error instanceof Error ? error.message : 'Gagal membuka master frame di Studio.', 'error')
-      setLukisBusy(false)
-    }
-  }
-  const onUploadLukisMaster = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!/\.lukis$/i.test(file.name)) { toast('Gunakan file .lukis hasil Save dari Studio.', 'error'); return }
-    if (file.size > 2 * 1024 * 1024) { toast('File .lukis terlalu besar (maks 2 MB).', 'error'); return }
-    setLukisBusy(true)
-    try {
-      const text = await file.text()
-      const saved = await gasSaveLukisMaster(text, file.name)
-      setLukisMaster(await gasGetLukisMaster())
-      toast(`Master frame Lukis tersimpan sebagai v${saved.version}.`)
-    } catch (error) {
-      toast(error instanceof Error ? error.message : 'Gagal menyimpan master frame.', 'error')
-    } finally { setLukisBusy(false) }
-  }
-  // Mesin Frame Peserta per event (pilot Lukis Tahap 3): Owner memilih
-  // PSD (lama, default) atau Lukis untuk event aktif; tersimpan backend.
-  const [engineBusy, setEngineBusy] = useState(false)
-  const activeEvent = state.events.find((e) => e.id === eventId)
-  const frameEngine = activeEvent?.frameEngine === 'lukis' ? 'lukis' : 'psd'
-  const setFrameEngine = async (engine: 'psd' | 'lukis') => {
-    if (!activeEvent || engine === frameEngine || engineBusy) return
-    setEngineBusy(true)
-    try {
-      const result = await saveEvent({ ...activeEvent, frameEngine: engine })
-      toast(result.ok
-        ? (engine === 'lukis'
-          ? `Event Ke-${activeEvent.eventNumber} kini memakai mesin Lukis untuk Frame Peserta.`
-          : `Event Ke-${activeEvent.eventNumber} kembali memakai mesin PSD untuk Frame Peserta.`)
-        : result.message, result.ok ? 'success' : 'error')
-    } finally { setEngineBusy(false) }
-  }
   const previewSeq = useRef(0)
   // Objek draft persis seperti yang terakhir dimuat dari template tersimpan;
   // pemasangan otomatis PSD v2 hanya boleh menilai draft ini, bukan draft
@@ -1452,51 +1389,6 @@ export function Template() {
         } />
       </Card>
 
-      <Card dense>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-slate-700">Studio Lukis (pilot)</p>
-            <p className="text-[11px] leading-relaxed text-slate-500">Editor desain ala Canva di dalam Laksha. Mesin PSD tetap jalan seperti biasa.</p>
-          </div>
-          <a href="/studio/" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-xl bg-brand-700 px-4 text-sm font-semibold text-white">Buka Studio Lukis</a>
-        </div>
-        <div className="mt-2 rounded-xl border border-brand-200 bg-brand-50/50 p-2.5">
-          <p className="text-xs font-semibold text-slate-700">Master Frame Peserta (.lukis)</p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-            {lukisMaster === null
-              ? 'Memeriksa master tersimpan…'
-              : lukisMaster.exists
-                ? `Tersimpan di server: v${lukisMaster.version}${lukisMaster.savedAt ? ` · ${new Date(lukisMaster.savedAt).toLocaleString('id-ID')}` : ''}. Ketuk Edit Master Frame — Studio terbuka langsung berisi master ini; selesai edit ketuk Simpan ke Laksha di Studio.`
-                : 'Belum ada master tersimpan — Edit Master Frame membuka master bawaan langsung di Studio; selesai edit ketuk Simpan ke Laksha.'}
-            {' '}Jangan ganti id layer token: nama_anak, nomor_peserta, kategori, tema_event, foto.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <Button size="sm" onClick={downloadLukisMaster} disabled={lukisBusy}>
-              {lukisBusy ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />} Edit Master Frame di Studio
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => lukisRef.current?.click()} disabled={lukisBusy}>
-              <Save size={14} /> Unggah Hasil Edit (.lukis)
-            </Button>
-          </div>
-          <input ref={lukisRef} type="file" accept=".lukis" hidden onChange={onUploadLukisMaster} />
-          <div className="mt-2.5 border-t border-brand-200/70 pt-2">
-            <p className="text-xs font-semibold text-slate-700">Mesin Frame Peserta — Event Ke-{activeEvent?.eventNumber ?? eventId}</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-              {frameEngine === 'lukis'
-                ? 'Event ini generate Frame Peserta dari master .lukis di atas. Template lain tetap mesin lama.'
-                : 'Event ini memakai mesin PSD seperti biasa. Pilih Lukis untuk pilot generate dari master .lukis di atas.'}
-            </p>
-            <div className="mt-1.5 flex gap-1.5" role="group" aria-label="Pilih mesin Frame Peserta">
-              <Button size="sm" variant={frameEngine === 'psd' ? undefined : 'ghost'} disabled={engineBusy} onClick={() => void setFrameEngine('psd')}>Mesin PSD</Button>
-              <Button size="sm" variant={frameEngine === 'lukis' ? undefined : 'ghost'} disabled={engineBusy} onClick={() => void setFrameEngine('lukis')}>Mesin Lukis (pilot)</Button>
-            </div>
-          </div>
-        </div>
-        <p className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
-          <a className="underline" href="/studio/poster-laksha.lukis" download>Contoh poster (.lukis)</a>
-          <a className="underline" href="/studio/lukis-source.zip" download>Kode sumber (AGPL-3.0)</a>
-        </p>
-      </Card>
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-2">

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fabric } from 'fabric'
 import {
   ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, FlipHorizontal2, GripVertical, Image as ImageIcon,
-  Layers, Loader2, Minus, MoreVertical, Move, Palette, Plus, Redo2, RotateCcw, RotateCw, Shapes,
+  AlignCenterHorizontal, AlignCenterVertical, Bold, Copy, Italic, Layers, Loader2, Lock, LockOpen, Minus, MoreVertical, Move, Palette, Plus, Redo2, RotateCcw, RotateCw, Shapes, Trash2,
   Star, Type, Undo2, Upload, Wand2,
 } from 'lucide-react'
 import { useStore } from '../store/store'
@@ -46,6 +46,7 @@ import { buildProtoPsd, defaultCreateCanvas, renderLayerCanvas, trimLayer } from
 import { createProtoFrame, exportProtoPng, loadPhotoImage, minZoomForPhoto, transformToPhotoFit } from '../lib/protoEngine/render'
 import { importPsdToFrame } from '../lib/protoEngine/importPsd'
 import { makeFrameInfo } from '../lib/protoEngine/frameInfo'
+import { computeSnap, type SnapGuide } from '../lib/protoEngine/snapGuides'
 
 interface ProtoFrameEditorProps {
   /** Desain yang diedit; null = editor tertutup. */
@@ -157,6 +158,8 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   /** Data URL foto per photoId (untuk restore undo + ganti foto). */
   const photoSourcesRef = useRef<Record<string, string>>({})
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  /** Garis panduan snap yang sedang tampil (ala Canva). */
+  const guidesRef = useRef<SnapGuide[]>([])
   const stickerInputRef = useRef<HTMLInputElement | null>(null)
   const [rebuildNonce, setRebuildNonce] = useState(0)
   /** Naik saat user menekan Coba lagi pada keadaan pendaftaran hilang. */
@@ -396,8 +399,52 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
         }
         h.canvas.on('selection:created', onSelect)
         h.canvas.on('selection:updated', onSelect)
-        h.canvas.on('selection:cleared', () => setSelectedKey(null))
-        h.canvas.on('object:modified', () => commit())
+        h.canvas.on('selection:cleared', () => { setSelectedKey(null); guidesRef.current = [] })
+        h.canvas.on('object:modified', () => { guidesRef.current = []; commit() })
+        // Snap ala Canva: geser elemen nempel ke tengah kanvas dan
+        // tepi/tengah elemen lain + garis panduan selama nempel.
+        h.canvas.on('object:moving', (e: fabric.IEvent) => {
+          const target = e.target
+          if (!target || target.lockMovementX) return
+          const box = target.getBoundingRect(true, true)
+          const targets = [{ left: 0, top: 0, width: FRAME_W, height: FRAME_H }]
+          for (const o of h.canvas.getObjects()) {
+            if (o === target || o.visible === false || o.selectable === false) continue
+            targets.push(o.getBoundingRect(true, true))
+          }
+          const snap = computeSnap(box, targets)
+          if (snap.dx || snap.dy) {
+            target.set({ left: (target.left ?? 0) + snap.dx, top: (target.top ?? 0) + snap.dy })
+            target.setCoords()
+          }
+          guidesRef.current = snap.guides
+        })
+        h.canvas.on('mouse:up', () => { guidesRef.current = []; h.canvas.requestRenderAll() })
+        h.canvas.on('after:render', (e: fabric.IEvent) => {
+          const ctx = (e as unknown as { ctx?: CanvasRenderingContext2D }).ctx ?? h.canvas.getContext()
+          if (!ctx || guidesRef.current.length === 0) return
+          const zoom = h.canvas.getZoom()
+          ctx.save()
+          ctx.strokeStyle = '#c2185b'
+          ctx.lineWidth = 1.5 / zoom
+          ctx.setLineDash([8 / zoom, 6 / zoom])
+          for (const g of guidesRef.current) {
+            ctx.beginPath()
+            if (g.axis === 'x') { ctx.moveTo(g.at, 0); ctx.lineTo(g.at, FRAME_H) }
+            else { ctx.moveTo(0, g.at); ctx.lineTo(FRAME_W, g.at) }
+            ctx.stroke()
+          }
+          ctx.restore()
+        })
+        // Ketuk dua kali teks = langsung ketik di kanvas (ala Canva).
+        h.canvas.on('mouse:dblclick', (e: fabric.IEvent) => {
+          const t = e.target as fabric.Textbox | undefined
+          if (t && isTextObj(t) && typeof t.enterEditing === 'function') {
+            h.canvas.setActiveObject(t)
+            t.enterEditing()
+            t.selectAll()
+          }
+        })
         fitCanvasToBox()
         setReady(true)
       } catch (e) {
@@ -598,6 +645,36 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     }
   }
 
+  /** Tengahkan elemen terpilih ke kanvas (ala Canva: Position > Center). */
+  const centerSelected = (axis: 'x' | 'y') => {
+    const h = handleRef.current
+    const o = selectedObj()
+    if (!h || !o) return
+    const box = o.getBoundingRect(true, true)
+    if (axis === 'x') o.set({ left: (o.left ?? 0) + (FRAME_W / 2 - (box.left + box.width / 2)) })
+    else o.set({ top: (o.top ?? 0) + (FRAME_H / 2 - (box.top + box.height / 2)) })
+    o.setCoords()
+    h.canvas.requestRenderAll()
+    commit()
+  }
+  const toggleLockSelected = () => {
+    const h = handleRef.current
+    const o = selectedObj()
+    if (!h || !o) return
+    const locked = !o.lockMovementX
+    o.set({ lockMovementX: locked, lockMovementY: locked, lockScalingX: locked, lockScalingY: locked, lockRotation: locked })
+    h.canvas.requestRenderAll()
+    setDocVersion((v) => v + 1)
+  }
+  const duplicateSelected = () => {
+    const h = handleRef.current
+    const o = selectedObj()
+    if (!h || !o) return
+    const copy = duplicateObject(h, o)
+    if (copy) { h.canvas.setActiveObject(copy); setSelectedKey(rowKeyFor(h, copy)) }
+    commit()
+  }
+
   const save = async () => {
     if (!design || saving || psdPending) return
     const h = handleRef.current
@@ -782,6 +859,74 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
               </div>
             )}
           </div>
+
+          {/* Toolbar kontekstual ala Canva: muncul saat elemen terpilih,
+              isinya mengikuti jenis elemen — tanpa membuka panel panjang. */}
+          {selObj && h && selectedKey && (
+            <div aria-label="Toolbar elemen terpilih" className="flex shrink-0 items-center gap-1 overflow-x-auto rounded-xl border border-brand-200 bg-brand-50/60 p-1">
+              <span className="max-w-24 shrink-0 truncate px-1.5 text-[11px] font-bold text-brand-800">{layerLabelOf(selectedKey)}</span>
+              {selIsText && selText && (
+                <>
+                  <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => { const t = selObj as fabric.Textbox; if (typeof t.enterEditing === 'function') { t.enterEditing(); t.selectAll() } else setTab('teks') }}>
+                    <Type size={14} /> Ketik
+                  </Button>
+                  <Button size="sm" variant={Number(selText.fontWeight) >= 700 ? 'primary' : 'ghost'} type="button" aria-label="Tebal" className="min-h-11 min-w-11 shrink-0" onClick={() => patchSelectedText({ fontWeight: Number(selText.fontWeight) >= 700 ? 400 : 700 })}>
+                    <Bold size={15} />
+                  </Button>
+                  <Button size="sm" variant={selText.fontStyle === 'italic' ? 'primary' : 'ghost'} type="button" aria-label="Miring" className="min-h-11 min-w-11 shrink-0" onClick={() => patchSelectedText({ fontStyle: selText.fontStyle === 'italic' ? 'normal' : 'italic' })}>
+                    <Italic size={15} />
+                  </Button>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Perkecil teks" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ fontSize: Math.max(10, Math.round((selText.fontSize ?? 32) * 0.9)) })}>A−</Button>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Perbesar teks" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ fontSize: Math.min(160, Math.round((selText.fontSize ?? 32) * 1.1)) })}>A+</Button>
+                  {FRAME_COLORS.slice(0, 6).map((c) => (
+                    <button key={c} type="button" aria-label={`Warna teks ${c}`} onClick={() => patchSelectedText({ fill: c })}
+                      className={`h-8 w-8 shrink-0 rounded-full border-2 ${(selText.fill || '').toLowerCase() === c.toLowerCase() ? 'border-brand-600' : 'border-white'}`}
+                      style={{ backgroundColor: c }} />
+                  ))}
+                  <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => setTab('teks')}>Font…</Button>
+                </>
+              )}
+              {selectedKey === 'photo' && (
+                <>
+                  <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => setTab('foto')}>
+                    <ImageIcon size={14} /> Ganti foto
+                  </Button>
+                  <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => { fitFramePhoto(h); h.canvas.requestRenderAll(); commit() }}>Pas ke kotak</Button>
+                  <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => { if (h.photo) { h.photo.flipX = !h.photo.flipX; h.canvas.requestRenderAll(); commit() } }}>
+                    <FlipHorizontal2 size={14} /> Balik
+                  </Button>
+                  <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => { if (h.photo) { h.photo.rotate((h.photo.angle || 0) + 90); h.canvas.requestRenderAll(); commit() } }}>
+                    <RotateCw size={14} /> Putar
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="ghost" type="button" aria-label="Tengahkan kiri-kanan" className="min-h-11 min-w-11 shrink-0" onClick={() => centerSelected('x')}>
+                <AlignCenterVertical size={15} />
+              </Button>
+              <Button size="sm" variant="ghost" type="button" aria-label="Tengahkan atas-bawah" className="min-h-11 min-w-11 shrink-0" onClick={() => centerSelected('y')}>
+                <AlignCenterHorizontal size={15} />
+              </Button>
+              <Button size="sm" variant="ghost" type="button" aria-label="Layer naik" disabled={!canMoveUnit(h, selectedKey, 1)} className="min-h-11 min-w-11 shrink-0" onClick={() => { if (moveUnit(h, selectedKey, 1)) commit() }}>
+                <ChevronUp size={15} />
+              </Button>
+              <Button size="sm" variant="ghost" type="button" aria-label="Layer turun" disabled={!canMoveUnit(h, selectedKey, -1)} className="min-h-11 min-w-11 shrink-0" onClick={() => { if (moveUnit(h, selectedKey, -1)) commit() }}>
+                <ChevronDown size={15} />
+              </Button>
+              {isExtraObj(h, selObj) && (
+                <>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Gandakan" className="min-h-11 min-w-11 shrink-0" onClick={duplicateSelected}>
+                    <Copy size={15} />
+                  </Button>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Hapus" className="min-h-11 min-w-11 shrink-0 text-rose-600" onClick={deleteSelected}>
+                    <Trash2 size={15} />
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant={selObj.lockMovementX ? 'primary' : 'ghost'} type="button" aria-label={selObj.lockMovementX ? 'Buka kunci' : 'Kunci posisi'} className="min-h-11 min-w-11 shrink-0" onClick={toggleLockSelected}>
+                {selObj.lockMovementX ? <Lock size={15} /> : <LockOpen size={15} />}
+              </Button>
+            </div>
+          )}
 
           {/* Bar tab: satu panel terbuka dalam satu waktu. */}
           <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>

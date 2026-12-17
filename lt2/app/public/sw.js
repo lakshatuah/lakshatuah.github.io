@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v99'
+const CACHE = 'laksha-tuah-v100'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 
 self.addEventListener('install', (event) => {
@@ -40,11 +40,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin) return
 
-  // Studio Lukis (pilot Tahap 1): halaman statis terpisah di /studio/.
-  // Jangan dicegat SW webapp — navigasi ke sana harus menyajikan
-  // index.html studio sendiri, bukan shell Laksha, dan berkasnya
-  // besar (editor satu HTML) sehingga tidak masuk cache webapp.
-  if (url.pathname.includes('/studio/')) return
+  // Halaman studio pilot sudah dicabut: jangan sajikan dari cache,
+  // biarkan jaringan menjawab apa adanya (404).
+  if (url.pathname.includes('/studio/')) { event.respondWith(fetch(event.request)); return }
 
   if (event.request.mode === 'navigate') {
     // Stale-while-revalidate (percepatan muat 2026-12-11): index.html

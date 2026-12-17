@@ -321,7 +321,6 @@ export const mapGasEventToLocal = (row: GasRow): ContestEvent => ({
   babyMaxMonths: toNum(row.babyMaxMonths, 30) || 30,
   kidsMaxMonths: toNum(row.kidsMaxMonths, 167) || 167,
   enabledCategories: parseEnabledCategories(row.enabledCategories),
-  frameEngine: row.frameEngine === 'lukis' ? 'lukis' : 'psd',
   homeConfig: parseHomeConfig(typeof row.homeConfigJson === 'string' ? row.homeConfigJson : null),
   termsText: splitLines(row.termsText),
   criteriaText: splitLines(row.criteriaText),
@@ -848,7 +847,6 @@ export const eventToGasRow = (e: ContestEvent): GasRow => ({
   criteriaText: (e.criteriaText ?? []).join('\n'),
   createdAt: e.createdAt,
   enabledCategories: enabledCategoriesOf(e).join(','),
-  frameEngine: e.frameEngine === 'lukis' ? 'lukis' : 'psd',
 })
 
 /** Kode paket dari id katalog (`cat-<eventId>-REG_3` / `pkg-reg_3` → `REG_3`). */
@@ -1700,7 +1698,7 @@ const restoreGeneratedDesignsFromMeta = (
       if (existing.pngKey && existing.psdKey) existing.psdStatus = 'ready'
       if (m.designId && !existing.designId) existing.designId = m.designId
       if (m.designLabel && !existing.designLabel) existing.designLabel = m.designLabel
-      if (existing.designId === 'lukis' && !existing.psdKey) existing.psdStatus = 'none'
+      if (!existing.psdKey && existing.psdStatus === 'none') existing.psdStatus = 'ready'
       if (m.edit && !existing.edit) existing.edit = m.edit
       continue
     }
@@ -1713,12 +1711,9 @@ const restoreGeneratedDesignsFromMeta = (
       title: m.title,
       pngKey: m.kind === 'png' ? m.key : '',
       psdKey: m.kind === 'psd' ? m.key : undefined,
-      // Metadata mesin dipertahankan: hasil Lukis tidak punya PSD
-      // menyusul ('none'), bukan 'pending' selamanya — tanpa ini badge
-      // Lukis hilang dan Edit jatuh ke editor PSD lama sesudah hidrasi.
       designId: m.designId,
       designLabel: m.designLabel,
-      psdStatus: m.kind === 'psd' ? 'ready' : m.designId === 'lukis' ? 'none' : 'pending',
+      psdStatus: m.kind === 'psd' ? 'ready' : 'pending',
       ...(m.edit ? { edit: m.edit } : {}),
       createdAt: m.createdAt,
     })

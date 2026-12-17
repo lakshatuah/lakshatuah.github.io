@@ -368,9 +368,6 @@ export interface ContestEvent {
   /** Saklar kategori per event (2026-12-14): kategori yang dibuka untuk
    *  pendaftaran baru. Kosong/tidak ada (event lama) = Baby + Kids. */
   enabledCategories?: Category[]
-  /** Mesin Frame Peserta per event (pilot Lukis Tahap 3): 'lukis' =
-   *  generate dari master .lukis Studio; kosong/'psd' = mesin lama. */
-  frameEngine?: 'psd' | 'lukis'
   /** Pengaturan tampilan Beranda dari Owner; null = tampilan baku. */
   homeConfig?: HomeConfig | null
   /** Syarat & kriteria per event, sudah dipecah per baris (tanpa nomor). Null = pakai teks baku SOP. */

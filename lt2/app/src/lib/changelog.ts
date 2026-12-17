@@ -27,99 +27,20 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121705
+export const WEBAPP_REVISION = 2026121706
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: "webapp-2026-12-17-ganti-foto-studio",
+    id: "webapp-2026-12-17-editor-psd-ala-canva",
     date: "2026-12-17",
     scope: "webapp",
     version: "Webapp 17 Des 2026",
-    title: "Ganti foto di Studio Lukis tetap di dalam frame",
+    title: "Pilot editor terpisah dicabut, editor PSD dibuat lebih ala Canva",
     items: [
-      "Saat mengedit frame peserta di Studio Lukis kini ada tombol Ganti Foto di header: pilih foto dari galeri, seret untuk menggeser dan atur Zoom, lalu Pakai Foto Ini. Foto baru otomatis terpotong pas mengisi kotak frame yang sama (sudut melengkung utuh, elemen lain tidak bergeser), lalu Simpan ke Laksha seperti biasa.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-17-pilih-foto-edit-lukis",
-    date: "2026-12-17",
-    scope: "webapp",
-    version: "Webapp 17 Des 2026",
-    title: "Edit frame tertentu + foto peserta terisi di Studio",
-    items: [
-      "Folder peserta: tiap frame ber-frame kini punya tombol Edit berlabel Foto 1, Foto 2, dan seterusnya; tombol Edit besar membuka pemilih frame. Yang diedit dan diganti hasil Simpan ke Laksha adalah foto yang dipilih, bukan selalu Foto 1.",
-      "Perbaikan foto gagal dimuat di panel Edit Studio Lukis: foto peserta kini dimuat lewat jalur yang sama dengan generate, jadi Studio terbuka dengan foto peserta terpasang. Pesan gagal tampil di dalam panel, tidak lagi menimpa tombol utama.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-17-studio-langsung-terisi",
-    date: "2026-12-17",
-    scope: "webapp",
-    version: "Webapp 17 Des 2026",
-    title: "Edit frame Lukis langsung terbuka terisi di Studio",
-    items: [
-      "Tombol Edit pada hasil generate bermesin Lukis kini membuka Studio Lukis dengan nama, nomor, kategori, tema, dan foto peserta sudah terisi — tanpa unduh file dan tanpa Project → Open manual yang membuat Studio menampilkan master mentah.",
-      "Di Studio ada tombol Simpan ke Laksha: hasil edit langsung menggantikan frame peserta (atau master tersimpan naik versi) dan siap dibagikan ke IG. Unduh/unggah file tetap tersedia sebagai cadangan.",
-      "Tautan Kode sumber (AGPL-3.0) di Studio pindah ke header kecil, tidak lagi melayang menimpa toolbar editor.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-17-edit-lukis-aset-lama",
-    date: "2026-12-17",
-    scope: "webapp",
-    version: "Webapp 17 Des 2026",
-    title: "Edit frame Lukis lama kini membuka Studio Lukis",
-    items: [
-      "Frame Peserta hasil mesin Lukis yang dibuat sebelum panel Edit Studio ada (atau yang metadata mesinnya hilang sesudah muat ulang) kini tetap membuka panel Edit di Studio Lukis, disimpulkan dari mesin event-nya. Tidak perlu generate ulang.",
-      "Badge Lukis pada hasil generate juga tidak hilang lagi sesudah halaman dimuat ulang. Event mesin PSD dan template lain tetap editor lama seperti sebelumnya.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-17-edit-lukis-studio",
-    date: "2026-12-17",
-    scope: "webapp",
-    version: "Webapp 17 Des 2026",
-    title: "Edit hasil generate Lukis membuka Studio Lukis",
-    items: [
-      "Hasil Frame Peserta bermesin Lukis (badge Lukis) bila diedit kini membuka panel Studio Lukis, bukan editor PSD lama: unduh file .lukis yang sudah terisi nama/nomor/kategori/tema/foto peserta, edit di Studio, lalu unggah hasil edit (PNG ekspor atau file .lukis hasil Save) untuk menggantikan frame peserta.",
-      "Sesudah hasil edit tersimpan, folder aset dan Bagikan IG memakai frame terbaru. Hasil mesin PSD tetap membuka editor lama seperti sebelumnya.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-16-generate-lukis",
-    date: "2026-12-16",
-    scope: "webapp",
-    version: "Webapp 16 Des 2026",
-    title: "Generate Frame Peserta dari master Lukis (pilot Tahap 3)",
-    items: [
-      "Template Designer: Owner memilih Mesin Frame Peserta per event — PSD (lama, bawaan) atau Lukis (pilot). Event yang tidak diubah tetap persis seperti sebelumnya.",
-      "Event bermesin Lukis: Generate Semua, generate per peserta, dan unduh frame memakai master .lukis tersimpan; nama/nomor/kategori/tema/foto terisi otomatis, nama panjang mengecil sampai muat.",
-      "Template lain (poster pemenang, sertifikat, stiker, banner) tetap mesin lama.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-16-master-frame-lukis",
-    date: "2026-12-16",
-    scope: "webapp",
-    version: "Webapp 16 Des 2026",
-    title: "Master Frame Peserta versi Lukis bisa diedit di Studio dan disimpan ke Laksha",
-    items: [
-      "Template Designer: kartu Studio Lukis kini punya Edit Master Frame — master frame .lukis bertoken (nama, nomor, kategori, tema, foto) diunduh, dibuka di Studio, diedit, lalu file hasil Save diunggah kembali dan tersimpan di server dengan versi dan waktu simpan.",
-      "Server memvalidasi file .lukis dan token wajibnya; file rusak atau token hilang ditolak dengan pesan jelas. Hanya Owner yang bisa menyimpan master.",
-      "Ini pilot Tahap 2: generate peserta tetap memakai mesin PSD yang ada, belum berubah.",
-    ],
-  },
-  {
-    id: "webapp-2026-12-16-studio-lukis",
-    date: "2026-12-16",
-    scope: "webapp",
-    version: "Webapp 16 Des 2026",
-    title: "Studio Lukis (pilot) bisa dibuka dari Template Designer",
-    items: [
-      "Template Designer punya tombol Buka Studio Lukis: editor desain ala Canva sebagai halaman terpisah di /studio/, lengkap contoh poster .lukis yang bisa diimpor.",
-      "Ini pilot Tahap 1: mesin PSD dan generate yang ada tidak berubah sama sekali.",
-      "Studio adalah editor open-source Lukis (AGPL-3.0); tautan Kode sumber tersedia di Template Designer dan di halaman studio.",
+      "Pilot editor desain terpisah dicabut bersih: kartu dan halaman studio, pilihan mesin per event, dan routing Edit ke sana dihapus. Generate dan Edit Frame Peserta kembali selalu memakai mesin PSD Laksha; frame yang sudah ter-generate tetap ada dan bisa diedit di editor PSD.",
+      "Editor Frame Peserta: ketuk elemen di kanvas, toolbar kontekstual muncul di bawah kanvas — teks langsung bisa diedit dan distyling, foto bisa diganti/dipasang/dibalik/diputar, elemen bisa digandakan, dikunci, dihapus, dan dipindah layer-nya.",
+      "Menggeser elemen kini nempel ke tengah kanvas dan tepi elemen lain dengan garis panduan, seperti Canva. Panel Layer gaya Procraft, undo/redo, dan Simpan satu ketuk tetap seperti sebelumnya; hasil PSD tetap layer teks hidup.",
     ],
   },
   {

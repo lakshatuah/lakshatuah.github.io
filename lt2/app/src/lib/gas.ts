@@ -482,38 +482,6 @@ export const gasDeleteMaster = async (fileName: string): Promise<{ message: stri
     { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
   )
 
-// --- Master Frame .lukis (pilot Studio Lukis Tahap 2) ---
-
-/** Master frame .lukis tersimpan di server (getLukisMaster — Owner
- *  saja). exists:false bila belum pernah disimpan; frontend memakai
- *  master bawaan statis /studio/master-frame-peserta.lukis. */
-export interface LukisMasterState {
-  exists: boolean
-  version?: number
-  savedAt?: string
-  savedBy?: string
-  name?: string
-  chars?: number
-  lukis?: string
-}
-
-export const gasGetLukisMaster = async (): Promise<LukisMasterState> =>
-  gas<LukisMasterState>('getLukisMaster', {}, { withSession: true })
-
-/** Simpan master frame .lukis hasil edit Studio (saveLukisMaster —
- *  Owner saja). Server memvalidasi JSON + token wajib
- *  (nama_anak/nomor_peserta/kategori/tema_event/foto) dan menaikkan
- *  versi tiap simpan. */
-export const gasSaveLukisMaster = async (
-  lukis: string,
-  fileName: string,
-): Promise<{ saved: boolean; version: number; savedAt: string; chars: number }> =>
-  gas<{ saved: boolean; version: number; savedAt: string; chars: number }>(
-    'saveLukisMaster',
-    { lukis, fileName },
-    { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
-  )
-
 /**
  * Unggah gambar QRIS metode bayar (uploadQrisImage — Owner saja, butuh
  * sesi). Backend memvalidasi PNG/JPG/WEBP asli maks 2 MB lalu commit ke
