@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121702
+export const WEBAPP_REVISION = 2026121703
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-studio-langsung-terisi",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Edit frame Lukis langsung terbuka terisi di Studio",
+    items: [
+      "Tombol Edit pada hasil generate bermesin Lukis kini membuka Studio Lukis dengan nama, nomor, kategori, tema, dan foto peserta sudah terisi — tanpa unduh file dan tanpa Project → Open manual yang membuat Studio menampilkan master mentah.",
+      "Di Studio ada tombol Simpan ke Laksha: hasil edit langsung menggantikan frame peserta (atau master tersimpan naik versi) dan siap dibagikan ke IG. Unduh/unggah file tetap tersedia sebagai cadangan.",
+      "Tautan Kode sumber (AGPL-3.0) di Studio pindah ke header kecil, tidak lagi melayang menimpa toolbar editor.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-edit-lukis-aset-lama",
     date: "2026-12-17",

@@ -9,6 +9,7 @@ import { ToastProvider } from './components/ui'
 import { RefreshingPill } from './components/StatSkeleton'
 import { Layout, roleHome } from './components/Layout'
 import { AttentionWatcher } from './components/attention'
+import { LukisReturnHandler } from './components/LukisReturnHandler'
 // Rute publik juga lazy: muat awal hanya shell + halaman yang dibuka,
 // bukan semua halaman publik sekaligus.
 const Login = lazy(() => import('./features/Login').then((m) => ({ default: m.Login })))
@@ -217,6 +218,7 @@ export default function App() {
       <ToastProvider>
         <HashRouter>
           <AttentionWatcher />
+          <LukisReturnHandler />
           <GasHydrationGate>
             <RoleRoutes />
           </GasHydrationGate>

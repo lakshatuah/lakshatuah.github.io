@@ -65,6 +65,7 @@ import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } fr
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
 import { buildFilledLukisText, fitFontPx, isLukisDesign, parseLukisMaster } from '../src/lib/lukisEngine'
+import { LUKIS_RESULT_KEY, clearLukisStudioResult, readLukisStudioResult } from '../src/lib/lukisStudioBridge'
 import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
@@ -8351,7 +8352,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v96'), 'CACHE sw.js belum naik ke v96')
+  assert.ok(sw.includes('laksha-tuah-v97'), 'CACHE sw.js belum naik ke v97')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10983,7 +10984,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v96'), 'CACHE sw.js belum naik ke v96')
+  assert.ok(sw.includes('laksha-tuah-v97'), 'CACHE sw.js belum naik ke v97')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12510,6 +12511,21 @@ test('lukis edit hasil generate: file terisi peserta + routing editor Studio', (
   assert.equal(isLukisDesign(asetLama, { id: 4 }), false, 'event tanpa frameEngine tetap editor lama')
   assert.equal(isLukisDesign({ ...asetLama, templateType: 'WINNER_SINGLE_FRAME' as const }, { id: 4, frameEngine: 'lukis' }), false, 'template lain tetap editor lama')
   assert.equal(isLukisDesign(asetLama, { id: 5, frameEngine: 'lukis' }), false, 'event lain tidak ikut')
+})
+
+test('jembatan studio lukis: hasil simpan langsung terbaca webapp', () => {
+  localStorage.setItem(LUKIS_RESULT_KEY, JSON.stringify({
+    kind: 'asset', designId: 'gen-1', title: 'Frame yy #002', text: '{"name":"Frame yy"}', at: '2026-12-17T00:00:00Z',
+  }))
+  const r = readLukisStudioResult()
+  assert.equal(r?.kind, 'asset')
+  assert.equal(r?.designId, 'gen-1')
+  assert.equal(r?.text, '{"name":"Frame yy"}')
+  clearLukisStudioResult()
+  assert.equal(readLukisStudioResult(), null, 'hasil dibersihkan sesudah diterapkan')
+  localStorage.setItem(LUKIS_RESULT_KEY, 'bukan json')
+  assert.equal(readLukisStudioResult(), null, 'hasil rusak diabaikan')
+  clearLukisStudioResult()
 })
 
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {

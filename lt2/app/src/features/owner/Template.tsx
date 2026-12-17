@@ -13,6 +13,7 @@ import { renderGrid20, renderTemplate } from '../../lib/canvasEngine'
 import { generateDesign, readPsdLayers, renderPsdPng, renderPsdPngFromParsedDetailed, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, MASTER_PSD_FILE_NAME, bundledAssetKeyForFile, bundledDesignByFile, bundledMasterFile, bundledMasterFileForTemplate, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, isBundledAssetKey, loadBundledMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetLukisMaster, gasSaveLukisMaster, gasUploadMaster, type LukisMasterState } from '../../lib/gas'
+import { openStudioWithProject } from '../../lib/lukisStudioBridge'
 import { loadFontRegistry } from '../../lib/fonts'
 import { renderFramePng, createProtoFrame, exportProtoPng, renderPosterPng, createProtoPoster, exportPosterPng, renderAwardPng, createProtoAward, exportAwardPng, renderGridPng, createProtoGrid, exportGridPng, renderBannerPng, createProtoBanner, exportBannerPng, previewExportScale } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
@@ -307,16 +308,13 @@ export function Template() {
       const text = s.exists && s.lukis
         ? s.lukis
         : await (await fetch('/studio/master-frame-peserta.lukis')).text()
-      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'master-frame-peserta.lukis'
-      a.click()
-      URL.revokeObjectURL(url)
-      toast(s.exists ? `Master frame v${s.version} diunduh. Buka di Studio: Project → Open .lukis.` : 'Master frame bawaan diunduh. Buka di Studio: Project → Open .lukis.')
+      // Langsung terbuka terisi master tersimpan di Studio; tombol
+      // "Simpan ke Laksha" di Studio mengembalikan hasil edit ke sini.
+      openStudioWithProject({ kind: 'master', title: 'Master Frame Peserta', text })
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Gagal mengunduh master frame.', 'error')
-    } finally { setLukisBusy(false) }
+      toast(error instanceof Error ? error.message : 'Gagal membuka master frame di Studio.', 'error')
+      setLukisBusy(false)
+    }
   }
   const onUploadLukisMaster = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -1468,8 +1466,8 @@ export function Template() {
             {lukisMaster === null
               ? 'Memeriksa master tersimpan…'
               : lukisMaster.exists
-                ? `Tersimpan di server: v${lukisMaster.version}${lukisMaster.savedAt ? ` · ${new Date(lukisMaster.savedAt).toLocaleString('id-ID')}` : ''}. Unduh, edit di Studio (Project → Open .lukis), Save, lalu unggah kembali di sini.`
-                : 'Belum ada master tersimpan — unduh master bawaan, edit di Studio (Project → Open .lukis), Save, lalu unggah kembali di sini.'}
+                ? `Tersimpan di server: v${lukisMaster.version}${lukisMaster.savedAt ? ` · ${new Date(lukisMaster.savedAt).toLocaleString('id-ID')}` : ''}. Ketuk Edit Master Frame — Studio terbuka langsung berisi master ini; selesai edit ketuk Simpan ke Laksha di Studio.`
+                : 'Belum ada master tersimpan — Edit Master Frame membuka master bawaan langsung di Studio; selesai edit ketuk Simpan ke Laksha.'}
             {' '}Jangan ganti id layer token: nama_anak, nomor_peserta, kategori, tema_event, foto.
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">

@@ -15,8 +15,11 @@ sebagai modul terpisah di Laksha Tuah Photo Contest.
 - Build ulang: install Rust + target `wasm32-unknown-unknown`, lalu
   `python3 build.py` menghasilkan `dist/Lukis.html` dan
   `dist/Lukis-Starter.html`. Yang ditanam di Laksha adalah varian
-  Starter (lebih ringan di HP) dengan satu tambahan tautan
-  "Kode sumber (AGPL-3.0)" di pojok halaman.
+  Starter (lebih ringan di HP) dengan satu tambahan skrip jembatan
+  `laksha-bridge.js` (di folder ini dan di dalam arsip source):
+  memuat proyek .lukis terisi dari webapp Laksha langsung ke kanvas,
+  tombol "Simpan ke Laksha", dan tautan "Kode sumber (AGPL-3.0)"
+  kecil di header editor.
 - Lisensi: GNU Affero General Public License v3.0 — teks penuh di
   https://lakshatuah.web.id/studio/LICENSE.txt dan di dalam arsip
   source (`LICENSE`). Font, ikon, dan foto bawaan Lukis memakai
