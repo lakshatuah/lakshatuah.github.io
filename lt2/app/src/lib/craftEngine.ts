@@ -1,0 +1,709 @@
+import type { AppState, EventTemplate, GeneratedDesign } from '../types'
+import type { AssetRow, GenerateTypeOptions, GenerateTypeResult } from './assetGenerator'
+import { resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetStore'
+import { recordAssetEvent } from './assetAudit'
+import { withDpi } from './canvasEngine'
+import { bytesToDataUrl, getEvent, uid } from './utils'
+
+/**
+ * Mesin editor Craft (2026-12-17) — jembatan (bridge) postMessage antara
+ * aplikasi React Laksha dan editor statis di `public/craft/v1/index.html`
+ * (dibangun terpisah; file itu TIDAK disentuh dari sini).
+ *
+ * Protokol yang disepakati:
+ * - iframe src: `${BASE_URL}craft/v1/index.html?embed=1`
+ * - child→parent {type:'laksha:ready', version:1}
+ * - parent→child {type:'laksha:load', requestId, mode:'edit'|'generate',
+ *   psdName, psdBytes:ArrayBuffer (transfer), participant?, participants?,
+ *   tokenMap?}
+ * - child→parent {type:'laksha:loaded', requestId, info, tokens}
+ * - child→parent {type:'laksha:save', requestId, pngBlob, psdBytes}
+ * - child→parent {type:'laksha:result', requestId, index, pngBlob, psdBytes}
+ *   parent membalas {type:'laksha:ack', requestId, index} sesudah hasil
+ *   tersimpan (backpressure: editor tidak mengirim hasil berikutnya
+ *   sebelum ack).
+ * - child→parent {type:'laksha:progress', requestId, done, total, title}
+ * - child→parent {type:'laksha:done', requestId, count}
+ * - child→parent {type:'laksha:error', requestId, message}
+ * - child→parent {type:'laksha:close'}
+ *
+ * Semua pesan divalidasi dua arah: origin harus sama dengan origin URL
+ * editor (same-origin) DAN `event.source` harus jendela iframe yang kita
+ * buat; pesan keluar dikirim ke origin editor itu saja, bukan '*'.
+ *
+ * Impor melingkar: assetGenerator mengimpor generateCraftRows dari sini,
+ * sedangkan modul ini butuh loadRenderSetup/generateType dari
+ * assetGenerator dan buildEditRow dari designEdit (yang juga mengimpor
+ * assetGenerator). Agar tidak ada siklus runtime, ketiganya diimpor
+ * DINAMIS di dalam fungsi (type-only import di atas terhapus saat
+ * kompilasi). Modul ini sendiri tidak mengimpor assetGenerator/designEdit
+ * secara statis.
+ */
+
+/** Kunci token editor Craft (skema participant/tokenMap). */
+export type CraftTokenKey =
+  | 'nama' | 'nomor' | 'kategori' | 'predikat' | 'tema'
+  | 'usia' | 'domisili' | 'biaya' | 'foto'
+
+/** tokenMap editor: kunci token → nama layer PSD (null = tidak terpetakan). */
+export type CraftTokenMap = Record<CraftTokenKey, string | null>
+
+/** Satu peserta dalam skema editor Craft. */
+export interface CraftParticipant {
+  id: string
+  nama: string
+  /** Angka mentah tanpa '#' dan tanpa padding (editor yang mem-pad). */
+  nomor: string
+  kategori: string
+  tema: string
+  predikat: string
+  usia: string
+  domisili: string
+  biaya: string
+  fotoDataUrl: string
+}
+
+export interface CraftReadyMessage { type: 'laksha:ready'; version: 1 }
+export interface CraftLoadedMessage {
+  type: 'laksha:loaded'; requestId: string
+  info?: unknown; tokens?: unknown
+}
+export interface CraftSaveMessage {
+  type: 'laksha:save'; requestId: string; pngBlob: Blob; psdBytes: ArrayBuffer
+}
+export interface CraftResultMessage {
+  type: 'laksha:result'; requestId: string; index: number
+  pngBlob: Blob; psdBytes: ArrayBuffer
+}
+export interface CraftProgressMessage {
+  type: 'laksha:progress'; requestId: string; done: number; total: number; title: string
+}
+export interface CraftDoneMessage { type: 'laksha:done'; requestId: string; count: number }
+export interface CraftErrorMessage { type: 'laksha:error'; requestId?: string; message: string }
+export interface CraftCloseMessage { type: 'laksha:close' }
+
+export type CraftChildMessage =
+  | CraftReadyMessage | CraftLoadedMessage | CraftSaveMessage
+  | CraftResultMessage | CraftProgressMessage | CraftDoneMessage
+  | CraftErrorMessage | CraftCloseMessage
+
+export interface CraftLoadMessage {
+  type: 'laksha:load'
+  requestId: string
+  mode: 'edit' | 'generate'
+  psdName: string
+  psdBytes: ArrayBuffer
+  participant?: CraftParticipant
+  participants?: CraftParticipant[]
+  tokenMap?: CraftTokenMap | null
+}
+export interface CraftAckMessage { type: 'laksha:ack'; requestId: string; index: number }
+export type CraftParentMessage = CraftLoadMessage | CraftAckMessage
+
+/**
+ * URL iframe editor Craft: `${BASE_URL}craft/v1/index.html?embed=1`.
+ * BASE_URL dibaca defensif (pola masterPsd.baseUrl): di bundle CJS Node
+ * (test) `import.meta.env` tidak ada dan akses langsung melempar.
+ */
+export const craftIframeUrl = (): string => {
+  let base = '/'
+  try {
+    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
+    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
+  } catch {
+    // Bukan lingkungan Vite — pakai root.
+  }
+  return `${base}craft/v1/index.html?embed=1`
+}
+
+/**
+ * Origin yang sah untuk pesan dari editor: origin URL iframe itu sendiri
+ * (same-origin dengan aplikasi). Di lingkungan tanpa window (test Node)
+ * kembalikan null — tidak ada pesan yang sah.
+ */
+export const craftExpectedOrigin = (): string | null => {
+  if (typeof window === 'undefined' || !window.location?.href) return null
+  try {
+    return new URL(craftIframeUrl(), window.location.href).origin
+  } catch {
+    return window.location.origin ?? null
+  }
+}
+
+/**
+ * Validasi pesan masuk dari editor: origin cocok DAN sumbernya jendela
+ * iframe yang kita buat. `source` boleh null hanya bila pemanggil memang
+ * tidak punya iframe (tidak dipakai di jalur produksi).
+ */
+export const isCraftMessageFrom = (
+  event: MessageEvent,
+  source: Window | null | undefined,
+): boolean => {
+  const origin = craftExpectedOrigin()
+  if (!origin || event.origin !== origin) return false
+  if (source && event.source !== source) return false
+  const data = event.data as { type?: unknown } | null
+  return !!data && typeof data.type === 'string' && data.type.startsWith('laksha:')
+}
+
+/**
+ * Baris aset Laksha → peserta skema editor. Kunci values dari valuesOf
+ * (assetGenerator): nama_anak, nomor_peserta ('#001'), kategori,
+ * predikat_juara, tema_event, usia ('Usia : …'), domisili
+ * ('Domisili : …'), biaya_daftar ('20rbu'). Nomor dikirim angka mentah
+ * tanpa '#' dan tanpa padding nol ('1') karena editor mem-pad sendiri
+ * (formatTokenValue) — mengirim '#001' akan dobel-pad. Bila nomor bukan
+ * angka murni, kirim apa adanya tanpa '#' di depan.
+ */
+export const participantFromRow = (row: AssetRow): CraftParticipant => {
+  const v = row.values ?? {}
+  const rawNomor = String(v['nomor_peserta'] ?? '').trim().replace(/^#/, '')
+  const nomor = /^\d+$/.test(rawNomor) ? String(Number(rawNomor)) : rawNomor
+  return {
+    id: row.registrationId ?? row.key,
+    nama: v['nama_anak'] ?? '',
+    nomor,
+    kategori: v['kategori'] ?? '',
+    tema: v['tema_event'] ?? '',
+    predikat: v['predikat_juara'] ?? '',
+    usia: v['usia'] ?? '',
+    domisili: v['domisili'] ?? '',
+    biaya: v['biaya_daftar'] ?? '',
+    fotoDataUrl: row.photos?.find(Boolean) ?? '',
+  }
+}
+
+/**
+ * Mapping token Laksha→layer (EventTemplate.photopea.layers /
+ * loadRenderSetup().mapping) dibalik menjadi tokenMap editor.
+ * foto/foto_1 (atau foto_N pertama) → foto. Kunci yang tidak terpetakan
+ * bernilai null (editor melewatinya), bukan hilang.
+ */
+export const tokenMapFromMapping = (
+  mapping: Record<string, string> | null | undefined,
+): CraftTokenMap => {
+  const m = mapping ?? {}
+  const pick = (...keys: string[]): string | null => {
+    for (const key of keys) {
+      const layer = m[key]
+      if (layer) return layer
+    }
+    return null
+  }
+  const fotoKeys = Object.keys(m)
+    .filter((key) => /^foto(_\d+)?$/i.test(key))
+    .sort((a, b) => {
+      const na = a.toLowerCase() === 'foto' ? 0 : Number(a.split('_')[1]) || 0
+      const nb = b.toLowerCase() === 'foto' ? 0 : Number(b.split('_')[1]) || 0
+      return na - nb
+    })
+  return {
+    nama: pick('nama_anak', 'nama'),
+    nomor: pick('nomor_peserta', 'nomor'),
+    kategori: pick('kategori'),
+    predikat: pick('predikat_juara', 'predikat'),
+    tema: pick('tema_event', 'tema'),
+    usia: pick('usia'),
+    domisili: pick('domisili'),
+    biaya: pick('biaya_daftar', 'biaya'),
+    foto: pick('foto', 'foto_1', ...fotoKeys),
+  }
+}
+
+/** Batas diam (tanpa pesan apa pun dari editor) sebelum batch dianggap macet. */
+const CRAFT_IDLE_TIMEOUT_MS = 120_000
+
+export interface CraftGenerateBridgeOptions {
+  psdName: string
+  /** Byte master PSD — disalin sebelum transfer (salinan cache tidak ter-detach). */
+  psdBytes: ArrayBuffer
+  participants: CraftParticipant[]
+  tokenMap?: CraftTokenMap | null
+  /** Simpan satu hasil; ack dikirim hanya sesudah promise ini selesai. */
+  onResult: (index: number, pngBlob: Blob, psdBytes: ArrayBuffer) => Promise<void>
+  onProgress?: (done: number, total: number, title: string) => void
+  /** Info dari pesan loaded (mis. peringatan editor), bila ada. */
+  onLoaded?: (info: unknown, tokens: unknown) => void
+  idleTimeoutMs?: number
+}
+
+/**
+ * Jalankan generate batch di iframe editor tersembunyi: buat iframe →
+ * tunggu ready → kirim load (mode generate, byte master di-transfer) →
+ * per result simpan lalu ack (backpressure) → done. Promise menolak bila
+ * editor mengirim error, menutup diri, atau diam melewati batas waktu.
+ * Iframe + listener selalu dibersihkan, sukses maupun gagal.
+ */
+export const runCraftGenerateBridge = (opts: CraftGenerateBridgeOptions): Promise<number> =>
+  new Promise<number>((resolve, reject) => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      reject(new Error('Editor Craft tidak tersedia di lingkungan ini (tanpa browser).'))
+      return
+    }
+    const requestId = uid('craft')
+    const iframe = document.createElement('iframe')
+    iframe.src = craftIframeUrl()
+    iframe.title = 'Editor Craft (generate)'
+    // Tersembunyi tapi tetap ber-layout (bukan display:none) supaya
+    // kanvas editor punya ukuran nyata saat me-render hasil.
+    iframe.style.cssText =
+      'position:fixed;left:-10000px;top:0;width:1024px;height:768px;border:0;visibility:hidden;pointer-events:none'
+    iframe.setAttribute('aria-hidden', 'true')
+
+    let settled = false
+    let loadSent = false
+    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    // Hasil diproses berurutan: ack satu hasil hanya sesudah simpan
+    // selesai, dan hasil berikutnya (bila editor tetap mengirim) antre.
+    let resultChain: Promise<void> = Promise.resolve()
+
+    const cleanup = () => {
+      if (idleTimer !== undefined) clearTimeout(idleTimer)
+      window.removeEventListener('message', onMessage)
+      iframe.remove()
+    }
+    const finish = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      fn()
+    }
+    const armIdleTimer = () => {
+      if (idleTimer !== undefined) clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => {
+        finish(() => reject(new Error(
+          'Editor Craft tidak merespons (batas waktu tercapai) — generate dibatalkan.',
+        )))
+      }, opts.idleTimeoutMs ?? CRAFT_IDLE_TIMEOUT_MS)
+    }
+    const postToChild = (message: CraftParentMessage, transfer?: Transferable[]) => {
+      const target = iframe.contentWindow
+      const origin = craftExpectedOrigin()
+      if (!target || !origin) return
+      target.postMessage(message, origin, transfer)
+    }
+    const sendLoad = () => {
+      if (loadSent || settled) return
+      loadSent = true
+      // Salin byte master: buffer aslinya milik cache loadRenderSetup dan
+      // tidak boleh ter-detach oleh transfer.
+      const bytesCopy = opts.psdBytes.slice(0)
+      const message: CraftLoadMessage = {
+        type: 'laksha:load',
+        requestId,
+        mode: 'generate',
+        psdName: opts.psdName,
+        psdBytes: bytesCopy,
+        participants: opts.participants,
+        tokenMap: opts.tokenMap ?? null,
+      }
+      postToChild(message, [bytesCopy])
+      armIdleTimer()
+    }
+
+    const onMessage = (event: MessageEvent) => {
+      if (settled) return
+      if (!isCraftMessageFrom(event, iframe.contentWindow)) return
+      const data = event.data as CraftChildMessage
+      // ready/close tidak membawa requestId; sisanya wajib cocok.
+      if (data.type !== 'laksha:ready' && data.type !== 'laksha:close') {
+        if ((data as { requestId?: string }).requestId !== requestId) return
+      }
+      armIdleTimer()
+      switch (data.type) {
+        case 'laksha:ready':
+          sendLoad()
+          break
+        case 'laksha:loaded':
+          opts.onLoaded?.(data.info, data.tokens)
+          break
+        case 'laksha:progress':
+          opts.onProgress?.(data.done, data.total, data.title)
+          break
+        case 'laksha:result': {
+          const { index, pngBlob, psdBytes } = data
+          resultChain = resultChain.then(async () => {
+            try {
+              await opts.onResult(index, pngBlob, psdBytes)
+            } finally {
+              // Ack selalu dikirim (sukses maupun gagal simpan per baris)
+              // supaya batch tidak macet menunggu; kegagalan per baris
+              // dicatat pemanggil di onResult.
+              if (!settled) postToChild({ type: 'laksha:ack', requestId, index })
+            }
+          }).catch(() => { /* onResult menangani errornya sendiri */ })
+          break
+        }
+        case 'laksha:done': {
+          const count = data.count
+          // Tunggu antrean simpan hasil terakhir selesai sebelum resolve.
+          void resultChain.then(() => finish(() => resolve(count)))
+          break
+        }
+        case 'laksha:error':
+          finish(() => reject(new Error(data.message || 'Editor Craft gagal generate.')))
+          break
+        case 'laksha:close':
+          finish(() => reject(new Error('Editor Craft ditutup sebelum generate selesai.')))
+          break
+        default:
+          break
+      }
+    }
+
+    window.addEventListener('message', onMessage)
+    document.body.appendChild(iframe)
+    armIdleTimer()
+  })
+
+const blobToDataUrl = async (blob: Blob): Promise<string> =>
+  bytesToDataUrl(await blob.arrayBuffer(), blob.type || 'image/png')
+
+/** Peringatan string dari info loaded editor (bila editor mengirimnya). */
+const warningsFromInfo = (info: unknown): string[] => {
+  if (!info || typeof info !== 'object') return []
+  const raw = (info as { warnings?: unknown }).warnings
+  if (!Array.isArray(raw)) return []
+  return raw.filter((w): w is string => typeof w === 'string' && !!w)
+}
+
+/**
+ * Generate jalur master/custom lewat editor Craft (pengganti
+ * renderRowPng+generatePsd lama di generateType). Pola simpan PERSIS
+ * jalur lama: per baris saveArtwork PNG+PSD, saveGeneratedDesignMeta
+ * png+psd, onSave desain psdStatus 'ready' (PNG+PSD jadi bersamaan dari
+ * editor — tidak ada fase pending), recordAssetEvent GENERATE_PNG +
+ * GENERATE_PSD, files[] untuk ZIP, failed[] per baris beralasan,
+ * warnings[]. Foto wajib aturan lama (semua kecuali E_CERTIFICATE, dan
+ * hanya bila template punya slot foto). PNG stiker diberi stiker DPI 300.
+ *
+ * Kegagalan menyeluruh (editor tidak siap/error di tengah) tidak
+ * melempar: baris yang belum tersimpan masuk failed[] beralasan, sama
+ * seperti kegagalan per baris — pemanggil lama mengandalkan
+ * files/failed, bukan exception, untuk jalur ini. (loadRenderSetup yang
+ * gagal tetap melempar, sama seperti jalur lama.)
+ */
+export const generateCraftRows = async (
+  template: EventTemplate,
+  rows: AssetRow[],
+  onSave: (design: GeneratedDesign) => void,
+  onProgress: (done: number, total: number, title: string) => void,
+  opts: GenerateTypeOptions = {},
+): Promise<GenerateTypeResult> => {
+  const { loadRenderSetup } = await import('./assetGenerator')
+  const actor = opts.actor ?? 'staf'
+  const setup = await loadRenderSetup(template)
+  const files: { name: string; dataUrl: string }[] = []
+  const failed: string[] = []
+  const warnings: string[] = []
+  const savedIndexes = new Set<number>()
+  const failedIndexes = new Set<number>()
+
+  const failRow = (index: number, reason: string) => {
+    if (failedIndexes.has(index) || savedIndexes.has(index)) return
+    failedIndexes.add(index)
+    const row = rows[index]
+    failed.push(`${row.title} — ${reason}`)
+    recordAssetEvent({
+      actor, action: 'GENERATE_GAGAL', templateType: template.templateType,
+      registrationId: row.registrationId, title: row.title, result: 'gagal', detail: reason,
+    })
+  }
+
+  // Saring baris tanpa foto SEBELUM dikirim ke editor (aturan lama):
+  // foto wajib kecuali E_CERTIFICATE, dan hanya bila ada slot foto.
+  const eligible: { row: AssetRow; index: number }[] = []
+  rows.forEach((row, index) => {
+    const photoRequired = template.templateType !== 'E_CERTIFICATE'
+    if (photoRequired && !row.photos.some(Boolean) && setup.slots.length > 0) {
+      failRow(index, 'Tidak ada foto untuk baris ini — lewati, jangan render poster kosong.')
+    } else {
+      eligible.push({ row, index })
+    }
+  })
+
+  if (eligible.length) {
+    const saveResult = async (eligibleIndex: number, pngBlob: Blob, psdBytes: ArrayBuffer) => {
+      const entry = eligible[eligibleIndex]
+      if (!entry) return
+      const { row, index } = entry
+      try {
+        let pngDataUrl = await blobToDataUrl(pngBlob)
+        let finalPngBlob = pngBlob
+        if (template.templateType.startsWith('TROPHY_STICKER')) {
+          pngDataUrl = withDpi(pngDataUrl, 300)
+          const dpiBytes = Uint8Array.from(
+            atob(pngDataUrl.split(',')[1] ?? ''),
+            (ch) => ch.charCodeAt(0),
+          )
+          finalPngBlob = new Blob([dpiBytes], { type: 'image/png' })
+        }
+        const psdDataUrl = bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop')
+        const pngKey = await saveArtwork(finalPngBlob, pngDataUrl)
+        const psdKey = await saveArtwork(
+          new Blob([psdBytes], { type: 'image/vnd.adobe.photoshop' }),
+          psdDataUrl,
+        )
+        const createdAt = new Date().toISOString()
+        const design: GeneratedDesign = {
+          id: uid('gen'), eventId: template.eventId, registrationId: row.registrationId,
+          templateType: template.templateType, variant: row.variant, title: row.title,
+          designId: setup.designId, designLabel: setup.designLabel,
+          pngKey, psdKey,
+          generatedBy: actor,
+          // Editor Craft mengembalikan PNG+PSD bersamaan (PSD selalu
+          // Txt2) — tidak ada fase pending seperti jalur lama.
+          psdStatus: 'ready',
+          ...(opts.edit ? { edit: opts.edit } : {}),
+          createdAt,
+        }
+        const metaBase = {
+          eventId: template.eventId, registrationId: row.registrationId,
+          templateType: template.templateType, variant: row.variant, title: row.title,
+          createdAt, designId: setup.designId, designLabel: setup.designLabel,
+          ...(opts.edit ? { edit: opts.edit } : {}),
+        }
+        saveGeneratedDesignMeta({ key: pngKey, kind: 'png', ...metaBase })
+        saveGeneratedDesignMeta({ key: psdKey, kind: 'psd', ...metaBase })
+        files.push({
+          name: `${String(index + 1).padStart(3, '0')}-${row.title.replace(/[^a-z0-9]+/gi, '-')}.png`,
+          dataUrl: pngDataUrl,
+        })
+        savedIndexes.add(index)
+        onSave(design)
+        recordAssetEvent({
+          actor, action: 'GENERATE_PNG', templateType: template.templateType,
+          registrationId: row.registrationId, title: row.title, result: 'sukses',
+        })
+        recordAssetEvent({
+          actor, action: 'GENERATE_PSD', templateType: template.templateType,
+          registrationId: row.registrationId, title: row.title, result: 'sukses',
+        })
+      } catch (err) {
+        failRow(index, err instanceof Error ? err.message : 'Gagal menyimpan hasil generate.')
+      }
+    }
+
+    try {
+      await runCraftGenerateBridge({
+        psdName: template.photopea?.fileName ?? `${template.templateType.toLowerCase()}.psd`,
+        psdBytes: setup.masterBytes,
+        participants: eligible.map(({ row }) => participantFromRow(row)),
+        tokenMap: tokenMapFromMapping(setup.mapping),
+        onResult: saveResult,
+        onLoaded: (info) => { warnings.push(...warningsFromInfo(info)) },
+        onProgress: (done, _total, title) => {
+          // Progress editor menghitung baris yang dikirim; tampilkan
+          // terhadap total baris asli supaya UI pemanggil konsisten.
+          onProgress(Math.min(done + (rows.length - eligible.length), rows.length), rows.length, title)
+        },
+      })
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Editor Craft gagal generate.'
+      for (const { index } of eligible) {
+        if (!savedIndexes.has(index)) failRow(index, reason)
+      }
+    }
+    // Editor selesai tanpa hasil untuk sebagian baris (tanpa error):
+    // baris itu gagal jujur, bukan hilang diam-diam.
+    for (const { index } of eligible) {
+      if (!savedIndexes.has(index) && !failedIndexes.has(index)) {
+        failRow(index, 'Editor Craft tidak mengembalikan hasil untuk baris ini.')
+      }
+    }
+  }
+
+  onProgress(rows.length, rows.length, rows[rows.length - 1]?.title ?? '')
+  return { files, failed, psdPending: false, warnings }
+}
+
+/**
+ * Byte PSD satu desain untuk dibuka di editor Craft.
+ * - psdKey ada dan blobnya ketemu → byte itu.
+ * - Tidak ada (desain lama / blob di perangkat lain) → hasilkan PSD satu
+ *   baris lewat jalur generate yang ada (generateType: proto untuk desain
+ *   bawaan, Craft untuk master/custom) TANPA menyimpan ke store:
+ *   onSave ditangkap di sini, ditunggu sampai psdStatus 'ready', lalu
+ *   byte diambil dari psdKey hasil. Meta hasil generate yang terlanjur
+ *   tertulis oleh jalur itu boleh tertinggal (blob yatim dibersihkan
+ *   mekanisme cleanup yang ada); desain di store tidak diubah.
+ * Gagal → lempar Error berpesan jelas untuk ditampilkan editor.
+ */
+export const getDesignPsdBytes = async (
+  state: AppState,
+  design: GeneratedDesign,
+): Promise<ArrayBuffer> => {
+  if (design.psdKey) {
+    const url = await resolveArtwork(design.psdKey)
+    if (url) {
+      const bytes = await (await fetch(url)).arrayBuffer()
+      if (bytes.byteLength) return bytes
+    }
+    // Blob PSD tidak ada di browser ini — jatuh ke generate ulang di bawah.
+  }
+
+  const [{ effectiveTemplate, generateType, gridWinnerEntries }, designEdit, { resolveRegistrationPhotos }, { isGridType }, { isBannerType }] =
+    await Promise.all([
+      import('./assetGenerator'),
+      import('./designEdit'),
+      import('./gasPhoto'),
+      import('./protoEngine/gridDesign'),
+      import('./protoEngine/bannerDesign'),
+    ])
+
+  const event = getEvent(state.events, design.eventId)
+  const template = effectiveTemplate(event, design.templateType)
+  if (!template) {
+    throw new Error('Template desain ini tidak tersedia — PSD tidak bisa dibuat untuk diedit.')
+  }
+  const edit = designEdit.resolveEditDefaults(state, design)
+  // Foto di-resolve dulu (mode GAS: rawPhotoUrl kosong), sama seperti
+  // saveEditedDesign: grid = semua pendaftaran pemenang grup, banner =
+  // tanpa pendaftaran, selain itu pendaftaran pemilik desain.
+  const reg = designEdit.registrationOfDesign(state, design)
+  const isGrid = isGridType(design.templateType)
+  const isBanner = isBannerType(design.templateType)
+  const regsToResolve = isGrid
+    ? gridWinnerEntries(state, design.eventId, design.templateType).entries.map((e) => e.reg)
+    : isBanner ? [] : reg ? [reg] : []
+  const resolvedRegs = await resolveRegistrationPhotos(regsToResolve)
+  const resolvedById = new Map(resolvedRegs.map((r) => [r.id, r]))
+  const resolvedState: AppState = {
+    ...state,
+    registrations: state.registrations.map((r) => resolvedById.get(r.id) ?? r),
+  }
+  const row = designEdit.buildEditRow(resolvedState, design, edit)
+  if (!row) {
+    throw new Error(
+      'PSD desain ini belum ada dan baris aslinya tidak bisa dibangun lagi (pendaftaran/foto mungkin sudah dihapus) — desain tidak bisa diedit.',
+    )
+  }
+  // Varian desain yang diedit menang atas desain aktif event (sama
+  // seperti editor lama): tanpa ini PSD Pink dibuat dari master Maroon.
+  const { designForTemplate } = await import('../assets/masterPsd')
+  const templateForEdit: EventTemplate =
+    edit.designId && edit.designId !== designForTemplate(template)?.id
+      ? { ...template, layoutConfig: { ...template.layoutConfig, designId: edit.designId } }
+      : template
+
+  const captured = await new Promise<GeneratedDesign>((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      reject(new Error('PSD desain ini terlalu lama dibuat — coba lagi.'))
+    }, CRAFT_IDLE_TIMEOUT_MS)
+    const settle = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      fn()
+    }
+    void (async () => {
+      try {
+        const { files, failed } = await generateType(
+          templateForEdit, [row],
+          (generated) => {
+            if (generated.psdStatus === 'ready' && generated.psdKey) {
+              settle(() => resolve(generated))
+            } else if (generated.psdStatus === 'failed') {
+              settle(() => reject(new Error('PSD desain ini gagal dibuat — coba generate ulang desainnya dulu.')))
+            }
+            // psdStatus 'pending' (jalur proto): tunggu onSave berikutnya.
+          },
+          () => {},
+          {
+            actor: state.currentUser?.name ?? state.currentUser?.email ?? 'staf',
+            edit,
+            event: event ?? null,
+            prizes: state.prizes.filter((p) => p.eventId === design.eventId),
+          },
+        )
+        if (!files.length) {
+          settle(() => reject(new Error(failed[0] ?? 'PSD desain ini gagal dibuat.')))
+        }
+      } catch (err) {
+        settle(() => reject(err instanceof Error ? err : new Error('PSD desain ini gagal dibuat.')))
+      }
+    })()
+  })
+
+  if (!captured.psdKey) throw new Error('PSD desain ini gagal dibuat (tidak ada berkas PSD).')
+  const url = await resolveArtwork(captured.psdKey)
+  if (!url) throw new Error('PSD desain ini sudah dibuat tetapi berkasnya tidak ditemukan di browser ini.')
+  const bytes = await (await fetch(url)).arrayBuffer()
+  if (!bytes.byteLength) throw new Error('PSD desain ini kosong — coba generate ulang desainnya dulu.')
+  return bytes
+}
+
+export interface SaveCraftEditedDesignDeps {
+  /** store.saveGeneratedDesign — mengganti desain lama (varian sama). */
+  saveDesign: (design: GeneratedDesign) => void
+  /** Nama/email pelaku untuk jejak audit. */
+  actor: string
+}
+
+/**
+ * Simpan hasil edit editor Craft: PNG+PSD dari editor disimpan sebagai
+ * artwork baru, meta png+psd ditulis (edit lama dipertahankan supaya
+ * penyesuaian tersimpan tidak hilang), desain diganti lewat saveDesign
+ * dengan pngKey/psdKey baru + psdStatus 'ready' + generatedBy actor,
+ * dan jejak EDIT_DESAIN dicatat. Mengembalikan ok/message seperti
+ * saveEditedDesign lama.
+ */
+export const saveCraftEditedDesign = async (
+  state: AppState,
+  design: GeneratedDesign,
+  pngBlob: Blob,
+  psdBytes: ArrayBuffer,
+  deps: SaveCraftEditedDesignDeps,
+): Promise<{ ok: boolean; message: string }> => {
+  void state // State tidak dibutuhkan hari ini; dipertahankan di tanda tangan untuk paritas saveEditedDesign.
+  try {
+    if (!pngBlob?.size) return { ok: false, message: 'Hasil edit kosong (PNG tidak diterima) — desain tidak berubah.' }
+    if (!psdBytes?.byteLength) return { ok: false, message: 'Hasil edit kosong (PSD tidak diterima) — desain tidak berubah.' }
+    let pngDataUrl = await blobToDataUrl(pngBlob)
+    let finalPngBlob = pngBlob
+    if (design.templateType.startsWith('TROPHY_STICKER')) {
+      pngDataUrl = withDpi(pngDataUrl, 300)
+      const dpiBytes = Uint8Array.from(
+        atob(pngDataUrl.split(',')[1] ?? ''),
+        (ch) => ch.charCodeAt(0),
+      )
+      finalPngBlob = new Blob([dpiBytes], { type: 'image/png' })
+    }
+    const psdDataUrl = bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop')
+    const pngKey = await saveArtwork(finalPngBlob, pngDataUrl)
+    const psdKey = await saveArtwork(
+      new Blob([psdBytes], { type: 'image/vnd.adobe.photoshop' }),
+      psdDataUrl,
+    )
+    const metaBase = {
+      eventId: design.eventId, registrationId: design.registrationId,
+      templateType: design.templateType, variant: design.variant, title: design.title,
+      createdAt: design.createdAt,
+      designId: design.designId, designLabel: design.designLabel,
+      ...(design.edit ? { edit: design.edit } : {}),
+    }
+    saveGeneratedDesignMeta({ key: pngKey, kind: 'png', ...metaBase })
+    saveGeneratedDesignMeta({ key: psdKey, kind: 'psd', ...metaBase })
+    deps.saveDesign({
+      ...design,
+      pngKey,
+      psdKey,
+      psdStatus: 'ready',
+      generatedBy: deps.actor,
+    })
+    recordAssetEvent({
+      actor: deps.actor, action: 'EDIT_DESAIN', templateType: design.templateType,
+      registrationId: design.registrationId, title: design.title, result: 'sukses',
+      detail: `Edit disimpan lewat editor Craft (varian ${design.variant ?? '-'}).`,
+    })
+    return { ok: true, message: 'Hasil edit tersimpan.' }
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Gagal menyimpan hasil edit.',
+    }
+  }
+}

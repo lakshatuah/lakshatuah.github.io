@@ -61,6 +61,9 @@ import { clampPhotoFit, defaultPhotoFit, buildEditRow, saveEditedDesign, resolve
 import * as designEditLib from '../src/lib/designEdit'
 import { GeneratedThumb } from '../src/components/GeneratedThumb'
 import { FabricDesignEditor } from '../src/components/FabricDesignEditor'
+import { ProtoFrameEditor } from '../src/components/ProtoFrameEditor'
+import { ProtoPosterEditor } from '../src/components/ProtoPosterEditor'
+import { craftIframeUrl, participantFromRow, tokenMapFromMapping } from '../src/lib/craftEngine'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
@@ -1453,7 +1456,7 @@ test('live-edit: editor menampilkan kanvas prototipe dan Simpan mengganti desain
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><CaptureInner /><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><CaptureInner /><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -1520,7 +1523,7 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><CaptureInner /><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><CaptureInner /><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -1565,7 +1568,7 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><CaptureInner /><ToastProvider><FabricDesignEditor design={reopened} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><CaptureInner /><ToastProvider><ProtoFrameEditor design={reopened} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -1609,7 +1612,7 @@ const mountFabricEditorForCinta = async () => {
   await act(async () => {
     r = TR.create(
       <MemoryRouter initialEntries={['/admin/aset']}>
-        <StoreProvider><CaptureInner /><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+        <StoreProvider><CaptureInner /><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
       </MemoryRouter>,
       { createNodeMock: testNodeMock },
     )
@@ -1813,7 +1816,7 @@ test('fabric-fusion: editor yang di-mount dengan design=null lalu dibuka tidak c
     fabricStub.__resetLastCanvas?.()
     const renderEditor = (d: typeof design | null) => (
       <MemoryRouter initialEntries={['/admin/aset']}>
-        <StoreProvider><ToastProvider><FabricDesignEditor design={d} onClose={() => {}} /></ToastProvider></StoreProvider>
+        <StoreProvider><ToastProvider><ProtoFrameEditor design={d} onClose={() => {}} /></ToastProvider></StoreProvider>
       </MemoryRouter>
     )
     let r: any
@@ -2389,7 +2392,7 @@ test('proto-award Fase 3: awardInputFromRow + routing generateType + dedupe + DP
   assert.ok(noPhotoRes.failed[0]?.includes('Tidak ada foto'), 'stiker tanpa foto gagal beralasan terlihat')
 })
 
-test('proto-award: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan membuka editor award', async () => {
+test('editor Craft: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan membuka editor Craft', async () => {
   // Temuan uji live Fase 3 Tahap A 2026-12-11: baris hasil E-Sertifikat
   // di Aset Semua tidak punya tombol Edit (gerbang hanya Frame Peserta +
   // Poster Pemenang), jadi ProtoAwardEditor tidak bisa dibuka dari hasil
@@ -2398,10 +2401,11 @@ test('proto-award: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan membu
   const s = demoState()
   const alya = s.registrations.find((r) => r.childFullName === 'Alya Putri')!
   const winner = s.winners.find((w) => w.registrationId === alya.id)!
+  const certPsdKey = await saveArtwork(new Blob(['psd-uji']), 'data:image/vnd.adobe.photoshop;base64,cHNkLXVqaQ==')
   const certDesign: GeneratedDesign = {
     id: 'gen_cert_lama', eventId: 2, registrationId: alya.id,
     templateType: 'E_CERTIFICATE', variant: `cert-${alya.id}`,
-    title: 'Sertifikat Partisipasi — Alya Putri', pngKey: 'uji-cert-png', designId: 'sertifikat',
+    title: 'Sertifikat Partisipasi — Alya Putri', pngKey: 'uji-cert-png', psdKey: certPsdKey, psdStatus: 'ready', designId: 'sertifikat',
     createdAt: '2026-03-10T00:00:00.000Z',
   }
   const stickerDesigns: GeneratedDesign[] = ([
@@ -2442,10 +2446,10 @@ test('proto-award: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan membu
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
     const text = rootText(r.root)
-    assert.ok(text.includes('E-Sertifikat · mesin baru'), 'editor award sertifikat harus terbuka')
-    assert.ok(text.includes('Foto') && text.includes('Teks') && text.includes('Layer'), 'tab Foto/Teks/Layer editor award harus tampil')
-    assert.equal(text.includes('belum bisa diedit'), false, 'editor award tidak boleh menampilkan pesan belum bisa diedit')
-    assert.equal(text.includes('tidak punya foto'), false, 'sertifikat tanpa foto tetap bisa diedit')
+    const iframes = r.root.findAllByType('iframe')
+    assert.equal(iframes.length, 1, 'editor Craft (iframe) harus terbuka untuk sertifikat')
+    assert.ok(String(iframes[0].props.src).includes('craft/v1/index.html?embed=1'), 'iframe harus editor Craft embed')
+    assert.equal(text.includes('belum bisa diedit'), false, 'editor tidak boleh menampilkan pesan belum bisa diedit')
   } finally {
     if (r) act(() => { r.unmount() })
     resetDemo()
@@ -2538,12 +2542,13 @@ test('proto-grid Fase 3: gridInputFromRow + routing generateType + dedupe varian
   if (gridRows.length) assert.equal(gridRows[0].variant, 'grid-2')
 })
 
-test('proto-grid: hasil Grid 20 lama punya tombol Edit dan membuka editor grid', async () => {
+test('editor Craft: hasil Grid 20 lama punya tombol Edit dan membuka editor Craft', async () => {
   const s = demoState()
+  const gridPsdKey = await saveArtwork(new Blob(['psd-uji']), 'data:image/vnd.adobe.photoshop;base64,cHNkLXVqaQ==')
   const gridDesign: GeneratedDesign = {
     id: 'gen_grid_lama', eventId: 2,
     templateType: 'GRID_20_GOLDEN_TICKET',
-    title: '20 Golden Ticket', pngKey: 'uji-grid-png', designId: 'golden-ticket',
+    title: '20 Golden Ticket', pngKey: 'uji-grid-png', psdKey: gridPsdKey, psdStatus: 'ready', designId: 'golden-ticket',
     createdAt: '2026-03-10T00:00:00.000Z',
   }
   const state: AppState = { ...s, activeEventId: 2, generatedDesigns: [gridDesign] }
@@ -2566,8 +2571,9 @@ test('proto-grid: hasil Grid 20 lama punya tombol Edit dan membuka editor grid',
       await new Promise((resolve) => setTimeout(resolve, 1000))
     })
     const text = rootText(r.root)
-    assert.ok(text.includes('Grid 20 · mesin baru'), 'editor grid harus terbuka')
-    assert.ok(text.includes('Foto') && text.includes('Teks') && text.includes('Layer'), 'tab Foto/Teks/Layer editor grid harus tampil')
+    const iframes = r.root.findAllByType('iframe')
+    assert.equal(iframes.length, 1, 'editor Craft (iframe) harus terbuka untuk grid')
+    assert.ok(String(iframes[0].props.src).includes('craft/v1/index.html?embed=1'), 'iframe harus editor Craft embed')
     assert.equal(text.includes('belum bisa diedit'), false)
   } finally {
     if (r) act(() => { r.unmount() })
@@ -2662,12 +2668,13 @@ test('proto-banner Fase 3: bannerInputFromRow + baris per event + routing genera
   assert.equal(designs[0].psdStatus, 'ready', 'PSD banner menyusul jadi')
 })
 
-test('proto-banner: hasil banner lama punya tombol Edit dan membuka editor banner', async () => {
+test('editor Craft: hasil banner lama punya tombol Edit dan membuka editor Craft', async () => {
   const s = demoState()
+  const bannerPsdKey = await saveArtwork(new Blob(['psd-uji']), 'data:image/vnd.adobe.photoshop;base64,cHNkLXVqaQ==')
   const bannerDesign: GeneratedDesign = {
     id: 'gen_banner_lama', eventId: 2,
     templateType: 'MAIN_BANNER', variant: 'banner-2',
-    title: 'Banner Utama', pngKey: 'uji-banner-png', designId: 'banner',
+    title: 'Banner Utama', pngKey: 'uji-banner-png', psdKey: bannerPsdKey, psdStatus: 'ready', designId: 'banner',
     createdAt: '2026-03-10T00:00:00.000Z',
   }
   const state: AppState = { ...s, activeEventId: 2, generatedDesigns: [bannerDesign] }
@@ -2690,8 +2697,9 @@ test('proto-banner: hasil banner lama punya tombol Edit dan membuka editor banne
       await new Promise((resolve) => setTimeout(resolve, 1000))
     })
     const text = rootText(r.root)
-    assert.ok(text.includes('Banner Utama · mesin baru'), 'editor banner harus terbuka')
-    assert.ok(text.includes('Teks') && text.includes('Layer'), 'tab Teks/Layer editor banner harus tampil')
+    const iframes = r.root.findAllByType('iframe')
+    assert.equal(iframes.length, 1, 'editor Craft (iframe) harus terbuka untuk banner')
+    assert.ok(String(iframes[0].props.src).includes('craft/v1/index.html?embed=1'), 'iframe harus editor Craft embed')
     assert.equal(text.includes('belum bisa diedit'), false)
   } finally {
     if (r) act(() => { r.unmount() })
@@ -2724,7 +2732,7 @@ test('proto-poster: tab Foto punya kontrol Ganti foto eksplisit + foto pilihan i
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset-semua']}>
-            <StoreProvider><CaptureInner /><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><CaptureInner /><ToastProvider><ProtoPosterEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -3112,7 +3120,7 @@ test('editor progresif: pratinjau tampil begitu foto utama siap meski foto lain 
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -3162,7 +3170,7 @@ test('editor progresif: foto utama gagal menampilkan tombol coba-lagi, dan retry
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -3202,7 +3210,7 @@ test('live-edit: editor baru hanya menampilkan satu panel per tab', async () => 
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -3262,7 +3270,7 @@ test('live-edit: hierarki kanvas dominan — toolbar satu baris, kanvas fit utuh
       await act(async () => {
         r = TR.create(
           <MemoryRouter initialEntries={['/admin/aset']}>
-            <StoreProvider><ToastProvider><FabricDesignEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
+            <StoreProvider><ToastProvider><ProtoFrameEditor design={design} onClose={() => {}} /></ToastProvider></StoreProvider>
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
@@ -3309,7 +3317,7 @@ test('live-edit: hierarki kanvas dominan — toolbar satu baris, kanvas fit utuh
   })
 })
 
-test('live-edit: tombol Simpan nonaktif saat PSD desain masih pending', async () => {
+test('editor Craft: PSD desain masih pending = editor belum dibuka, pesan menunggu tampil', async () => {
   const { state, cinta } = gasModeEditorState()
   const design: GeneratedDesign = { ...editorDesignFor(cinta), psdStatus: 'pending' }
   await withPhotoFetch(() => ({ delayMs: 0, ok: true }), async () => {
@@ -3324,12 +3332,10 @@ test('live-edit: tombol Simpan nonaktif saat PSD desain masih pending', async ()
           </MemoryRouter>,
           { createNodeMock: testNodeMock },
         )
+        await new Promise((resolve) => setTimeout(resolve, 300))
       })
-      await waitEditorPreview(r, 15000)
-      const saveBtn = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan'))
-      assert.ok(saveBtn, 'tombol Simpan harus ada')
-      assert.equal(saveBtn.props.disabled, true, 'Simpan harus nonaktif saat PSD pending')
       assert.ok(rootText(r.root).includes('Menunggu PSD'), 'penanda menunggu PSD harus tampil')
+      assert.equal(r.root.findAllByType('iframe').length, 0, 'iframe editor Craft belum boleh dibuka saat PSD pending')
     } finally {
       if (r) act(() => { r.unmount() })
       resetDemo()
@@ -7949,7 +7955,34 @@ test('sinkron §B10: generateType Maroon memakai mesin prototipe — tanpa fetch
   }
 })
 
-test('sinkron §B10: generateType desain kustom memakai master upload (jalur lama) + PSD ber-Txt2', async () => {
+test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1'))
+  const participant = participantFromRow({
+    key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
+    title: 'Cinta Aulia \u00b7 Foto 1',
+    values: {
+      nama_anak: 'Cinta Aulia', nomor_peserta: '#001', kategori: 'BABY',
+      predikat_juara: 'Cinta Aulia', tema_event: 'Bebas',
+      usia: 'Usia : 1,5 th', domisili: 'Domisili : Surabaya', biaya_daftar: '20rbu',
+    },
+    photos: ['data:image/png;base64,AAAA'],
+  })
+  assert.equal(participant.nama, 'Cinta Aulia')
+  assert.equal(participant.nomor, '1', 'nomor mentah tanpa #/padding (editor mem-pad sendiri)')
+  assert.equal(participant.predikat, 'Cinta Aulia')
+  assert.equal(participant.tema, 'Bebas')
+  assert.equal(participant.biaya, '20rbu')
+  assert.equal(participant.fotoDataUrl, 'data:image/png;base64,AAAA')
+  const tokenMap = tokenMapFromMapping({
+    nama_anak: 'Nama Anak', nomor_peserta: 'Nomor', foto_2: 'Foto 2', foto_1: 'Foto 1',
+  })
+  assert.equal(tokenMap.nama, 'Nama Anak')
+  assert.equal(tokenMap.nomor, 'Nomor')
+  assert.equal(tokenMap.foto, 'Foto 1', 'foto_1 menang atas foto_2')
+  assert.equal(tokenMap.kategori, null, 'kunci tak terpetakan = null, bukan hilang')
+})
+
+test('sinkron \u00a7B10 + Craft: generateType desain kustom lewat bridge editor Craft (load/result/ack/done)', async () => {
   await withMasterFetch(async () => {
     resetDemo()
     const s = store.state
@@ -7964,26 +7997,83 @@ test('sinkron §B10: generateType desain kustom memakai master upload (jalur lam
     }
     const rows = buildRowsDetailed(s, 3, 'PARTICIPANT_FRAME').rows
     const row = rows.find((r) => r.registrationId === cinta.id)!
-    const saved: GeneratedDesign[] = []
-    const res = await generateType(template, [row], (d) => { saved.push(d); act(() => store.saveGeneratedDesign(d)) }, () => {}, { actor: 'penguji' })
-    assert.deepEqual(res.failed, [], 'generate desain kustom tidak boleh gagal')
-    assert.equal(saved.length, 1)
-    assert.equal(saved[0].designId, 'custom-biru')
-    assert.equal(saved[0].designLabel, 'Biru Langit')
-    const ready = await waitForDesignPsd(saved[0].id)
-    assert.equal(ready.psdStatus, 'ready')
-    assert.ok(ready.psdKey, 'psdKey harus terisi')
-    // PSD hasil jalur master-upload harus punya Txt2 (teks bisa diedit
-    // di Procraft/Photopea seperti PSD mesin prototipe).
-    const psdDataUrl = await resolveArtwork(ready.psdKey)
-    assert.ok(psdDataUrl?.startsWith('data:image/vnd.adobe.photoshop;base64,'), 'PSD harus tersimpan sebagai data URL')
-    const psdBytes = Buffer.from(psdDataUrl!.split(',')[1], 'base64')
-    const psdBuffer = psdBytes.buffer.slice(psdBytes.byteOffset, psdBytes.byteOffset + psdBytes.byteLength) as ArrayBuffer
-    const psd = readPsd(psdBuffer)
-    const nameLayer = (psd.children ?? []).find((l) => l.name === 'nama_anak')
-    assert.ok(nameLayer?.text, 'layer nama_anak harus ada sebagai teks')
-    assert.equal(nameLayer!.text!.text, 'Cinta Aulia', 'nilai teks harus data asli pendaftar')
-    assert.ok((nameLayer as unknown as { engineData?: string }).engineData, 'layer teks harus punya Txt2 (engineData)')
+
+    // Fake editor Craft di iframe: ready -> terima load -> loaded ->
+    // progress -> result -> tunggu ack -> done. Memverifikasi sisi React
+    // bridge (protokol + backpressure); render PSD-nya sendiri diuji di
+    // editor statisnya.
+    const g = globalThis as any
+    const prevWindow = g.window
+    const prevCreateElement = g.document.createElement
+    const prevAppendChild = g.document.body.appendChild
+    const listeners = new Set<(e: any) => void>()
+    const received: any[] = []
+    let iframeEl: any
+    const dispatch = (data: any) => {
+      for (const cb of [...listeners]) cb({ data, origin: 'http://localhost', source: iframeEl.contentWindow })
+    }
+    g.window = {
+      location: { href: 'http://localhost/', origin: 'http://localhost' },
+      addEventListener: (_t: string, cb: any) => listeners.add(cb),
+      removeEventListener: (_t: string, cb: any) => listeners.delete(cb),
+    }
+    g.document.createElement = (tag: string) => {
+      if (tag !== 'iframe') return prevCreateElement(tag)
+      iframeEl = {
+        style: {}, src: '', title: '',
+        setAttribute() {}, remove() {},
+        contentWindow: {
+          postMessage: (msg: any) => {
+            received.push(msg)
+            if (msg.type === 'laksha:load') {
+              setTimeout(() => {
+                dispatch({ type: 'laksha:loaded', requestId: msg.requestId, info: {}, tokens: {} })
+                dispatch({ type: 'laksha:progress', requestId: msg.requestId, done: 1, total: 1, title: row.title })
+                dispatch({
+                  type: 'laksha:result', requestId: msg.requestId, index: 0,
+                  pngBlob: new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (ch) => ch.charCodeAt(0))], { type: 'image/png' }),
+                  psdBytes: msg.psdBytes,
+                })
+              }, 0)
+            } else if (msg.type === 'laksha:ack') {
+              const load = received.find((m) => m.type === 'laksha:load')
+              setTimeout(() => dispatch({ type: 'laksha:done', requestId: load.requestId, count: 1 }), 0)
+            }
+          },
+        },
+      }
+      return iframeEl
+    }
+    g.document.body.appendChild = () => {
+      setTimeout(() => dispatch({ type: 'laksha:ready', version: 1 }), 0)
+    }
+    try {
+      const saved: GeneratedDesign[] = []
+      const res = await generateType(template, [row], (d) => { saved.push(d); act(() => store.saveGeneratedDesign(d)) }, () => {}, { actor: 'penguji' })
+      assert.deepEqual(res.failed, [], 'generate desain kustom lewat Craft tidak boleh gagal')
+      assert.equal(res.files.length, 1, 'satu PNG masuk daftar ZIP')
+      assert.equal(res.psdPending, false, 'PNG+PSD jadi bersamaan dari editor Craft')
+      assert.equal(saved.length, 1)
+      assert.equal(saved[0].designId, 'custom-biru')
+      assert.equal(saved[0].designLabel, 'Biru Langit')
+      assert.equal(saved[0].psdStatus, 'ready')
+      assert.ok(saved[0].psdKey, 'psdKey harus terisi')
+      const load = received.find((m) => m.type === 'laksha:load')
+      assert.ok(load, 'pesan laksha:load harus terkirim ke editor')
+      assert.equal(load.mode, 'generate')
+      assert.ok(load.psdBytes.byteLength > 0, 'byte master terkirim')
+      assert.equal(load.participants.length, 1)
+      assert.equal(load.participants[0].nama, 'Cinta Aulia')
+      assert.equal(load.participants[0].nomor, '1', 'nomor mentah tanpa #/padding')
+      assert.ok(load.tokenMap && 'nama' in load.tokenMap, 'tokenMap terkirim')
+      assert.ok(received.some((m) => m.type === 'laksha:ack' && m.index === 0), 'ack backpressure terkirim sesudah hasil tersimpan')
+      const psdDataUrl = await resolveArtwork(saved[0].psdKey)
+      assert.ok(psdDataUrl?.startsWith('data:image/vnd.adobe.photoshop;base64,'), 'PSD hasil editor tersimpan sebagai data URL')
+    } finally {
+      g.window = prevWindow
+      g.document.createElement = prevCreateElement
+      g.document.body.appendChild = prevAppendChild
+    }
   })
 })
 
@@ -8360,7 +8450,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v103'), 'CACHE sw.js belum naik ke v103')
+  assert.ok(sw.includes('laksha-tuah-v104'), 'CACHE sw.js belum naik ke v104')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10992,7 +11082,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v103'), 'CACHE sw.js belum naik ke v103')
+  assert.ok(sw.includes('laksha-tuah-v104'), 'CACHE sw.js belum naik ke v104')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -11114,13 +11204,13 @@ test('folder peserta: 30 hasil masuk folder peserta yang sama, bukan folder dobe
   }
 })
 
-test('editor blank: pendaftaran tidak ditemukan menampilkan pesan + coba lagi, bukan layar kosong', async () => {
+test('editor Craft: pendaftaran tidak ditemukan menampilkan error jelas + coba lagi, bukan layar kosong', async () => {
   const state = demoState()
   remountWith(state)
   const design: GeneratedDesign = {
     id: 'gen_edo', eventId: state.events[0].id, registrationId: 'reg-tidak-ada-di-state',
     templateType: 'PARTICIPANT_FRAME', variant: 'reg-tidak-ada-di-state-foto-1',
-    title: 'Edo · Foto 1', pngKey: 'uji-png', designId: 'pink',
+    title: 'Edo \u00b7 Foto 1', pngKey: 'uji-png', designId: 'pink',
     createdAt: '2026-03-02T00:00:00.000Z',
   }
   let r: any
@@ -11132,12 +11222,20 @@ test('editor blank: pendaftaran tidak ditemukan menampilkan pesan + coba lagi, b
         </MemoryRouter>,
         { createNodeMock: testNodeMock },
       )
-      await new Promise((resolve) => setTimeout(resolve, 300))
     })
-    const text = rootText(r.root)
-    assert.ok(text.includes('Edit — Edo · Foto 1'), 'judul editor tampil')
-    assert.ok(/tidak ditemukan|Menyiapkan editor/.test(text), `editor harus menjelaskan keadaan, bukan blank. Teks: ${text.slice(0, 300)}`)
+    // PSD belum ada + baris asli tidak terbangun -> error tampil (bukan blank).
+    const deadline = Date.now() + 10000
+    let text = ''
+    for (;;) {
+      text = rootText(r.root)
+      if (text.includes('Coba lagi')) break
+      if (Date.now() > deadline) break
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)) })
+    }
+    assert.ok(text.includes('Edo \u00b7 Foto 1'), 'judul editor tampil')
+    assert.ok(/tidak bisa dibangun|tidak ditemukan/.test(text), `editor harus menjelaskan keadaan, bukan blank. Teks: ${text.slice(0, 300)}`)
     assert.ok(text.includes('Coba lagi'), 'harus ada tombol coba lagi')
+    assert.ok(text.includes('Tutup'), 'harus ada tombol tutup')
   } finally {
     if (r) act(() => { r.unmount() })
     resetDemo()
@@ -12486,7 +12584,7 @@ test('snap ala canva: nempel tengah kanvas + tepi elemen lain', () => {
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {
   assert.ok(WEBAPP_REVISION >= 2026121604)
   assert.equal(CHANGELOG[0].scope, 'webapp')
-  assert.equal(latestChangelogByScope('apk')?.version, 'APK 2.4.3')
+  assert.equal(latestChangelogByScope('apk')?.version, 'APK 2.4.4')
   assert.ok(latestChangelogByScope('backend'), 'ada catatan backend')
   assert.equal(new Set(CHANGELOG.map((e) => e.id)).size, CHANGELOG.length, 'id catatan unik')
 })

@@ -10,18 +10,13 @@ import {
   saveEditedDesign, FABRIC_HANDLE_SIZE, FABRIC_TOUCH_SIZE,
 } from '../lib/designEdit'
 import { effectiveTemplate, loadRenderSetup, renderRowPng, templateHasMaster } from '../lib/assetGenerator'
-import { designById, designEngine, designLabelFor, designForTemplate, visibleDesignsForType } from '../assets/masterPsd'
+import { designLabelFor, designForTemplate, visibleDesignsForType } from '../assets/masterPsd'
 import { getEvent, padNumber } from '../lib/utils'
 import { fetchPhotoDataUrlTimed, PHOTO_LOAD_TIMEOUT_MS } from '../lib/gasPhoto'
 import type { AppState, DesignEdit, EventTemplate, GeneratedDesign, PhotoFit, Registration } from '../types'
-import { ProtoFrameEditor } from './ProtoFrameEditor'
-import { ProtoPosterEditor } from './ProtoPosterEditor'
-import { ProtoAwardEditor } from './ProtoAwardEditor'
 import { isAwardType } from '../lib/protoEngine/awardDesign'
-import { ProtoGridEditor } from './ProtoGridEditor'
-import { isGridType } from '../lib/protoEngine/gridDesign'
-import { ProtoBannerEditor } from './ProtoBannerEditor'
 import { EditorRegMissing } from './EditorRegMissing'
+import { CraftDesignEditor } from './CraftDesignEditor'
 import { EditorSheet, EditorTabBar } from './CanvaToolbar'
 import { isBannerType } from '../lib/protoEngine/bannerDesign'
 
@@ -37,90 +32,20 @@ interface FabricDesignEditorProps {
 type EditorTab = 'foto' | 'posisi' | 'varian' | 'teks'
 
 /**
- * Router editor (Fase 1, 2026-12-10): Frame Peserta → mesin prototipe
- * (ProtoFrameEditor); Poster Pemenang bawaan → ProtoPosterEditor (Fase 2);
- * desain hasil upload → implementasi fusi lama di bawah.
- * §B10/D5: Frame Peserta memakai ProtoFrameEditor HANYA bila desain yang
- * diedit adalah desain bawaan (Maroon/Pink). Desain hasil upload master
- * PSD dibuka di editor lama — mesin prototipe tidak membaca master, jadi
- * membuka desain master di sana akan me-render ulang sebagai frame
- * prototipe saat disimpan. Props/perilaku luar tidak berubah.
+ * Router editor (2026-12-17): SEMUA desain kini dibuka di editor Craft
+ * (CraftDesignEditor — iframe editor statis craft/v1, PSD desain dimuat
+ * lewat bridge laksha:*), apa pun jenis/variannya: desain bawaan proto,
+ * desain master/custom, grid, banner. Props/perilaku luar tidak berubah.
+ *
+ * Editor lama (ProtoFrameEditor/ProtoPosterEditor/ProtoAwardEditor/
+ * ProtoGridEditor/ProtoBannerEditor dan FabricDesignEditorLegacy di
+ * bawah) TETAP ada di kode sebagai cadangan, tetapi TIDAK dirutekan lagi
+ * dari sini. FabricDesignEditorLegacy sengaja dipertahankan utuh di file
+ * ini (beserta ekspor yang dipakai test) supaya cadangan itu nyata, bukan
+ * sekadar nama.
  */
 export function FabricDesignEditor(props: FabricDesignEditorProps) {
-  const { state } = useStore()
-  // Fase 2: Poster Pemenang desain bawaan → editor mesin prototipe;
-  // desain hasil upload tetap editor lama (master + mapping).
-  if (props.design?.templateType === 'WINNER_SINGLE_FRAME') {
-    const event = getEvent(state.events, props.design.eventId)
-    const template = effectiveTemplate(event, 'WINNER_SINGLE_FRAME')
-    const editDefaults = resolveEditDefaults(state, props.design)
-    const designId = editDefaults.designId ?? props.design.designId
-    const design = designById('WINNER_SINGLE_FRAME', designId, template?.layoutConfig)
-      ?? (template ? designForTemplate(template) : undefined)
-    if (!design || designEngine(design) === 'proto') {
-      return <ProtoPosterEditor {...props} />
-    }
-    return <FabricDesignEditorLegacy {...props} />
-  }
-  // Fase 3 Tahap A: E-Sertifikat + Stiker Piala desain bawaan → editor
-  // mesin prototipe; desain hasil upload tetap editor lama.
-  if (props.design && isAwardType(props.design.templateType)) {
-    const type = props.design.templateType
-    const event = getEvent(state.events, props.design.eventId)
-    const template = effectiveTemplate(event, type)
-    const editDefaults = resolveEditDefaults(state, props.design)
-    const designId = editDefaults.designId ?? props.design.designId
-    const design = designById(type, designId, template?.layoutConfig)
-      ?? (template ? designForTemplate(template) : undefined)
-    if (!design || designEngine(design) === 'proto') {
-      return <ProtoAwardEditor {...props} />
-    }
-    return <FabricDesignEditorLegacy {...props} />
-  }
-  // Fase 3 Tahap B: Grid 20 desain bawaan → editor mesin prototipe;
-  // desain hasil upload tetap editor lama (belum bisa diedit di sana —
-  // editor legacy mengasumsikan satu pendaftaran).
-  if (props.design && isGridType(props.design.templateType)) {
-    const type = props.design.templateType
-    const event = getEvent(state.events, props.design.eventId)
-    const template = effectiveTemplate(event, type)
-    const editDefaults = resolveEditDefaults(state, props.design)
-    const designId = editDefaults.designId ?? props.design.designId
-    const design = designById(type, designId, template?.layoutConfig)
-      ?? (template ? designForTemplate(template) : undefined)
-    if (!design || designEngine(design) === 'proto') {
-      return <ProtoGridEditor {...props} />
-    }
-    return <FabricDesignEditorLegacy {...props} />
-  }
-  // Fase 3 Tahap C: banner/slide desain bawaan → editor mesin
-  // prototipe; desain hasil upload tetap editor lama.
-  if (props.design && isBannerType(props.design.templateType)) {
-    const type = props.design.templateType
-    const event = getEvent(state.events, props.design.eventId)
-    const template = effectiveTemplate(event, type)
-    const editDefaults = resolveEditDefaults(state, props.design)
-    const designId = editDefaults.designId ?? props.design.designId
-    const design = designById(type, designId, template?.layoutConfig)
-      ?? (template ? designForTemplate(template) : undefined)
-    if (!design || designEngine(design) === 'proto') {
-      return <ProtoBannerEditor {...props} />
-    }
-    return <FabricDesignEditorLegacy {...props} />
-  }
-  if (props.design?.templateType === 'PARTICIPANT_FRAME') {
-    const event = getEvent(state.events, props.design.eventId)
-    const template = effectiveTemplate(event, 'PARTICIPANT_FRAME')
-    const editDefaults = resolveEditDefaults(state, props.design)
-    const designId = editDefaults.designId ?? props.design.designId
-    const design = designById('PARTICIPANT_FRAME', designId, template?.layoutConfig)
-      ?? (template ? designForTemplate(template) : undefined)
-    if (!design || designEngine(design) === 'proto') {
-      return <ProtoFrameEditor {...props} />
-    }
-    return <FabricDesignEditorLegacy {...props} />
-  }
-  return <FabricDesignEditorLegacy {...props} />
+  return <CraftDesignEditor {...props} />
 }
 
 /**
@@ -143,7 +68,9 @@ export function FabricDesignEditor(props: FabricDesignEditorProps) {
  * Zoom boleh di bawah 100% sampai foto terlihat utuh (lantai
  * minZoomForFit dari ukuran asli foto + kotak foto).
  */
-function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEditorProps) {
+// Cadangan (tidak dirutekan sejak 2026-12-17 — lihat router di atas);
+// diekspor supaya tetap terkompilasi/teruji sebagai cadangan nyata.
+export function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDesignEditorProps) {
   const { state, saveGeneratedDesign, gasRefreshing } = useStore()
   const toast = useToast()
   const [edit, setEdit] = useState<DesignEdit>(() => (design ? resolveEditDefaults(state, design) : {}))

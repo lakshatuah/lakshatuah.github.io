@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121709
+export const WEBAPP_REVISION = 2026121710
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-editor-craft",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Editor desain kini mesin Craft: edit dan generate master lewat editor baru",
+    items: [
+      "Tombol Edit pada semua hasil generate kini membuka editor Craft layar penuh: PSD desain dimuat apa adanya (layer teks tetap hidup), simpan mengganti PNG+PSD desain itu juga tanpa unduh-unggah manual.",
+      "Generate desain master/hasil upload kini dirender editor Craft dari master PSD + pemetaan tokennya, mengembalikan PNG dan PSD editable bersamaan; desain bawaan tetap memakai mesin desain kode seperti sebelumnya.",
+      "Desain lama yang PSD-nya belum ada dibuatkan PSD-nya sekali saat pertama dibuka untuk diedit, lalu langsung bisa diedit di editor Craft.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-full-satu-layar",
     date: "2026-12-17",

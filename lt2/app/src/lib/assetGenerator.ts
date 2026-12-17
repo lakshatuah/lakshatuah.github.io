@@ -1,8 +1,9 @@
 import type { AppState, ContestEvent, DesignEdit, EventTemplate, GeneratedDesign, PhotoFit, Prize, Registration, TemplateType, TextKey, Winner } from '../types'
-import { resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetStore'
+import { resolveArtwork } from './assetStore'
 import { recordAssetEvent } from './assetAudit'
-import { downloadZip, withDpi } from './canvasEngine'
-import { generatePsd, loadMasterPsd, photoBoxOf, readPsdLayers, renderPsdPngFromParsedDetailed, type PsdRenderDetail } from './psdEngine'
+import { downloadZip } from './canvasEngine'
+import { loadMasterPsd, photoBoxOf, readPsdLayers, renderPsdPngFromParsedDetailed, type PsdRenderDetail } from './psdEngine'
+import { generateCraftRows } from './craftEngine'
 import { generateFrameRows } from './protoEngine/generateFrame'
 import { generatePosterRows } from './protoEngine/generatePoster'
 import { generateAwardRows } from './protoEngine/generateAward'
@@ -14,7 +15,7 @@ import { isBannerType } from './protoEngine/bannerDesign'
 import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, PosterArtworkLoader } from './protoEngine/render'
 import { BUNDLED_MASTER_FILES, bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, isBundledAssetKey, loadBundledMasterBytes } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
-import { bytesToDataUrl, formatBiayaRibu, getEvent, isApprovedStatus, padNumber, uid } from './utils'
+import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
 
 /**
  * true bila template bisa dipakai generate: punya master kustom yang
@@ -508,14 +509,20 @@ export const generateType = async (
   onProgress: (done: number, total: number, title: string) => void,
   opts: GenerateTypeOptions = {},
 ): Promise<GenerateTypeResult> => {
-  // Fase 1 (2026-12-10): Frame Peserta memakai mesin prototipe
-  // (generateFrameRows) — tanpa master PSD, tanpa loadRenderSetup.
-  // 14 jenis lain tetap jalur lama di bawah.
+  // Mesin editor Craft (2026-12-17): jalur master/custom di bawah kini
+  // digenerate editor Craft (generateCraftRows, bridge iframe) yang
+  // mengembalikan PNG+PSD Txt2 bersamaan — synthesizeTxt2 jalur lama
+  // tidak relevan lagi di sana (editor selalu Txt2).
+  // Jalur proto bawaan (generateFrameRows dkk) TETAP untuk desain kode
+  // bawaan: desain itu dibangun dari kode (bukan master PSD) dan PSD-nya
+  // sudah Txt2 dari writer prototipe, jadi tidak lewat Craft.
+  // Fase 1 (2026-12-10): Frame Peserta desain bawaan memakai mesin
+  // prototipe (generateFrameRows) — tanpa master PSD, tanpa loadRenderSetup.
   // §B10 (sinkron, 2026-12-10): mesin prototipe HANYA untuk desain bawaan
-  // Maroon/Pink. Desain hasil upload master PSD dirutekan ke jalur mesin
-  // lama di bawah — mesin baru dibangun dari kode dan tidak membaca master
-  // PSD, jadi generate dari master upload hanya bisa lewat generatePsd +
-  // master itu + mapping-nya. loadRenderSetup menurunkan master dari
+  // Maroon/Pink. Desain hasil upload master PSD dirutekan ke jalur master/custom
+  // di bawah — mesin baru dibangun dari kode dan tidak membaca master
+  // PSD, jadi generate dari master upload hanya bisa lewat editor Craft
+  // + master itu + mapping-nya. loadRenderSetup menurunkan master dari
   // desain aktif (designForTemplate), bukan dari photopea saja.
   if (template.templateType === 'PARTICIPANT_FRAME') {
     const activeDesign = designForTemplate(template)
@@ -528,7 +535,7 @@ export const generateType = async (
   }
   // Fase 2 (2026-12-11): Poster Pemenang desain bawaan memakai mesin
   // prototipe (generatePosterRows, artwork ekstraksi + arc di kode).
-  // Desain hasil upload tetap jalur lama di bawah (master + mapping).
+  // Desain hasil upload tetap jalur master/custom di bawah (editor Craft).
   if (template.templateType === 'WINNER_SINGLE_FRAME') {
     const activeDesign = designForTemplate(template)
     if (activeDesign && designEngine(activeDesign) === 'proto') {
@@ -537,7 +544,7 @@ export const generateType = async (
   }
   // Fase 3 Tahap A (2026-12-11): E-Sertifikat + Stiker Piala desain
   // bawaan memakai mesin prototipe (generateAwardRows). Desain hasil
-  // upload tetap jalur lama di bawah (master + mapping).
+  // upload tetap jalur master/custom di bawah (editor Craft).
   if (isAwardType(template.templateType)) {
     const activeDesign = designForTemplate(template)
     if (activeDesign && designEngine(activeDesign) === 'proto') {
@@ -555,131 +562,17 @@ export const generateType = async (
   }
   // Fase 3 Tahap C (2026-12-11): banner/slide desain bawaan memakai
   // mesin prototipe (generateBannerRows) — 15/15 tipe bawaan kini di
-  // mesin baru. Desain hasil upload tetap jalur lama di bawah.
+  // mesin baru. Desain hasil upload tetap jalur master/custom di bawah (editor Craft).
   if (isBannerType(template.templateType)) {
     const activeDesign = designForTemplate(template)
     if (activeDesign && designEngine(activeDesign) === 'proto') {
       return generateBannerRows(template, rows, onSave, onProgress, opts)
     }
   }
-  const actor = opts.actor ?? 'staf'
-  const setup = await loadRenderSetup(template)
-  const { masterBytes, mapping, slots } = setup
-  const activeDesignId = setup.designId
-  const activeDesignLabel = setup.designLabel
-  const files: { name: string; dataUrl: string }[] = []
-  const failed: string[] = []
-  const warnings: string[] = []
-  const designByRow: Array<GeneratedDesign | undefined> = []
-
-  // Fase 1 (ditunggu): render PNG lokal per baris → langsung jadi ZIP.
-  // A7: per baris try/catch — satu baris gagal TIDAK menggagalkan batch;
-  // tiap kegagalan dicatat dengan alasan (bukan hanya judul).
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]
-    onProgress(i + 1, rows.length, row.title)
-    try {
-      // Foto wajib untuk frame/poster/stiker; sertifikat boleh tanpa foto
-      // (foto hanya hiasan bila template punya slot foto).
-      const photoRequired = template.templateType !== 'E_CERTIFICATE'
-      if (photoRequired && !row.photos.some(Boolean) && slots.length > 0) {
-        throw new Error('Tidak ada foto untuk baris ini — lewati, jangan render poster kosong.')
-      }
-      const detail = await renderRowPng(setup, template, row)
-      let pngDataUrl = detail.dataUrl
-      if (template.templateType.startsWith('TROPHY_STICKER')) pngDataUrl = withDpi(pngDataUrl, 300)
-      for (const layer of detail.blankedLayers) {
-        warnings.push(`${row.title}: layer '${layer}' tidak terpetakan — dikosongkan (bukan data contoh).`)
-      }
-      for (const layer of detail.unsolidLayers) {
-        warnings.push(`${row.title}: latar layer '${layer}' tidak solid — mungkin tersisa bayangan kotak tipis.`)
-      }
-      for (const warning of detail.fontWarnings) warnings.push(`${row.title}: ${warning}`)
-      const pngBytes = Uint8Array.from(atob(pngDataUrl.split(',')[1]), (ch) => ch.charCodeAt(0))
-      files.push({ name: `${String(i + 1).padStart(3, '0')}-${row.title.replace(/[^a-z0-9]+/gi, '-')}.png`, dataUrl: pngDataUrl })
-      const pngKey = await saveArtwork(new Blob([pngBytes], { type: 'image/png' }), pngDataUrl)
-      const design: GeneratedDesign = {
-        id: uid('gen'), eventId: template.eventId, registrationId: row.registrationId,
-        templateType: template.templateType, variant: row.variant, title: row.title,
-        designId: activeDesignId, designLabel: activeDesignLabel,
-        pngKey,
-        // A11: pelaku + status PSD (menyusul) tercatat di desain.
-        generatedBy: actor,
-        psdStatus: 'pending',
-        ...(opts.edit ? { edit: opts.edit } : {}),
-        createdAt: new Date().toISOString(),
-      }
-      designByRow[i] = design
-      // A2/A3: metadata hasil generate disimpan tahan hidrasi (bukan blob).
-      saveGeneratedDesignMeta({
-        key: pngKey, kind: 'png', eventId: template.eventId, registrationId: row.registrationId,
-        templateType: template.templateType, variant: row.variant, title: row.title, createdAt: design.createdAt,
-        designId: activeDesignId, designLabel: activeDesignLabel,
-        ...(opts.edit ? { edit: opts.edit } : {}),
-      })
-      onSave(design)
-      recordAssetEvent({
-        actor, action: 'GENERATE_PNG', templateType: template.templateType,
-        registrationId: row.registrationId, title: row.title, result: 'sukses',
-      })
-    } catch (err) {
-      // A8: baris gagal TIDAK masuk ZIP dan TIDAK masuk `files`.
-      designByRow[i] = undefined
-      const reason = err instanceof Error ? err.message : 'Gagal generate.'
-      failed.push(`${row.title} — ${reason}`)
-      recordAssetEvent({
-        actor, action: 'GENERATE_GAGAL', templateType: template.templateType,
-        registrationId: row.registrationId, title: row.title, result: 'gagal', detail: reason,
-      })
-    }
-  }
-
-  // Fase 2 (latar belakang, tidak menghambat ZIP): PSD editable per baris yang
-  // berhasil; begitu jadi, desain yang sama disimpan ulang dengan psdKey.
-  // A11: tidak lagi fire-and-forget tanpa jejak — tiap hasil PSD dicatat,
-  // dan statusnya ditulis kembali ke desain (pending → ready/failed).
-  // §B10: PSD jalur frame kustom disintesis Txt2-nya supaya teksnya bisa
-  // diedit di Procraft/Photopea seperti PSD mesin prototipe; jalur lama
-  // lain tidak berubah (tetap invalidateTextLayers:true).
-  const synthesizeTxt2 = template.templateType === 'PARTICIPANT_FRAME' && !!designForTemplate(template)?.custom
-  const psdPending = designByRow.some((d) => !!d)
-  if (psdPending) {
-    void (async () => {
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[i]
-        const design = designByRow[i]
-        if (!design) continue
-        try {
-          const { values } = buildPsdValues(row, mapping)
-          const photos = buildPsdPhotos(row, slots)
-          const psdBytes = await generatePsd(masterBytes, values, photos, { fontOverrides: template.layoutConfig?.layerFonts, synthesizeTxt2 })
-          const psdDataUrl = bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop')
-          const psdKey = await saveArtwork(new Blob([psdBytes], { type: 'image/vnd.adobe.photoshop' }), psdDataUrl)
-          saveGeneratedDesignMeta({
-            key: psdKey, kind: 'psd', eventId: template.eventId, registrationId: row.registrationId,
-            templateType: template.templateType, variant: row.variant, title: row.title, createdAt: design.createdAt,
-            designId: activeDesignId, designLabel: activeDesignLabel,
-            ...(opts.edit ? { edit: opts.edit } : {}),
-          })
-          onSave({ ...design, psdKey, psdStatus: 'ready' })
-          recordAssetEvent({
-            actor, action: 'GENERATE_PSD', templateType: template.templateType,
-            registrationId: row.registrationId, title: row.title, result: 'sukses',
-          })
-        } catch (err) {
-          // PSD menyusul gagal untuk baris ini — PNG-nya sudah ada, jangan
-          // gagalkan ZIP; tetapi statusnya dicatat, bukan ditelan diam-diam.
-          onSave({ ...design, psdStatus: 'failed' })
-          recordAssetEvent({
-            actor, action: 'PSD_GAGAL', templateType: template.templateType,
-            registrationId: row.registrationId, title: row.title, result: 'gagal',
-            detail: err instanceof Error ? err.message : 'Gagal generate PSD.',
-          })
-        }
-      }
-    })()
-  }
-  return { files, failed, psdPending, warnings }
+  // Jalur master/custom: editor Craft me-render PNG+PSD per baris dari
+  // master PSD + mapping (lihat craftEngine.generateCraftRows untuk pola
+  // simpan/audit/ZIP yang sama persis dengan jalur lama).
+  return generateCraftRows(template, rows, onSave, onProgress, opts)
 }
 
 export const downloadTypeZip = async (type: TemplateType, files: { name: string; dataUrl: string }[]) => {
