@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fabric } from 'fabric'
 import {
   ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, FlipHorizontal2, GripVertical, Image as ImageIcon,
-  AlignCenterHorizontal, AlignCenterVertical, Bold, Copy, Italic, Layers, Loader2, Lock, LockOpen, Minus, MoreVertical, Move, Palette, Plus, Redo2, RotateCcw, RotateCw, Shapes, Trash2,
+  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, Bold, Copy, Crop, Italic, Layers, Loader2, Lock, LockOpen, Minus, MoreVertical, Move, Palette, Plus, Redo2, RotateCcw, RotateCw, Shapes, Trash2,
   Star, Type, Undo2, Upload, Wand2,
 } from 'lucide-react'
 import { useStore } from '../store/store'
@@ -46,7 +46,8 @@ import { buildProtoPsd, defaultCreateCanvas, renderLayerCanvas, trimLayer } from
 import { createProtoFrame, exportProtoPng, loadPhotoImage, minZoomForPhoto, transformToPhotoFit } from '../lib/protoEngine/render'
 import { importPsdToFrame } from '../lib/protoEngine/importPsd'
 import { makeFrameInfo } from '../lib/protoEngine/frameInfo'
-import { computeSnap, type SnapGuide } from '../lib/protoEngine/snapGuides'
+import { attachCanvaCanvas, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
+import { CropBar } from './CanvaToolbar'
 
 interface ProtoFrameEditorProps {
   /** Desain yang diedit; null = editor tertutup. */
@@ -159,7 +160,8 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   const photoSourcesRef = useRef<Record<string, string>>({})
   const importInputRef = useRef<HTMLInputElement | null>(null)
   /** Garis panduan snap yang sedang tampil (ala Canva). */
-  const guidesRef = useRef<SnapGuide[]>([])
+  const canvaRef = useRef<CanvaCanvasHandle | null>(null)
+  const [cropMode, setCropMode] = useState(false)
   const stickerInputRef = useRef<HTMLInputElement | null>(null)
   const [rebuildNonce, setRebuildNonce] = useState(0)
   /** Naik saat user menekan Coba lagi pada keadaan pendaftaran hilang. */
@@ -394,56 +396,14 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
         handleRef.current = h
         builtForDesignRef.current = designId ?? null
         lastDocRef.current = captureFrameDoc(h)
-        const onSelect = (e: fabric.IEvent) => {
-          if (e.target) setSelectedKey(unitKeyForObj(h, e.target))
-        }
-        h.canvas.on('selection:created', onSelect)
-        h.canvas.on('selection:updated', onSelect)
-        h.canvas.on('selection:cleared', () => { setSelectedKey(null); guidesRef.current = [] })
-        h.canvas.on('object:modified', () => { guidesRef.current = []; commit() })
-        // Snap ala Canva: geser elemen nempel ke tengah kanvas dan
-        // tepi/tengah elemen lain + garis panduan selama nempel.
-        h.canvas.on('object:moving', (e: fabric.IEvent) => {
-          const target = e.target
-          if (!target || target.lockMovementX) return
-          const box = target.getBoundingRect(true, true)
-          const targets = [{ left: 0, top: 0, width: FRAME_W, height: FRAME_H }]
-          for (const o of h.canvas.getObjects()) {
-            if (o === target || o.visible === false || o.selectable === false) continue
-            targets.push(o.getBoundingRect(true, true))
-          }
-          const snap = computeSnap(box, targets)
-          if (snap.dx || snap.dy) {
-            target.set({ left: (target.left ?? 0) + snap.dx, top: (target.top ?? 0) + snap.dy })
-            target.setCoords()
-          }
-          guidesRef.current = snap.guides
-        })
-        h.canvas.on('mouse:up', () => { guidesRef.current = []; h.canvas.requestRenderAll() })
-        h.canvas.on('after:render', (e: fabric.IEvent) => {
-          const ctx = (e as unknown as { ctx?: CanvasRenderingContext2D }).ctx ?? h.canvas.getContext()
-          if (!ctx || guidesRef.current.length === 0) return
-          const zoom = h.canvas.getZoom()
-          ctx.save()
-          ctx.strokeStyle = '#c2185b'
-          ctx.lineWidth = 1.5 / zoom
-          ctx.setLineDash([8 / zoom, 6 / zoom])
-          for (const g of guidesRef.current) {
-            ctx.beginPath()
-            if (g.axis === 'x') { ctx.moveTo(g.at, 0); ctx.lineTo(g.at, FRAME_H) }
-            else { ctx.moveTo(0, g.at); ctx.lineTo(FRAME_W, g.at) }
-            ctx.stroke()
-          }
-          ctx.restore()
-        })
-        // Ketuk dua kali teks = langsung ketik di kanvas (ala Canva).
-        h.canvas.on('mouse:dblclick', (e: fabric.IEvent) => {
-          const t = e.target as fabric.Textbox | undefined
-          if (t && isTextObj(t) && typeof t.enterEditing === 'function') {
-            h.canvas.setActiveObject(t)
-            t.enterEditing()
-            t.selectAll()
-          }
+        canvaRef.current = attachCanvaCanvas(h.canvas, {
+          width: FRAME_W, height: FRAME_H,
+          onSelect: (obj) => setSelectedKey(unitKeyForObj(h, obj)),
+          onClear: () => { setSelectedKey(null); setCropMode(false) },
+          onModified: () => commit(),
+          isPhoto: (obj) => obj === h.photo,
+          isText: (obj) => isTextObj(obj),
+          onDblClickPhoto: () => { setSelectedKey('photo'); setCropMode(true) },
         })
         fitCanvasToBox()
         setReady(true)
@@ -627,6 +587,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     const h = handleRef.current
     if (!h) return
     try {
+      canvaRef.current?.resetZoom()
       downloadDataUrl(exportProtoPng(h), `${design?.title ?? 'frame'}.png`)
     } catch {
       toast('Gagal mengunduh PNG.', 'error')
@@ -638,6 +599,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     const h = handleRef.current
     if (!h) return
     try {
+      canvaRef.current?.resetZoom()
       const bytes = buildProtoPsd(h)
       downloadDataUrl(bytesToDataUrl(bytes, 'image/vnd.adobe.photoshop'), `${design?.title ?? 'frame'}.psd`)
     } catch {
@@ -664,7 +626,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     const locked = !o.lockMovementX
     o.set({ lockMovementX: locked, lockMovementY: locked, lockScalingX: locked, lockScalingY: locked, lockRotation: locked })
     h.canvas.requestRenderAll()
-    setDocVersion((v) => v + 1)
+    commit()
   }
   const duplicateSelected = () => {
     const h = handleRef.current
@@ -884,12 +846,24 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                       style={{ backgroundColor: c }} />
                   ))}
                   <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => setTab('teks')}>Font…</Button>
+                  {(['left', 'center', 'right'] as const).map((a) => (
+                    <Button key={a} size="sm" variant={(selText.textAlign || 'center') === a ? 'primary' : 'ghost'} type="button" aria-label={`Rata ${a === 'left' ? 'kiri' : a === 'center' ? 'tengah' : 'kanan'}`} className="min-h-11 min-w-11 shrink-0" onClick={() => patchSelectedText({ textAlign: a })}>
+                      {a === 'left' ? <AlignLeft size={15} /> : a === 'center' ? <AlignCenter size={15} /> : <AlignRight size={15} />}
+                    </Button>
+                  ))}
+                  <Button size="sm" variant="ghost" type="button" aria-label="Jarak baris lebih rapat" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ lineHeight: Math.max(0.8, Math.round(((selText.lineHeight || 1.16) - 0.1) * 100) / 100) })}>Baris−</Button>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Jarak baris lebih renggang" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ lineHeight: Math.min(2, Math.round(((selText.lineHeight || 1.16) + 0.1) * 100) / 100) })}>Baris+</Button>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Jarak huruf lebih rapat" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ charSpacing: Math.max(-50, (selText.charSpacing || 0) - 25) })}>Huruf−</Button>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Jarak huruf lebih renggang" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ charSpacing: Math.min(500, (selText.charSpacing || 0) + 25) })}>Huruf+</Button>
                 </>
               )}
               {selectedKey === 'photo' && (
                 <>
                   <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => setTab('foto')}>
                     <ImageIcon size={14} /> Ganti foto
+                  </Button>
+                  <Button size="sm" variant={cropMode ? 'primary' : 'ghost'} type="button" className="min-h-11 shrink-0" onClick={() => setCropMode((v) => !v)}>
+                    <Crop size={14} /> Crop
                   </Button>
                   <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => { fitFramePhoto(h); h.canvas.requestRenderAll(); commit() }}>Pas ke kotak</Button>
                   <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => { if (h.photo) { h.photo.flipX = !h.photo.flipX; h.canvas.requestRenderAll(); commit() } }}>
@@ -926,6 +900,15 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                 {selObj.lockMovementX ? <Lock size={15} /> : <LockOpen size={15} />}
               </Button>
             </div>
+          )}
+
+          {cropMode && h?.photo && (
+            <CropBar
+              zoom={photoZoom} minZoom={photoMinZoom}
+              onZoom={(pct) => { setPhotoZoomPct(h, pct); h.canvas.requestRenderAll(); commit() }}
+              onFit={() => { fitFramePhoto(h); h.canvas.requestRenderAll(); commit() }}
+              onDone={() => setCropMode(false)}
+            />
           )}
 
           {/* Bar tab: satu panel terbuka dalam satu waktu. */}

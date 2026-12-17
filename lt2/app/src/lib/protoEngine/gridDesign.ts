@@ -42,6 +42,7 @@ export interface GridInput {
 export interface ProtoGridDoc {
   layerOrder?: string[]
   hiddenUnits?: string[]
+  lockedUnits?: string[]
   /** Foto pilihan per sel (id foto pendaftaran pemenang sel itu). */
   photoIds?: (string | null)[]
   /** Fit foto per sel. */

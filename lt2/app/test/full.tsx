@@ -8350,7 +8350,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v100'), 'CACHE sw.js belum naik ke v100')
+  assert.ok(sw.includes('laksha-tuah-v101'), 'CACHE sw.js belum naik ke v101')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -10982,7 +10982,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v100'), 'CACHE sw.js belum naik ke v100')
+  assert.ok(sw.includes('laksha-tuah-v101'), 'CACHE sw.js belum naik ke v101')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")
@@ -12453,7 +12453,7 @@ test('label status event: OPEN sesudah tenggat = Ditutup kuning, perpanjangan me
 })
 
 test('snap ala canva: nempel tengah kanvas + tepi elemen lain', () => {
-  const { computeSnap } = require('../src/lib/protoEngine/snapGuides') as typeof import('../src/lib/protoEngine/snapGuides')
+  const { computeSnap, computeResizeSnap } = require('../src/lib/protoEngine/snapGuides') as typeof import('../src/lib/protoEngine/snapGuides')
   const canvas = { left: 0, top: 0, width: 1254, height: 1254 }
   // Tengah kotak 100px di x=620, tengah kanvas 627 -> nempel dx=7 + garis x=627.
   const r1 = computeSnap({ left: 570, top: 100, width: 100, height: 50 }, [canvas])
@@ -12465,6 +12465,12 @@ test('snap ala canva: nempel tengah kanvas + tepi elemen lain', () => {
   // Tepi kiri nempel tepi kanan elemen lain.
   const r3 = computeSnap({ left: 305, top: 500, width: 60, height: 60 }, [{ left: 100, top: 480, width: 200, height: 100 }])
   assert.equal(r3.dx, -5)
+  // Resize: tepi kanan 620 dekat tengah kanvas 627 -> dw=7 + garis.
+  const r4 = computeResizeSnap({ left: 520, top: 100, width: 100, height: 50 }, [canvas])
+  assert.equal(r4.dw, 7)
+  assert.ok(r4.guides.some((g) => g.axis === 'x' && g.at === 627))
+  const r5 = computeResizeSnap({ left: 200, top: 200, width: 80, height: 80 }, [canvas])
+  assert.equal(r5.dw, 0); assert.equal(r5.dh, 0)
 })
 
 test('catatan perubahan: revisi webapp + riwayat APK/backend dari sumber nyata', () => {

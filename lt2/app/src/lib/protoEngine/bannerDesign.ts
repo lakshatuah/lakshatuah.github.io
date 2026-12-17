@@ -55,6 +55,7 @@ export interface BannerInput {
 export interface ProtoBannerDoc {
   layerOrder?: string[]
   hiddenUnits?: string[]
+  lockedUnits?: string[]
 }
 
 export interface BannerTextDef {

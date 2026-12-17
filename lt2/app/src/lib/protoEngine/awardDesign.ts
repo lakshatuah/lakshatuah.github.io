@@ -42,6 +42,7 @@ export interface AwardInput {
 export interface ProtoAwardDoc {
   layerOrder?: string[]
   hiddenUnits?: string[]
+  lockedUnits?: string[]
 }
 
 export interface AwardArtworkDef { key: string; file: string; left: number; top: number; width: number; height: number; unit: string }

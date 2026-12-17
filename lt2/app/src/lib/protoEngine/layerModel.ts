@@ -38,6 +38,8 @@ export interface ProtoTextProps {
   angle: number
   width: number
   charSpacing: number
+  textAlign?: string
+  lineHeight?: number
 }
 
 export interface ProtoExtraState {
@@ -60,6 +62,8 @@ export interface ProtoExtraState {
   outline?: boolean
   width?: number
   charSpacing?: number
+  textAlign?: string
+  lineHeight?: number
   imageId?: string
   opacity: number
   visible: boolean
@@ -100,6 +104,8 @@ export interface ProtoFrameDoc {
   frame: { imageId: string; left: number; top: number; scaleX: number; scaleY: number; opacity: number } | null
   stack: Array<'photo' | 'name' | 'sub' | { extra: ProtoExtraState }>
   order: string[]
+  /** Unit terkunci (persisten sesudah Simpan). */
+  locked?: string[]
   /** Panel info — opsional supaya dokumen lama (tanpa info) tetap pulih.
    * Kartu data/nomor (§B7) ikut info: baris kartu data + pita nomor. */
   info?: {
@@ -389,6 +395,7 @@ export const textProps = (o: fabric.Object): ProtoTextProps => {
     shadow: !!t.shadow, outline: !!t.stroke,
     left: t.left ?? 0, top: t.top ?? 0, scaleX: t.scaleX ?? 1, scaleY: t.scaleY ?? 1,
     angle: t.angle || 0, width: t.width ?? 0, charSpacing: t.charSpacing || 0,
+    textAlign: t.textAlign || 'center', lineHeight: t.lineHeight || 1.16,
   }
 }
 
@@ -399,6 +406,7 @@ export const applyTextProps = (o: fabric.Object, p: ProtoTextProps): void => {
     fontWeight: p.fontWeight, fontStyle: p.fontStyle as 'normal' | 'italic',
     left: p.left, top: p.top, scaleX: p.scaleX, scaleY: p.scaleY,
     angle: p.angle, width: p.width, charSpacing: p.charSpacing || 0,
+    textAlign: (p.textAlign || 'center') as 'left' | 'center' | 'right', lineHeight: p.lineHeight || 1.16,
     shadow: p.shadow ? protoShadow() : undefined,
     stroke: p.outline ? '#c39a3b' : undefined,
     strokeWidth: p.outline ? 1.2 : 0, paintFirst: 'stroke',
@@ -636,6 +644,7 @@ export const captureFrameDoc = (h: ProtoFrameHandle): ProtoFrameDoc => ({
     return { extra: extraState(o) }
   }),
   order: h.layerOrder.slice(),
+  locked: h.layerOrder.filter((k) => unitObjs(h, k).some((o) => o.lockMovementX)),
   info: {
     temaHeader: textProps(h.temaHeader), temaValue: textProps(h.temaValue),
     hadiahHeader: textProps(h.hadiahHeader), hadiahList: textProps(h.hadiahList),
@@ -847,6 +856,14 @@ export const restoreFrameDoc = async (
   if (snap.photo && h.photo) (h.photo as ProtoObject).__hiddenByMenu = !snap.photo.visible
   if ('bgVisible' in snap) (h.bgRect as ProtoObject).__hiddenByMenu = !snap.bgVisible
   if ('frameHidden' in snap) frameObjs(h).forEach((o) => { (o as ProtoObject).__hiddenByMenu = !!snap.frameHidden })
+  // Kunci persisten: unit terkunci tidak bisa digeser/di-resize/diputar.
+  const locked = new Set(snap.locked ?? [])
+  for (const k of h.layerOrder) {
+    const on = locked.has(k)
+    for (const o of unitObjs(h, k)) {
+      o.set({ lockMovementX: on, lockMovementY: on, lockScalingX: on, lockScalingY: on, lockRotation: on })
+    }
+  }
   h.canvas.requestRenderAll()
   syncCanvasBg(h)
 }

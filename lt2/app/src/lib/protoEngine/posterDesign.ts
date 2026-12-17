@@ -128,6 +128,7 @@ export interface PosterInput {
 export interface ProtoPosterDoc {
   layerOrder?: string[]
   hiddenUnits?: string[]
+  lockedUnits?: string[]
 }
 
 export interface ProtoPosterHandle {

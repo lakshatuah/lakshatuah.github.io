@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121706
+export const WEBAPP_REVISION = 2026121707
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-editor-canva-semua",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Editor ala Canva kini di semua desain, bukan hanya Frame Peserta",
+    items: [
+      "Poster Pemenang, E-Sertifikat, Stiker Piala, banner/slide, dan Grid 20 kini punya toolbar kontekstual yang sama: ketuk elemen di kanvas, toolbar muncul di bawah kanvas — ganti/crop foto, edit teks, layer naik/turun, sembunyi/tampil, dan kunci posisi yang tersimpan sesudah Simpan.",
+      "Ketuk dua kali foto masuk mode Crop (seret + zoom, foto tetap di dalam frame, ketuk Selesai untuk keluar); ketuk dua kali teks nama di Poster Pemenang langsung bisa mengetik di kanvas.",
+      "Snap + garis panduan pink kini juga saat mengubah ukuran elemen, bukan hanya saat menggeser. Cubit dua jari memperbesar kanvas, seret area kosong menggeser kanvas saat zoom, ketuk dua kali area kosong kembali pas layar.",
+      "Toolbar teks Frame Peserta ditambah rata kiri/tengah/kanan, jarak baris, dan jarak huruf. Handle seleksi dibuat besar ramah jari di semua editor.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-psd-ala-canva",
     date: "2026-12-17",

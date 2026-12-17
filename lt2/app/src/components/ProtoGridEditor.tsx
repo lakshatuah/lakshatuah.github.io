@@ -9,8 +9,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, Image as ImageIcon,
-  Layers, Loader2, Minus, Plus, Type,
+  ChevronDown, ChevronUp, Crop, Download, Eye, EyeOff, FileDown, Image as ImageIcon,
+  Layers, Loader2, Lock, LockOpen, Minus, Plus, Type,
 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
@@ -21,7 +21,7 @@ import { bytesToDataUrl, getEvent } from '../lib/utils'
 import { fetchPhotoDataUrlTimed, PHOTO_LOAD_TIMEOUT_MS } from '../lib/gasPhoto'
 import type { DesignEdit, GeneratedDesign, PhotoFit, Registration } from '../types'
 import {
-  GRID_DEFS, applyGridLayerOrder, clampGridPhoto, fitGridPhoto, gridMinZoomPct,
+  GRID_DEFS, applyGridLayerOrder, clampGridPhoto, fitGridPhoto, gridMinZoomPct, gridUnitObjs,
   gridZoomPct, isGridType, setGridPhoto, setGridText, setGridZoomPct,
   type GridType, type ProtoGridHandle,
 } from '../lib/protoEngine/gridDesign'
@@ -29,6 +29,8 @@ import { buildGridPsd } from '../lib/protoEngine/psdWriter'
 import {
   createProtoGrid, exportGridPng, gridTransformToPhotoFit, loadPhotoImage,
 } from '../lib/protoEngine/render'
+import { attachCanvaCanvas, makeUnitsSelectable, unitKeyOf, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
+import { CanvaToolbar, CropBar, ToolBtn } from './CanvaToolbar'
 
 interface ProtoGridEditorProps {
   design: GeneratedDesign | null
@@ -60,6 +62,10 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
   const [ready, setReady] = useState(false)
   const [canvasError, setCanvasError] = useState<string | null>(null)
   const [docVersion, setDocVersion] = useState(0)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [cropMode, setCropMode] = useState(false)
+  const [lockedUnits, setLockedUnits] = useState<string[]>([])
+  const canvaRef = useRef<CanvaCanvasHandle | null>(null)
   const canvasBoxRef = useRef<HTMLDivElement | null>(null)
   const canvasElRef = useRef<HTMLCanvasElement | null>(null)
   const handleRef = useRef<ProtoGridHandle | null>(null)
@@ -114,6 +120,9 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
     setEdit(initialEdit)
     setTab('foto')
     setCell(0)
+    setSelectedKey(null)
+    setCropMode(false)
+    setLockedUnits(initialEdit.protoGridDoc?.lockedUnits ?? [])
     setReady(false)
     setCanvasError(null)
     handleRef.current?.dispose()
@@ -211,15 +220,29 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
         if (cancelled) { h.dispose(); return }
         handleRef.current = h
         builtForDesignRef.current = designId ?? null
-        h.canvas.on('object:modified', (opt: { target?: unknown }) => {
-          const idx = h.photos.findIndex((p) => p && p === opt.target)
-          if (idx >= 0) clampGridPhoto(h, idx)
-          h.canvas.requestRenderAll()
-          setDocVersion((v) => v + 1)
-        })
-        h.canvas.on('selection:created', (opt: { selected?: unknown[] }) => {
-          const idx = h.photos.findIndex((p) => p && opt.selected?.includes(p))
-          if (idx >= 0) setCell(idx)
+        makeUnitsSelectable(h.layerOrder, (k) => gridUnitObjs(h, k), ['photo'], initialEdit.protoGridDoc?.lockedUnits ?? [])
+        canvaRef.current = attachCanvaCanvas(h.canvas, {
+          width: gridDef.width, height: gridDef.height,
+          onSelect: (obj) => {
+            setSelectedKey(unitKeyOf(obj, h.layerOrder, (k) => gridUnitObjs(h, k)))
+            const idx = h.photos.findIndex((pp) => pp && pp === obj)
+            if (idx >= 0) setCell(idx)
+          },
+          onClear: () => { setSelectedKey(null); setCropMode(false) },
+          onModified: () => {
+            const idx = h.photos.findIndex((pp) => pp && pp === h.canvas.getActiveObject())
+            if (idx >= 0) clampGridPhoto(h, idx)
+            h.canvas.requestRenderAll()
+            setDocVersion((v) => v + 1)
+          },
+          isPhoto: (obj) => h.photos.includes(obj as never),
+          isText: () => false,
+          onDblClickPhoto: (obj) => {
+            const idx = h.photos.findIndex((pp) => pp && pp === obj)
+            if (idx >= 0) setCell(idx)
+            setSelectedKey('photo')
+            setCropMode(true)
+          },
         })
         fitCanvasToBox()
         setReady(true)
@@ -271,13 +294,13 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
   const downloadPng = () => {
     const h = handleRef.current
     if (!h) return
-    try { downloadDataUrl(exportGridPng(h), `${design?.title ?? 'desain'}.png`) }
+    try { canvaRef.current?.resetZoom(); downloadDataUrl(exportGridPng(h), `${design?.title ?? 'desain'}.png`) }
     catch { toast('Gagal mengunduh PNG.', 'error') }
   }
   const downloadPsd = () => {
     const h = handleRef.current
     if (!h) return
-    try { downloadDataUrl(bytesToDataUrl(buildGridPsd(h), 'image/vnd.adobe.photoshop'), `${design?.title ?? 'desain'}.psd`) }
+    try { canvaRef.current?.resetZoom(); downloadDataUrl(bytesToDataUrl(buildGridPsd(h), 'image/vnd.adobe.photoshop'), `${design?.title ?? 'desain'}.psd`) }
     catch { toast('Gagal mengunduh PSD.', 'error') }
   }
 
@@ -300,6 +323,7 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
         protoGridDoc: {
           layerOrder: [...h.layerOrder],
           hiddenUnits: [...h.hiddenUnits],
+          lockedUnits: [...lockedUnits],
           photoIds: entries.map((e, i) => h.photoIds[i] ?? e.photoId),
           photoFits,
         },
@@ -380,6 +404,40 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
             </div>
           )}
         </div>
+
+        {selectedKey && h && (
+          <CanvaToolbar label={selectedKey === 'photo' ? `Foto sel ${cell + 1}` : (gridDef.unitLabels[selectedKey] ?? selectedKey)}>
+            {selectedKey === 'photo' && (
+              <>
+                <ToolBtn label="Ganti foto" onClick={() => setTab('foto')}><ImageIcon size={14} /> Ganti foto</ToolBtn>
+                <ToolBtn label="Crop foto" active={cropMode} onClick={() => setCropMode((v) => !v)}><Crop size={14} /> Crop</ToolBtn>
+                <ToolBtn label="Pas ke sel" onClick={() => { fitGridPhoto(h, cell); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}>Pas ke sel</ToolBtn>
+              </>
+            )}
+            {(selectedKey === 'judul' || selectedKey === 'tema') && (
+              <ToolBtn label="Edit teks" onClick={() => setTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
+            )}
+            <ToolBtn label="Layer naik" onClick={() => moveUnit(selectedKey, 1)}><ChevronUp size={15} /></ToolBtn>
+            <ToolBtn label="Layer turun" onClick={() => moveUnit(selectedKey, -1)}><ChevronDown size={15} /></ToolBtn>
+            <ToolBtn label={h.hiddenUnits.has(selectedKey) ? 'Tampilkan' : 'Sembunyikan'} onClick={() => toggleUnit(selectedKey)}>
+              {h.hiddenUnits.has(selectedKey) ? <EyeOff size={15} /> : <Eye size={15} />}
+            </ToolBtn>
+            <ToolBtn label={lockedUnits.includes(selectedKey) ? 'Buka kunci' : 'Kunci posisi'} active={lockedUnits.includes(selectedKey)} onClick={() => {
+              const on = !lockedUnits.includes(selectedKey)
+              setLockedUnits((prev) => on ? [...prev, selectedKey] : prev.filter((k) => k !== selectedKey))
+              for (const o of gridUnitObjs(h, selectedKey)) o.set({ lockMovementX: on || selectedKey !== 'photo', lockMovementY: on || selectedKey !== 'photo', lockScalingX: on || selectedKey !== 'photo', lockScalingY: on || selectedKey !== 'photo' })
+              h.canvas.requestRenderAll()
+            }}>
+              {lockedUnits.includes(selectedKey) ? <Lock size={15} /> : <LockOpen size={15} />}
+            </ToolBtn>
+          </CanvaToolbar>
+        )}
+        {cropMode && h?.photos[cell] && (
+          <CropBar zoom={zoom} minZoom={minZoom}
+            onZoom={(pct) => { setGridZoomPct(h, cell, pct); setDocVersion((v) => v + 1) }}
+            onFit={() => { fitGridPhoto(h, cell); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}
+            onDone={() => setCropMode(false)} />
+        )}
 
         <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
           {tabs.map((t) => (

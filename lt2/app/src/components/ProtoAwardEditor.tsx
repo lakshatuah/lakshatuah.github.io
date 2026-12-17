@@ -8,8 +8,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, Image as ImageIcon,
-  Layers, Loader2, Minus, Plus, Type,
+  ChevronDown, ChevronUp, Crop, Download, Eye, EyeOff, FileDown, Image as ImageIcon,
+  Layers, Loader2, Lock, LockOpen, Minus, Plus, Type,
 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
@@ -21,7 +21,7 @@ import { bytesToDataUrl, getEvent, padNumber } from '../lib/utils'
 import { fetchPhotoDataUrlTimed, PHOTO_LOAD_TIMEOUT_MS } from '../lib/gasPhoto'
 import type { DesignEdit, GeneratedDesign, PhotoFit, Registration } from '../types'
 import {
-  AWARD_DEFS, applyAwardLayerOrder, clampAwardPhoto, fitAwardPhoto, isAwardType,
+  AWARD_DEFS, applyAwardLayerOrder, awardUnitObjs, clampAwardPhoto, fitAwardPhoto, isAwardType,
   awardMinZoomPct, awardZoomPct, setAwardPhoto, setAwardText, setAwardZoomPct,
   type AwardType, type ProtoAwardHandle,
 } from '../lib/protoEngine/awardDesign'
@@ -30,6 +30,8 @@ import { formatTanggalSertifikat } from '../lib/protoEngine/generateAward'
 import {
   awardTransformToPhotoFit, createProtoAward, exportAwardPng, loadPhotoImage,
 } from '../lib/protoEngine/render'
+import { attachCanvaCanvas, makeUnitsSelectable, unitKeyOf, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
+import { CanvaToolbar, CropBar, ToolBtn } from './CanvaToolbar'
 
 interface ProtoAwardEditorProps {
   design: GeneratedDesign | null
@@ -60,6 +62,10 @@ export function ProtoAwardEditor({ design, onClose, onSaved }: ProtoAwardEditorP
   const [ready, setReady] = useState(false)
   const [canvasError, setCanvasError] = useState<string | null>(null)
   const [docVersion, setDocVersion] = useState(0)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [cropMode, setCropMode] = useState(false)
+  const [lockedUnits, setLockedUnits] = useState<string[]>([])
+  const canvaRef = useRef<CanvaCanvasHandle | null>(null)
   const canvasBoxRef = useRef<HTMLDivElement | null>(null)
   const canvasElRef = useRef<HTMLCanvasElement | null>(null)
   const handleRef = useRef<ProtoAwardHandle | null>(null)
@@ -94,6 +100,9 @@ export function ProtoAwardEditor({ design, onClose, onSaved }: ProtoAwardEditorP
     const initialEdit = resolveEditDefaults(state, design)
     setEdit(initialEdit)
     setTab('foto')
+    setSelectedKey(null)
+    setCropMode(false)
+    setLockedUnits(initialEdit.protoAwardDoc?.lockedUnits ?? [])
     setReady(false)
     setCanvasError(null)
     handleRef.current?.dispose()
@@ -198,10 +207,15 @@ export function ProtoAwardEditor({ design, onClose, onSaved }: ProtoAwardEditorP
         if (cancelled) { h.dispose(); return }
         handleRef.current = h
         builtForDesignRef.current = designId ?? null
-        h.canvas.on('object:modified', () => {
-          clampAwardPhoto(h)
-          h.canvas.requestRenderAll()
-          setDocVersion((v) => v + 1)
+        makeUnitsSelectable(h.layerOrder, (k) => awardUnitObjs(h, k), ['photo'], initialEdit.protoAwardDoc?.lockedUnits ?? [])
+        canvaRef.current = attachCanvaCanvas(h.canvas, {
+          width: awardDef.width, height: awardDef.height,
+          onSelect: (obj) => setSelectedKey(unitKeyOf(obj, h.layerOrder, (k) => awardUnitObjs(h, k))),
+          onClear: () => { setSelectedKey(null); setCropMode(false) },
+          onModified: () => { clampAwardPhoto(h); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) },
+          isPhoto: (obj) => obj === h.photo,
+          isText: () => false,
+          onDblClickPhoto: () => { setSelectedKey('photo'); setCropMode(true) },
         })
         fitCanvasToBox()
         setReady(true)
@@ -252,13 +266,13 @@ export function ProtoAwardEditor({ design, onClose, onSaved }: ProtoAwardEditorP
   const downloadPng = () => {
     const h = handleRef.current
     if (!h) return
-    try { downloadDataUrl(exportAwardPng(h), `${design?.title ?? 'desain'}.png`) }
+    try { canvaRef.current?.resetZoom(); downloadDataUrl(exportAwardPng(h), `${design?.title ?? 'desain'}.png`) }
     catch { toast('Gagal mengunduh PNG.', 'error') }
   }
   const downloadPsd = () => {
     const h = handleRef.current
     if (!h) return
-    try { downloadDataUrl(bytesToDataUrl(buildAwardPsd(h), 'image/vnd.adobe.photoshop'), `${design?.title ?? 'desain'}.psd`) }
+    try { canvaRef.current?.resetZoom(); downloadDataUrl(bytesToDataUrl(buildAwardPsd(h), 'image/vnd.adobe.photoshop'), `${design?.title ?? 'desain'}.psd`) }
     catch { toast('Gagal mengunduh PSD.', 'error') }
   }
 
@@ -275,7 +289,7 @@ export function ProtoAwardEditor({ design, onClose, onSaved }: ProtoAwardEditorP
         : undefined
       editToSave = {
         ...edit,
-        protoAwardDoc: { layerOrder: [...h.layerOrder], hiddenUnits: [...h.hiddenUnits] },
+        protoAwardDoc: { layerOrder: [...h.layerOrder], hiddenUnits: [...h.hiddenUnits], lockedUnits: [...lockedUnits] },
         ...(photoFit ? { photoFit } : {}),
       }
     }
@@ -367,6 +381,40 @@ export function ProtoAwardEditor({ design, onClose, onSaved }: ProtoAwardEditorP
               </div>
             )}
           </div>
+
+          {selectedKey && h && (
+            <CanvaToolbar label={awardDef.unitLabels[selectedKey] ?? selectedKey}>
+              {selectedKey === 'photo' && (
+                <>
+                  <ToolBtn label="Ganti foto" onClick={() => setTab('foto')}><ImageIcon size={14} /> Ganti foto</ToolBtn>
+                  <ToolBtn label="Crop foto" active={cropMode} onClick={() => setCropMode((v) => !v)}><Crop size={14} /> Crop</ToolBtn>
+                  <ToolBtn label="Pas ke kotak" onClick={() => { fitAwardPhoto(h); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}>Pas ke kotak</ToolBtn>
+                </>
+              )}
+              {(selectedKey === 'nama' || selectedKey === 'predikat') && (
+                <ToolBtn label="Edit teks" onClick={() => setTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
+              )}
+              <ToolBtn label="Layer naik" onClick={() => moveUnit(selectedKey, 1)}><ChevronUp size={15} /></ToolBtn>
+              <ToolBtn label="Layer turun" onClick={() => moveUnit(selectedKey, -1)}><ChevronDown size={15} /></ToolBtn>
+              <ToolBtn label={h.hiddenUnits.has(selectedKey) ? 'Tampilkan' : 'Sembunyikan'} onClick={() => toggleUnit(selectedKey)}>
+                {h.hiddenUnits.has(selectedKey) ? <EyeOff size={15} /> : <Eye size={15} />}
+              </ToolBtn>
+              <ToolBtn label={lockedUnits.includes(selectedKey) ? 'Buka kunci' : 'Kunci posisi'} active={lockedUnits.includes(selectedKey)} onClick={() => {
+                const on = !lockedUnits.includes(selectedKey)
+                setLockedUnits((prev) => on ? [...prev, selectedKey] : prev.filter((k) => k !== selectedKey))
+                for (const o of awardUnitObjs(h, selectedKey)) o.set({ lockMovementX: on || selectedKey !== 'photo', lockMovementY: on || selectedKey !== 'photo', lockScalingX: on || selectedKey !== 'photo', lockScalingY: on || selectedKey !== 'photo' })
+                h.canvas.requestRenderAll()
+              }}>
+                {lockedUnits.includes(selectedKey) ? <Lock size={15} /> : <LockOpen size={15} />}
+              </ToolBtn>
+            </CanvaToolbar>
+          )}
+          {cropMode && h?.photo && (
+            <CropBar zoom={zoom} minZoom={minZoom}
+              onZoom={(pct) => { setAwardZoomPct(h, pct); setDocVersion((v) => v + 1) }}
+              onFit={() => { fitAwardPhoto(h); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}
+              onDone={() => setCropMode(false)} />
+          )}
 
           <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
             {tabs.map((t) => (
