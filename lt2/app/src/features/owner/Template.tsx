@@ -475,7 +475,7 @@ export function Template() {
     const key = draft.photopea?.assetKey
     if (!key) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
     const bytes = await loadMasterBytes(key, draft.photopea?.fileName ?? bundledMasterFileForTemplate(draft))
-    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(mapping) }
+    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(mapping), psdCacheable: true }
   }
 
   // Simpan hasil edit mini editor kembali ke template: PSD hasil edit

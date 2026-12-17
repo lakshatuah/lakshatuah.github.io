@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121716
+export const WEBAPP_REVISION = 2026121717
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-17-free-transform-instan",
+    "date": "2026-12-17",
+    "scope": "webapp",
+    "version": "Webapp 17 Des 2026",
+    "title": "Atur foto free transform dalam bingkai dan Edit lebih instan lagi",
+    "items": [
+      "Mode Atur Foto kini free transform penuh: handle sudut untuk skala, handle sisi untuk lebar/tinggi terpisah, handle putar, cubit zoom-putar-geser, balik dua arah, snap tengah/tepi bingkai dengan garis pink, plus Pas bingkai, Isi penuh, dan Tengahkan. Foto bergerak bebas di dalam bingkai dan tidak pernah tampil keluar bingkai.",
+      "Hasil atur foto (geser, zoom, lebar/tinggi, putar, balik) kini tersimpan utuh dan dipakai lagi persis saat desain dibuka atau dibuat ulang.",
+      "Editor dipanaskan sejak staf masuk, hasil parse master PSD di-cache di perangkat, dan PSD desain tersimpan di perangkat, jadi membuka Edit berikutnya jauh lebih cepat tanpa menunggu parse ulang."
+    ]
+  },
   {
     id: "webapp-2026-12-17-foto-aset-cepat",
     date: "2026-12-17",

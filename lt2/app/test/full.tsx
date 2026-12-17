@@ -74,7 +74,7 @@ import { archiveKindAllowed, archiveSettingKey, ARCHIVE_KIND_LABELS } from '../s
 import * as fabricModule from 'fabric'
 import { buildProtoFrame, applyFrameVariant, setFramePhoto, fitFramePhoto, minZoomPctFor, setPhotoZoomPct, photoZoomPct, fitTextToOneLine } from '../src/lib/protoEngine/frameDesign'
 import { buildProtoPsd } from '../src/lib/protoEngine/psdWriter'
-import { loadPhotoImage, createProtoFrame, minZoomForPhoto, previewExportScale } from '../src/lib/protoEngine/render'
+import { loadPhotoImage, createProtoFrame, minZoomForPhoto, previewExportScale, photoFitToTransform } from '../src/lib/protoEngine/render'
 import { importPsdToFrame } from '../src/lib/protoEngine/importPsd'
 import { formatPrizeLines, infoDisplayValue, makeFrameInfo } from '../src/lib/protoEngine/frameInfo'
 import { frameInputFromRow } from '../src/lib/protoEngine/generateFrame'
@@ -1150,7 +1150,13 @@ test('auto-generate: updateWinnerAward (edit) TIDAK memicu poster', async () => 
 
 // --- Live-edit hasil generate: thumbnail + editor (v1) --------------------
 test('live-edit: clampPhotoFit membatasi geser dan zoom', () => {
-  assert.deepEqual(clampPhotoFit({ dx: 2, dy: -2, zoom: 9 }), { dx: 0.5, dy: -0.5, zoom: 3 })
+  // Free transform: geser boleh melewati tepi bingkai, zoom maks 600%.
+  assert.deepEqual(clampPhotoFit({ dx: 2, dy: -2, zoom: 9 }), { dx: 1.5, dy: -1.5, zoom: 6 })
+  // Skala X/Y + putar + flip tidak dibuang clamp (dulu hilang diam-diam).
+  assert.deepEqual(
+    clampPhotoFit({ dx: 0.8, dy: -0.6, zoom: 0.3, scaleX: 1.8, scaleY: 0.5, rot: 30, flipX: true, flipY: false }, 0.05),
+    { dx: 0.8, dy: -0.6, zoom: 0.3, scaleX: 1.8, scaleY: 0.5, rot: 30, flipX: true, flipY: false },
+  )
   assert.deepEqual(clampPhotoFit({ dx: 0.1, dy: -0.1, zoom: 0.5 }), { dx: 0.1, dy: -0.1, zoom: 1 })
   assert.deepEqual(clampPhotoFit({ dx: NaN, dy: NaN, zoom: NaN }), { dx: 0, dy: 0, zoom: 1 })
   assert.deepEqual(defaultPhotoFit(), { dx: 0, dy: 0, zoom: 1 })
@@ -1158,6 +1164,18 @@ test('live-edit: clampPhotoFit membatasi geser dan zoom', () => {
     dragFitDelta({ dx: 0, dy: 0, zoom: 1 }, 100, 50, 500, 500, 1000, 1000, 500, 500),
     { dx: 0.4, dy: 0.2, zoom: 1 },
   )
+})
+
+test('free transform: photoFitToTransform membawa skala X/Y, putar, flip', () => {
+  const t = photoFitToTransform(
+    { dx: 0.8, dy: -0.6, zoom: 0.3, scaleX: 1.8, scaleY: 0.5, rot: 30, flipX: true, flipY: true },
+    1000, 800,
+  )
+  assert.equal(t.angle, 30)
+  assert.equal(t.flipX, true)
+  assert.equal(t.flipY, true)
+  assert.ok(Math.abs(t.scaleX / t.scaleY - 3.6) < 0.001, 'rasio skala X/Y harus 1.8/0.5')
+  assert.ok(t.cx > 525, 'dx 0.8 menggeser pusat melewati tengah bingkai')
 })
 
 test('live-edit: pinchZoom mengikuti rasio jarak jari dan dibatasi 100–300%', () => {
@@ -8469,7 +8487,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v109'), 'CACHE sw.js belum naik ke v109')
+  assert.ok(sw.includes('laksha-tuah-v111'), 'CACHE sw.js belum naik ke v111')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8497,7 +8515,7 @@ test('editor Craft hangat: dipanaskan di Aset, dipakai ulang, bridge preload/ado
   const bridge = readSrc('public/craft/v1/assets/bridge.js')
   assert.ok(bridge.includes('laksha:preload') && bridge.includes('laksha:preloaded'), 'bridge harus mendukung preload font')
   assert.ok(bridge.includes('laksha:adopt'), 'bridge harus mendukung adopt desain yang sudah termuat')
-  assert.ok(bridge.includes('e.participant?0:400'), 'muat tanpa peserta tidak boleh menunggu semua font')
+  assert.ok(bridge.includes('await w(250)'), 'muat PSD tidak boleh menunggu semua font (maks 250ms)')
   const engine = readSrc('src/lib/craftEngine.ts')
   assert.ok(engine.includes('designPsdCache'), 'byte PSD desain harus di-cache antar Edit')
 })
@@ -11122,7 +11140,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v109'), 'CACHE sw.js belum naik ke v109')
+  assert.ok(sw.includes('laksha-tuah-v111'), 'CACHE sw.js belum naik ke v111')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")

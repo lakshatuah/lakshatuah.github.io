@@ -12,6 +12,7 @@ import {
   offerHasDisplayType, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup,
 } from '../lib/specialOffer'
 import { SpecialOfferBar, SpecialOfferPopup } from './SpecialOfferCard'
+import { ensureCraftWarm } from '../lib/craftWarm'
 import type { Role } from '../types'
 
 export interface NavItem { to: string; label: string; icon: ReactNode; group?: string }
@@ -222,6 +223,14 @@ export function Layout({ children }: { children: ReactNode }) {
     OWNER: attentionItems.filter((i) => i.route.startsWith('/owner')).reduce((s, i) => s + i.count, 0),
   }
 
+  // Pemanasan editor Craft sejak staf masuk (beranda Admin/Owner),
+  // bukan baru saat halaman Aset dibuka: parse editor + font selesai
+  // di latar (idle, tidak berebut muat awal/foto Aset) sehingga ketuk
+  // Edit pertama pun instan. Publik tidak memanaskan apa pun.
+  const sessionRole = session?.role
+  useEffect(() => {
+    if (sessionRole === 'ADMIN' || sessionRole === 'OWNER') ensureCraftWarm()
+  }, [sessionRole])
   useEffect(() => { setSheetOpen(false) }, [location.pathname])
   useEffect(() => { setEventMenu(false) }, [location.pathname])
   useEffect(() => {

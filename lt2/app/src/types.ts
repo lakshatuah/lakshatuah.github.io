@@ -231,6 +231,9 @@ export interface PhotoFit {
   dx: number
   dy: number
   zoom: number
+  /** Skala tidak proporsional foto di dalam bingkai — free transform editor Craft. */
+  scaleX?: number
+  scaleY?: number
   /** Putar halus foto di dalam bingkai (derajat) + flip — editor Craft. */
   rot?: number
   flipX?: boolean

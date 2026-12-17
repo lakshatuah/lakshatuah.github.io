@@ -51,14 +51,16 @@ const postToWarm = (message: Record<string, unknown>) => {
 }
 
 /**
- * Panaskan editor di latar (idempotent). Dipanggil saat halaman
- * Aset/Template dibuka — BUKAN saat aplikasi pertama dibuka, supaya
- * parse editor tidak berebut CPU dengan muat awal aplikasi di HP
- * lemah. Ditunda sebentar agar render halaman selesai dulu.
+ * Panaskan editor di latar (idempotent). Dipanggil sejak staf masuk (Layout Admin/Owner) dan saat halaman
+ * Aset/Template dibuka. Idle sungguhan supaya parse editor tidak
+ * berebut CPU/jaringan dengan muat awal aplikasi/foto Aset di HP lemah.
  */
 export const ensureCraftWarm = (): void => {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
   if (warm || warmScheduled) return
+  // Mode hemat data: jangan unduh editor+font di latar.
+  const conn = (navigator as unknown as { connection?: { saveData?: boolean } }).connection
+  if (conn?.saveData) return
   warmScheduled = true
   const start = () => {
     warmScheduled = false

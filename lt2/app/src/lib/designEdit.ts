@@ -130,10 +130,11 @@ export const dragFitDelta = (
 ): PhotoFit => {
   if (!displayedWidth || !displayedHeight || !boxWidth || !boxHeight) return start
   return clampPhotoFit({
+    ...start,
     dx: start.dx + (dxPx / displayedWidth) * (canvasWidth / boxWidth),
     dy: start.dy + (dyPx / displayedHeight) * (canvasHeight / boxHeight),
     zoom: start.zoom,
-  })
+  }, 0.05)
 }
 
 /**
@@ -195,7 +196,7 @@ export const resolveEditDefaults = (state: AppState, design: GeneratedDesign): D
  * Pemanggil wajib me-resolve foto dulu (resolveRegistrationPhotos) bila
  * mode GAS — rawPhotoUrl kosong tidak bisa di-render.
  */
-export const buildEditRow = (state: AppState, design: GeneratedDesign, edit: DesignEdit, minZoom = 1): AssetRow | null => {
+export const buildEditRow = (state: AppState, design: GeneratedDesign, edit: DesignEdit, minZoom = 0.05): AssetRow | null => {
   // Grid 20 tidak punya pendaftaran pemilik tunggal: baris dibangun dari
   // pemenang grup event (urutan sel = gridWinnerEntries). Hasil lama
   // tanpa variant dicari by key event-{id}. Foto per sel mengikuti

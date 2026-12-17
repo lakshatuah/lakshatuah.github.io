@@ -11,7 +11,7 @@ import { fabric } from 'fabric'
 import type { PhotoFit } from '../../types'
 import { clampPhotoFit, defaultPhotoFit, minZoomForFit } from '../psdEngine'
 import {
-  FRAME_EXPORT_SCALE, FRAME_H, FRAME_PHOTO, FRAME_W, applyPhotoFilters, buildProtoFrame, clampFramePhoto,
+  FRAME_EXPORT_SCALE, FRAME_H, FRAME_PHOTO, FRAME_W, applyPhotoFilters, buildProtoFrame,
   fitFramePhoto, setFramePhoto, type FrameInput, type ProtoFrameHandle,
 } from './frameDesign'
 import { restoreFrameDoc, reorderStack, type ProtoFrameDoc } from './layerModel'
@@ -67,20 +67,52 @@ export const loadPhotoImage = (source: PhotoSource): Promise<fabric.Image> => {
  * desain). Rumus sama dengan fittedPhotoRect (psdEngine) untuk kotak
  * FRAME_PHOTO.
  */
-export const photoFitToTransform = (
+export interface PhotoFitTransform {
+  scale: number
+  scaleX: number
+  scaleY: number
+  left: number
+  top: number
+  cx: number
+  cy: number
+  angle: number
+  flipX: boolean
+  flipY: boolean
+}
+
+const fitToTransform = (
   fit: PhotoFit, imgWidth: number, imgHeight: number,
-): { scale: number; left: number; top: number } => {
+  box: { x: number; y: number; w: number; h: number },
+): PhotoFitTransform => {
   const f = clampPhotoFit(fit ?? defaultPhotoFit(), 0.05)
-  const cover = Math.max(FRAME_PHOTO.w / imgWidth, FRAME_PHOTO.h / imgHeight)
+  const cover = Math.max(box.w / imgWidth, box.h / imgHeight)
   const scale = cover * f.zoom
-  const iw = imgWidth * scale
-  const ih = imgHeight * scale
+  const scaleX = scale * (f.scaleX ?? 1)
+  const scaleY = scale * (f.scaleY ?? 1)
+  const iw = imgWidth * scaleX
+  const ih = imgHeight * scaleY
+  const cx = box.x + box.w / 2 + f.dx * box.w
+  const cy = box.y + box.h / 2 + f.dy * box.h
   return {
-    scale,
-    left: FRAME_PHOTO.x + (FRAME_PHOTO.w - iw) / 2 + f.dx * FRAME_PHOTO.w,
-    top: FRAME_PHOTO.y + (FRAME_PHOTO.h - ih) / 2 + f.dy * FRAME_PHOTO.h,
+    scale, scaleX, scaleY,
+    left: cx - iw / 2, top: cy - ih / 2, cx, cy,
+    angle: f.rot ?? 0, flipX: !!f.flipX, flipY: !!f.flipY,
   }
 }
+
+/** Terapkan free transform ke foto Fabric (pusat = pusat bingkai + dx/dy). */
+export const applyPhotoFitTransform = (img: fabric.Image, t: PhotoFitTransform): void => {
+  img.set({
+    scaleX: t.scaleX, scaleY: t.scaleY, angle: t.angle,
+    flipX: t.flipX, flipY: t.flipY,
+  })
+  img.setPositionByOrigin(new fabric.Point(t.cx, t.cy), 'center', 'center')
+  img.setCoords()
+}
+
+export const photoFitToTransform = (
+  fit: PhotoFit, imgWidth: number, imgHeight: number,
+): PhotoFitTransform => fitToTransform(fit, imgWidth, imgHeight, FRAME_PHOTO)
 
 /** Transform foto Fabric → PhotoFit (invers photoFitToTransform). */
 export const transformToPhotoFit = (
@@ -142,9 +174,10 @@ export const createProtoFrame = async (
     setFramePhoto(handle, img, id)
     if (input.photoFit) {
       const t = photoFitToTransform(input.photoFit, img.width ?? 0, img.height ?? 0)
-      img.set({ scaleX: t.scale, scaleY: t.scale, left: t.left, top: t.top })
-      img.setCoords()
-      clampFramePhoto(handle)
+      applyPhotoFitTransform(img, t)
+      // Tanpa clamp cover: free transform pengguna (zoom kecil, geser
+      // jauh, putar, skala X/Y) harus persis; clip bingkai yang menjaga
+      // foto tidak tampil keluar frame.
     } else {
       fitFramePhoto(handle)
     }
@@ -189,7 +222,7 @@ export const renderFramePng = async (
 
 // ---- Poster Pemenang (Fase 2) ----
 import {
-  POSTER_W, POSTER_H, POSTER_PHOTO, POSTER_ARTWORK, applyPosterLayerOrder, buildProtoPoster, clampPosterPhoto,
+  POSTER_W, POSTER_H, POSTER_PHOTO, POSTER_ARTWORK, applyPosterLayerOrder, buildProtoPoster,
   fitPosterPhoto, setPosterPhoto, type PosterInput, type ProtoPosterDoc, type ProtoPosterHandle,
 } from './posterDesign'
 
@@ -237,18 +270,7 @@ export interface CreateProtoPosterOpts {
 /** PhotoFit → transform foto poster (kotak arch 140,195,800×834). */
 export const posterPhotoFitToTransform = (
   fit: PhotoFit, imgWidth: number, imgHeight: number,
-): { scale: number; left: number; top: number } => {
-  const f = clampPhotoFit(fit ?? defaultPhotoFit(), 0.05)
-  const cover = Math.max(POSTER_PHOTO.w / imgWidth, POSTER_PHOTO.h / imgHeight)
-  const scale = cover * f.zoom
-  const iw = imgWidth * scale
-  const ih = imgHeight * scale
-  return {
-    scale,
-    left: POSTER_PHOTO.x + (POSTER_PHOTO.w - iw) / 2 + f.dx * POSTER_PHOTO.w,
-    top: POSTER_PHOTO.y + (POSTER_PHOTO.h - ih) / 2 + f.dy * POSTER_PHOTO.h,
-  }
-}
+): PhotoFitTransform => fitToTransform(fit, imgWidth, imgHeight, POSTER_PHOTO)
 
 /** Transform foto poster → PhotoFit. */
 export const posterTransformToPhotoFit = (photo: fabric.Image, minZoom = 1): PhotoFit => {
@@ -287,9 +309,7 @@ export const createProtoPoster = async (
     setPosterPhoto(handle, img, input.photoId ?? 'foto')
     if (input.photoFit) {
       const t = posterPhotoFitToTransform(input.photoFit, img.width ?? 0, img.height ?? 0)
-      img.set({ scaleX: t.scale, scaleY: t.scale, left: t.left, top: t.top })
-      img.setCoords()
-      clampPosterPhoto(handle)
+      applyPhotoFitTransform(img, t)
     } else {
       fitPosterPhoto(handle)
     }
@@ -331,7 +351,7 @@ export const renderPosterPng = async (
 
 // ---- E-Sertifikat + Stiker Piala (Fase 3 Tahap A) ----
 import {
-  AWARD_DEFS, applyAwardLayerOrder, buildProtoAward, clampAwardPhoto, fitAwardPhoto,
+  AWARD_DEFS, applyAwardLayerOrder, buildProtoAward, fitAwardPhoto,
   setAwardPhoto, type AwardInput, type AwardType, type ProtoAwardDoc, type ProtoAwardHandle,
 } from './awardDesign'
 
@@ -374,19 +394,7 @@ export interface CreateProtoAwardOpts {
 /** PhotoFit → transform foto award (kotak foto tipe tsb). */
 export const awardPhotoFitToTransform = (
   type: AwardType, fit: PhotoFit, imgWidth: number, imgHeight: number,
-): { scale: number; left: number; top: number } => {
-  const box = AWARD_DEFS[type].photo
-  const f = clampPhotoFit(fit ?? defaultPhotoFit(), 0.05)
-  const cover = Math.max(box.w / imgWidth, box.h / imgHeight)
-  const scale = cover * f.zoom
-  const iw = imgWidth * scale
-  const ih = imgHeight * scale
-  return {
-    scale,
-    left: box.x + (box.w - iw) / 2 + f.dx * box.w,
-    top: box.y + (box.h - ih) / 2 + f.dy * box.h,
-  }
-}
+): PhotoFitTransform => fitToTransform(fit, imgWidth, imgHeight, AWARD_DEFS[type].photo)
 
 /** Transform foto award → PhotoFit. */
 export const awardTransformToPhotoFit = (type: AwardType, photo: fabric.Image, minZoom = 1): PhotoFit => {
@@ -428,9 +436,7 @@ export const createProtoAward = async (
     setAwardPhoto(handle, img, input.photoId ?? 'foto')
     if (input.photoFit) {
       const t = awardPhotoFitToTransform(type, input.photoFit, img.width ?? 0, img.height ?? 0)
-      img.set({ scaleX: t.scale, scaleY: t.scale, left: t.left, top: t.top })
-      img.setCoords()
-      clampAwardPhoto(handle)
+      applyPhotoFitTransform(img, t)
     } else {
       fitAwardPhoto(handle)
     }
@@ -470,7 +476,7 @@ export const renderAwardPng = async (
 
 // ---- Grid 20 Golden Ticket + Voucher (Fase 3 Tahap B) ----
 import {
-  GRID_DEFS, applyGridLayerOrder, buildProtoGrid, clampGridPhoto, fitGridPhoto,
+  GRID_DEFS, applyGridLayerOrder, buildProtoGrid, fitGridPhoto,
   setGridPhoto, type GridInput, type GridType, type ProtoGridDoc, type ProtoGridHandle,
 } from './gridDesign'
 
@@ -513,19 +519,7 @@ export interface CreateProtoGridOpts {
 /** PhotoFit → transform foto satu sel grid. */
 export const gridPhotoFitToTransform = (
   type: GridType, index: number, fit: PhotoFit, imgWidth: number, imgHeight: number,
-): { scale: number; left: number; top: number } => {
-  const box = GRID_DEFS[type].cells[index]
-  const f = clampPhotoFit(fit ?? defaultPhotoFit(), 0.05)
-  const cover = Math.max(box.w / imgWidth, box.h / imgHeight)
-  const scale = cover * f.zoom
-  const iw = imgWidth * scale
-  const ih = imgHeight * scale
-  return {
-    scale,
-    left: box.x + (box.w - iw) / 2 + f.dx * box.w,
-    top: box.y + (box.h - ih) / 2 + f.dy * box.h,
-  }
-}
+): PhotoFitTransform => fitToTransform(fit, imgWidth, imgHeight, GRID_DEFS[type].cells[index])
 
 /** Transform foto satu sel grid → PhotoFit. */
 export const gridTransformToPhotoFit = (
@@ -584,9 +578,7 @@ export const createProtoGrid = async (
       const fit = input.photoFits?.[index] ?? opts.doc?.photoFits?.[index]
       if (fit) {
         const t = gridPhotoFitToTransform(type, index, fit, img.width ?? 0, img.height ?? 0)
-        img.set({ scaleX: t.scale, scaleY: t.scale, left: t.left, top: t.top })
-        img.setCoords()
-        clampGridPhoto(handle, index)
+        applyPhotoFitTransform(img, t)
       } else {
         fitGridPhoto(handle, index)
       }

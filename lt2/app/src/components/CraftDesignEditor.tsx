@@ -35,6 +35,7 @@ interface CraftPayload {
   psdBytes: ArrayBuffer
   participant?: CraftParticipant
   tokenMap: CraftTokenMap | null
+  psdCacheable: boolean
 }
 
 /** Batas menunggu editor siap + PSD termuat sebelum tampilkan error. */
@@ -79,7 +80,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
   const childReadyRef = useRef(false)
   const loadSentRef = useRef(false)
   const savingRef = useRef(false)
-  const photoFitRef = useRef<{ dx: number; dy: number; zoom: number; rot?: number; flipX?: boolean; flipY?: boolean } | null>(null)
+  const photoFitRef = useRef<{ dx: number; dy: number; zoom: number; scaleX?: number; scaleY?: number; rot?: number; flipX?: boolean; flipY?: boolean } | null>(null)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   // Nilai terbaru untuk handler pesan (didaftarkan sekali per desain).
@@ -124,6 +125,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
       psdBytes: bytesCopy,
       ...(payload.participant ? { participant: payload.participant } : {}),
       tokenMap: payload.tokenMap,
+      psdCacheable: payload.psdCacheable,
     }
     target.postMessage(message, origin, [bytesCopy])
   }
@@ -241,6 +243,9 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           psdBytes: psd.bytes,
           participant: psd.alreadyFilled ? undefined : participant,
           tokenMap: psd.alreadyFilled ? null : tokenMap,
+          // Byte master mentah boleh di-cache parse-nya di editor;
+          // PSD peserta yang sudah terisi tidak disimpan persisten di sana.
+          psdCacheable: !psd.alreadyFilled,
         }
         if (childReadyRef.current) sendLoadRef.current()
       } catch (err) {

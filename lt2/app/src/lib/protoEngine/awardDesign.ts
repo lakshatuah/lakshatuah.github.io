@@ -13,7 +13,7 @@
  *   "Event Ke-1" untuk semua event.
  */
 import { fabric } from 'fabric'
-import type { TemplateType } from '../../types'
+import type { PhotoFit, TemplateType } from '../../types'
 import type { ProtoObject } from './frameDesign'
 import { fontStackForFamily } from './fonts'
 
@@ -36,7 +36,7 @@ export interface AwardInput {
   /** Label event footer sertifikat, mis. "Event Ke-1". */
   eventLabel?: string
   layerFonts?: Record<string, string>
-  photoFit?: { dx: number; dy: number; zoom: number }
+  photoFit?: PhotoFit
 }
 
 export interface ProtoAwardDoc {

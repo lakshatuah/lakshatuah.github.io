@@ -49,13 +49,43 @@ export const defaultPhotoFit = (): PhotoFit => ({ dx: 0, dy: 0, zoom: 1 })
  * foto contoh bila foto tidak menutupi kotak.
  */
 export const clampPhotoFit = (fit: PhotoFit, minZoom = 1): PhotoFit => {
-  const num = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback)
+  const num = (v: number | undefined, fallback: number) => (Number.isFinite(v) ? (v as number) : fallback)
   const floor = Number.isFinite(minZoom) ? Math.max(0.05, Math.min(1, minZoom)) : 1
-  return {
-    dx: Math.max(-0.5, Math.min(0.5, num(fit.dx, 0))),
-    dy: Math.max(-0.5, Math.min(0.5, num(fit.dy, 0))),
-    zoom: Math.max(floor, Math.min(3, num(fit.zoom, 1))),
+  // Free transform (2026-12-17): geser boleh melewati tepi bingkai
+  // (foto tetap terpotong bingkai saat render), zoom 5%-600%, dan
+  // skala X/Y + putar + flip TIDAK boleh dibuang clamp — dulu hilang
+  // diam-diam sehingga hasil atur foto berubah saat generate ulang.
+  const out: PhotoFit = {
+    dx: Math.max(-1.5, Math.min(1.5, num(fit.dx, 0))),
+    dy: Math.max(-1.5, Math.min(1.5, num(fit.dy, 0))),
+    zoom: Math.max(floor, Math.min(6, num(fit.zoom, 1))),
   }
+  if (fit.scaleX !== undefined) out.scaleX = Math.max(0.05, Math.min(6, num(fit.scaleX, 1)))
+  if (fit.scaleY !== undefined) out.scaleY = Math.max(0.05, Math.min(6, num(fit.scaleY, 1)))
+  if (fit.rot !== undefined) out.rot = Math.max(-180, Math.min(180, num(fit.rot, 0)))
+  if (fit.flipX !== undefined) out.flipX = !!fit.flipX
+  if (fit.flipY !== undefined) out.flipY = !!fit.flipY
+  return out
+}
+
+/** Gambar foto dengan free transform (skala X/Y sudah di rect; putar/flip di sini). */
+export const drawFittedPhoto = (
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  r: { x: number; y: number; width: number; height: number },
+  fit?: PhotoFit,
+): void => {
+  const rot = fit?.rot ?? 0
+  if (!rot && !fit?.flipX && !fit?.flipY) {
+    ctx.drawImage(img, r.x, r.y, r.width, r.height)
+    return
+  }
+  ctx.save()
+  ctx.translate(r.x + r.width / 2, r.y + r.height / 2)
+  ctx.rotate((rot * Math.PI) / 180)
+  ctx.scale(fit?.flipX ? -1 : 1, fit?.flipY ? -1 : 1)
+  ctx.drawImage(img, -r.width / 2, -r.height / 2, r.width, r.height)
+  ctx.restore()
 }
 
 /**
@@ -96,8 +126,8 @@ export const fittedPhotoRect = (
   const w = Math.max(1, Math.round(box.width))
   const h = Math.max(1, Math.round(box.height))
   const scale = Math.max(w / imgWidth, h / imgHeight) * f.zoom
-  const iw = imgWidth * scale
-  const ih = imgHeight * scale
+  const iw = imgWidth * scale * (f.scaleX ?? 1)
+  const ih = imgHeight * scale * (f.scaleY ?? 1)
   return {
     x: (w - iw) / 2 + f.dx * w,
     y: (h - ih) / 2 + f.dy * h,
@@ -483,7 +513,7 @@ const photoCanvas = async (dataUrl: string, box: PsdLayer['bounds'], fit?: Photo
   canvas.height = Math.max(1, Math.round(box.height))
   const ctx = canvas.getContext('2d')!
   const r = fittedPhotoRect(img.naturalWidth, img.naturalHeight, box, fit)
-  ctx.drawImage(img, r.x, r.y - Math.min(24, r.height * 0.05), r.width, r.height)
+  drawFittedPhoto(ctx, img, { ...r, y: r.y - Math.min(24, r.height * 0.05) }, fit)
   return canvas
 }
 
@@ -506,7 +536,7 @@ const photoCanvasClipped = async (
   canvas.height = Math.max(1, Math.round(box.height))
   const ctx = canvas.getContext('2d')!
   const r = fittedPhotoRect(img.naturalWidth, img.naturalHeight, box, fit)
-  ctx.drawImage(img, r.x, r.y, r.width, r.height)
+  drawFittedPhoto(ctx, img, r, fit)
   if (clipCanvas) {
     ctx.save()
     ctx.globalCompositeOperation = 'destination-in'
@@ -1456,7 +1486,7 @@ const drawPsdPhoto = async (
     tmp.width = w
     tmp.height = h
     const tctx = tmp.getContext('2d')!
-    tctx.drawImage(img, r.x, r.y, iw, ih)
+    drawFittedPhoto(tctx, img, r, fit)
     tctx.save()
     tctx.globalCompositeOperation = 'destination-in'
     tctx.drawImage(clipCanvas, 0, 0, w, h)
@@ -1467,7 +1497,7 @@ const drawPsdPhoto = async (
   ctx.save()
   roundedRectPath(ctx, box.x, box.y, w, h, Math.min(w, h) * 0.04)
   ctx.clip()
-  ctx.drawImage(img, box.x + r.x, box.y + r.y, iw, ih)
+  drawFittedPhoto(ctx, img, { x: box.x + r.x, y: box.y + r.y, width: iw, height: ih }, fit)
   ctx.restore()
   // Bingkai resmi Laksha: rim marun + pita emas.
   const radius = Math.min(w, h) * 0.04

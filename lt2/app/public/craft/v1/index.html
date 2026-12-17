@@ -74,7 +74,7 @@ input,textarea,select{font-family:inherit}
 #adjustBar{flex:0 0 auto;display:none;background:#191423;color:#fff;z-index:31;padding:10px 14px calc(10px + var(--bottom-pad))}
 #adjustBar .row{display:flex;align-items:center;gap:10px}
 #adjustBar b{font-size:13px;flex:1}
-#adjustBar input[type=range]{flex:1;accent-color:var(--accent2)}
+#adjustBar input[type=range]{flex:1;min-width:0;accent-color:var(--accent2)}
 #adjustBar .abtn{height:38px;padding:0 13px;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-weight:800;font-size:13px;flex:0 0 auto}
 #adjustBar .abtn.primary{background:var(--accent)}
 #adjustBar small{display:block;color:#b9b3c9;font-size:11px;margin-top:6px}
@@ -229,17 +229,23 @@ input,textarea,select{font-family:inherit}
     <button class="abtn" id="adjFit">Pas bingkai</button>
     <button class="abtn" id="adjFill">Isi penuh</button>
     <button class="abtn" id="adjCenter">Tengahkan</button>
-    <button class="abtn" id="adjFlip">Balik</button>
+    <button class="abtn" id="adjFlip">Balik ↔</button>
+    <button class="abtn" id="adjFlipY">Balik ↕</button>
     <button class="abtn" id="adjCancel">Batal</button>
     <button class="abtn primary" id="adjDone" aria-label="Selesai mengatur foto">✓ Selesai</button>
   </div>
   <div class="row" style="margin-top:8px"><span style="font-size:12px;font-weight:700">Zoom</span>
-    <input type="range" id="adjZoom" min="20" max="600" value="100"><span id="adjZoomVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
+    <input type="range" id="adjZoom" min="5" max="600" value="100"><span id="adjZoomVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
+  </div>
+  <div class="row" style="margin-top:4px"><span style="font-size:12px;font-weight:700;flex:0 0 38px">Lebar</span>
+    <input type="range" id="adjScaleX" min="10" max="400" value="100"><span id="adjScaleXVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
+    <span style="font-size:12px;font-weight:700;flex:0 0 42px">Tinggi</span>
+    <input type="range" id="adjScaleY" min="10" max="400" value="100"><span id="adjScaleYVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
   </div>
   <div class="row" style="margin-top:4px"><span style="font-size:12px;font-weight:700">Putar</span>
-    <input type="range" id="adjRot" min="-45" max="45" step="0.5" value="0"><span id="adjRotVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">0°</span>
+    <input type="range" id="adjRot" min="-180" max="180" step="0.5" value="0"><span id="adjRotVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">0°</span>
   </div>
-  <small>Bingkai diam — seret foto sebebasnya, cubit untuk zoom + putar. Bagian di luar bingkai tersembunyi.</small>
+  <small>Bingkai diam — seret foto, tarik handle sudut/sisi, putar, atau cubit. Foto tidak pernah tampil keluar bingkai.</small>
 </div>
 <div id="ctxBar"><div id="ctxScroll"></div><button id="ctxDone" aria-label="Selesai memilih"></button></div>
 <div id="sheet"><div id="sheetHead"><b id="sheetTitle"></b><button id="sheetClose" aria-label="Tutup"></button></div><div id="sheetBody"></div></div>
@@ -429,7 +435,7 @@ function elFromLayer(l){
     base.maskRect={x:l.mask.left||0,y:l.mask.top||0,w:Math.max(1,(l.mask.right||0)-(l.mask.left||0)),h:Math.max(1,(l.mask.bottom||0)-(l.mask.top||0))};
   }
   base.clipShape=null;base.corner=0;
-  base.photoSrc=null;base.photoZoom=1;base.photoOX=0;base.photoOY=0;
+  base.photoSrc=null;base.photoZoom=1;base.photoOX=0;base.photoOY=0;base.photoScaleX=1;base.photoScaleY=1;base.photoRot=0;base.photoFlipX=false;base.photoFlipY=false;
   base.bright=100;base.contrast=100;base.saturate=100;
   base.shadowOn=false;base.shadowColor='rgba(0,0,0,.4)';base.shadowBlur=16;base.shadowX=0;base.shadowY=8;
   return base;
@@ -438,7 +444,249 @@ function loadPsdBuffer(buf,name){
   var psd=agPsd.readPsd(buf,{skipThumbnail:true});
   doc={name:name,exportName:name.replace(/\.psd$/i,'')+'-edit.psd',
     w:psd.width,h:psd.height,psd:psd,roots:(psd.children||[]).map(elFromLayer)};
+  extractPhotoSourceMeta();
   afterDocLoad();
+}
+function extractPhotoSourceMeta(){
+  /* Layer tersembunyi laksha_fotosumber|<target>|<fit JSON array> dari
+     simpan sebelumnya: sumber foto asli + free transform-nya, supaya
+     buka lagi bisa diatur persis sama (bukan dari raster terpotong). */
+  var metas=[];
+  doc.roots=doc.roots.filter(function(e){
+    if(e.kind==='image'&&e.name&&e.name.indexOf('laksha_fotosumber|')===0){metas.push(e);return false}
+    return true;
+  });
+  metas.forEach(function(m){
+    var parts=m.name.split('|');
+    if(parts.length<3)return;
+    var target=null;
+    walkEls(doc.roots,function(e){if(!target&&e.kind==='image'&&e.name===parts[1])target=e});
+    if(!target)return;
+    try{
+      var a=JSON.parse(parts.slice(2).join('|'));
+      target._savedSource=m.canvas;
+      target._savedFit={dx:a[0],dy:a[1],zoom:a[2],scaleX:a[3],scaleY:a[4],rot:a[5],flipX:!!a[6],flipY:!!a[7]};
+    }catch(_){}
+  });
+}
+
+/* ===== Cache hasil parse PSD (percepatan Edit 2026-12-17 malam) =====
+   readPsd master besar terukur 1,4-3,3 dtk (CPU 4x) — decode RLE semua
+   layer. Hasil parse yang sama dipakai ulang: cache memori sesi ini
+   (kloning struktur, bitmap dibagi) + IndexedDB antar sesi (struktur
+   JSON + bitmap PNG lossless, kunci SHA-256 byte PSD). IDB hanya untuk
+   byte master/template (flag cacheable dari parent) — PSD peserta tidak
+   disimpan persisten. Cache rusak/basi = parse biasa, tidak pernah
+   menggagalkan buka desain. */
+var psdMemCache=new Map();
+function psdHashKey(buf){
+  if(window.crypto&&crypto.subtle&&crypto.subtle.digest){
+    return crypto.subtle.digest('SHA-256',buf).then(function(h){
+      return 'sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
+    }).catch(function(){return psdSampleKey(buf)});
+  }
+  return Promise.resolve(psdSampleKey(buf));
+}
+function psdSampleKey(buf){
+  var u=new Uint8Array(buf),h=0x811c9dc5;
+  var chunks=128,size=1024;
+  for(var i=0;i<chunks;i++){
+    var off=Math.floor(i*(u.length-size)/chunks);
+    for(var j=0;j<size;j+=16){h^=u[off+j];h=Math.imul(h,0x01000193)}
+  }
+  return 'fnv-'+u.length+'-'+(h>>>0).toString(16);
+}
+function cloneCachedValue(v,key){
+  if(v===null||typeof v!=='object')return v;
+  if(v instanceof HTMLCanvasElement||(typeof ImageBitmap!=='undefined'&&v instanceof ImageBitmap)||key==='psdLayer'||key==='photoSrc')return v;
+  if(Array.isArray(v))return v.map(function(x){return cloneCachedValue(x,'')});
+  var out={};
+  for(var k in v){
+    if(k==='_comp'||k==='_compKey'||k==='_thumb'||k==='_adjustDirty')continue;
+    out[k]=cloneCachedValue(v[k],k);
+  }
+  return out;
+}
+function cloneCachedRoots(roots){
+  var out=cloneCachedValue(roots,'');
+  walkEls(out,function(e){e.id=newId()});
+  return out;
+}
+function stripPsdLayerHeavy(roots){
+  /* Template cache: buang data berat psdLayer yang tidak dipakai ekspor
+     (engineData/imageData) supaya kloning + snapshot ringan. */
+  walkEls(roots,function(e){
+    if(e.psdLayer){
+      var plain={};
+      for(var k in e.psdLayer){
+        if(k==='canvas'||k==='imageData'||k==='engineData'||k==='children')continue;
+        if(k==='mask'&&e.psdLayer.mask&&typeof e.psdLayer.mask==='object'){
+          var m={};for(var mk in e.psdLayer.mask){if(mk!=='canvas'&&mk!=='imageData')m[mk]=e.psdLayer.mask[mk]}
+          plain.mask=m;continue;
+        }
+        plain[k]=e.psdLayer[k];
+      }
+      e.psdLayer=plain;
+    }
+  });
+  return roots;
+}
+function plainPsdMeta(psd){
+  if(!psd)return null;
+  var out={};
+  for(var k in psd){
+    if(k==='children'||k==='canvas'||k==='imageData'||k==='thumbnail')continue;
+    try{out[k]=JSON.parse(JSON.stringify(psd[k]))}catch(_){}
+  }
+  return out;
+}
+function serializeRootsForCache(roots){
+  var bitmaps=[];
+  function bmpIndex(c){var i=bitmaps.indexOf(c);if(i<0){bitmaps.push(c);i=bitmaps.length-1}return{__bmp:i}}
+  var json=JSON.stringify(roots,function(k,v){
+    if(k==='_comp'||k==='_compKey'||k==='_thumb'||k==='_adjustDirty')return undefined;
+    if(v&&typeof v==='object'&&(v instanceof HTMLCanvasElement||(typeof ImageBitmap!=='undefined'&&v instanceof ImageBitmap)))return bmpIndex(v);
+    if(k==='psdLayer'&&v&&typeof v==='object'){
+      var plain={};
+      for(var pk in v){
+        if(pk==='canvas'||pk==='imageData'||pk==='engineData'||pk==='children')continue;
+        if(pk==='mask'&&v.mask&&typeof v.mask==='object'){
+          var m={};for(var mk in v.mask){if(mk!=='canvas'&&mk!=='imageData')m[mk]=v.mask[mk]}
+          plain.mask=m;continue;
+        }
+        plain[pk]=v[pk];
+      }
+      return plain;
+    }
+    return v;
+  });
+  return{json:json,bitmaps:bitmaps};
+}
+function psdCacheIdbOpen(){
+  return new Promise(function(resolve,reject){
+    if(!window.indexedDB)return reject(new Error('no idb'));
+    var req=indexedDB.open('laksha-craft-cache',1);
+    req.onupgradeneeded=function(){
+      if(!req.result.objectStoreNames.contains('psd'))req.result.createObjectStore('psd');
+    };
+    req.onsuccess=function(){
+      var db=req.result;
+      if(db.objectStoreNames.contains('psd')){resolve(db);return}
+      db.close();
+      var del=indexedDB.deleteDatabase('laksha-craft-cache');
+      del.onsuccess=function(){psdCacheIdbOpen().then(resolve,reject)};
+      del.onerror=function(){reject(del.error)};
+      del.onblocked=function(){reject(new Error('idb blocked'))};
+    };
+    req.onerror=function(){reject(req.error)};
+  });
+}
+function idbGet(key){
+  return psdCacheIdbOpen().then(function(db){
+    return new Promise(function(resolve,reject){
+      var req=db.transaction('psd','readonly').objectStore('psd').get(key);
+      req.onsuccess=function(){resolve(req.result||null)};
+      req.onerror=function(){reject(req.error)};
+    });
+  });
+}
+function idbPut(key,val){
+  return psdCacheIdbOpen().then(function(db){
+    return new Promise(function(resolve,reject){
+      var store=db.transaction('psd','readwrite').objectStore('psd');
+      var req=store.put(val,key);
+      req.onsuccess=function(){
+        /* pangkas ke 4 master terbaru */
+        var all=store.getAll(),keys=store.getAllKeys();
+        all.onsuccess=function(){keys.onsuccess=function(){
+          var rows=keys.result.map(function(k,i){return{k:k,ts:(all.result[i]&&all.result[i].ts)||0}});
+          rows.sort(function(a,b){return b.ts-a.ts});
+          rows.slice(4).forEach(function(r){store.delete(r.k)});
+          resolve();
+        }};
+      };
+      req.onerror=function(){reject(req.error)};
+    });
+  });
+}
+function canvasToPngBlob(c){
+  return new Promise(function(resolve){c.toBlob(function(b){resolve(b)},'image/png')});
+}
+function storePsdCacheIdb(key,w,h,psdMeta,roots){
+  /* Simpan bitmap di latar sesudah desain tampil — tidak berebut
+     dengan muat pertama. ImageBitmap bisa langsung masuk IndexedDB
+     (structured clone) tanpa encode; fallback PNG blob. */
+  var ser;
+  try{ser=serializeRootsForCache(roots)}catch(_){return}
+  var run=function(){
+    Promise.all(ser.bitmaps.map(function(c){return createImageBitmap(c)})).then(function(bitmaps){
+      return idbPut(key,{v:2,w:w,h:h,psdMeta:psdMeta,json:ser.json,bitmaps:bitmaps,ts:Date.now()});
+    }).catch(function(){
+      return Promise.all(ser.bitmaps.map(canvasToPngBlob)).then(function(blobs){
+        if(blobs.some(function(b){return !b}))return;
+        return idbPut(key,{v:1,w:w,h:h,psdMeta:psdMeta,json:ser.json,blobs:blobs,ts:Date.now()});
+      });
+    }).catch(function(){});
+  };
+  setTimeout(run,600);
+}
+function loadFromIdbCache(key){
+  return idbGet(key).then(function(rec){
+    if(!rec||!rec.json)return null;
+    var bitmapsPromise;
+    if(rec.v===2&&Array.isArray(rec.bitmaps))bitmapsPromise=Promise.resolve(rec.bitmaps);
+    else if(rec.v===1&&Array.isArray(rec.blobs))bitmapsPromise=Promise.all(rec.blobs.map(function(b){return createImageBitmap(b)}));
+    else return null;
+    return bitmapsPromise.then(function(bmps){
+      var canvases=bmps;
+      var roots=JSON.parse(rec.json,function(k,v){
+        if(v&&typeof v==='object'&&typeof v.__bmp==='number')return canvases[v.__bmp];
+        return v;
+      });
+      walkEls(roots,function(e){e.id=newId()});
+      return{w:rec.w,h:rec.h,psdMeta:rec.psdMeta,roots:roots};
+    });
+  }).catch(function(){return null});
+}
+function loadPsdBufferCached(buf,name,opts){
+  opts=opts||{};
+  var byteLength=buf&&buf.byteLength?buf.byteLength:0;
+  if(byteLength<300000){loadPsdBuffer(buf,name);return Promise.resolve('parse')}
+  return psdHashKey(buf).then(function(key){
+    var mem=psdMemCache.get(key);
+    if(mem){
+      doc={name:name,exportName:name.replace(/\.psd$/i,'')+'-edit.psd',
+        w:mem.w,h:mem.h,psd:mem.psdMeta,roots:cloneCachedRoots(mem.roots)};
+      afterDocLoad();
+      return 'memori';
+    }
+    var fromIdb=opts.cacheable?loadFromIdbCache(key):Promise.resolve(null);
+    return fromIdb.then(function(hit){
+      if(hit){
+        psdMemCache.set(key,hit);
+        trimPsdMemCache();
+        doc={name:name,exportName:name.replace(/\.psd$/i,'')+'-edit.psd',
+          w:hit.w,h:hit.h,psd:hit.psdMeta,roots:cloneCachedRoots(hit.roots)};
+        afterDocLoad();
+        return 'idb';
+      }
+      loadPsdBuffer(buf,name);
+      var entry={w:doc.w,h:doc.h,psdMeta:plainPsdMeta(doc.psd),roots:stripPsdLayerHeavy(cloneCachedRoots(doc.roots))};
+      psdMemCache.set(key,entry);
+      trimPsdMemCache();
+      if(opts.cacheable)storePsdCacheIdb(key,entry.w,entry.h,entry.psdMeta,entry.roots);
+      return 'parse';
+    });
+  }).catch(function(){
+    loadPsdBuffer(buf,name);
+    return 'parse';
+  });
+}
+function trimPsdMemCache(){
+  while(psdMemCache.size>2){
+    var first=psdMemCache.keys().next().value;
+    psdMemCache.delete(first);
+  }
 }
 function newBlank(w,h){
   doc={name:'kanvas-baru.psd',exportName:'kanvas-baru.psd',w:w,h:h,psd:null,roots:[]};
@@ -450,7 +698,7 @@ function newBlank(w,h){
 function afterDocLoad(){
   selIds=[];multiMode=false;sheetName=null;adjustState=null;
   view.zoom=1;view.panX=0;view.panY=0;
-  historyReset();updateDocTitle();closeSheet();renderAll();fitView();
+  historyReset();updateDocTitle();closeSheet();fitView();renderToolbar();updateUndoBtns();
   $('emptyState').style.display='none';
   if(typeof prodOnDocLoad==='function')prodOnDocLoad();
 }
@@ -474,13 +722,13 @@ function makeTextEl(text,cx,cy,size,color,family){
 function makeBgEl(fill){
   return{id:newId(),kind:'bg',name:'Latar',visible:true,opacity:1,locked:false,blendMode:'normal',clipping:false,
     psdLayer:null,rot:0,x:0,y:0,w:doc?doc.w:1080,h:doc?doc.h:1350,fill:fill,canvas:null,maskCanvas:null,maskRect:null,clipShape:null,corner:0,
-    photoSrc:null,photoZoom:1,photoOX:0,photoOY:0,bright:100,contrast:100,saturate:100,shadowOn:false};
+    photoSrc:null,photoZoom:1,photoOX:0,photoOY:0,photoScaleX:1,photoScaleY:1,photoRot:0,photoFlipX:false,photoFlipY:false,bright:100,contrast:100,saturate:100,shadowOn:false};
 }
 function makeShapeEl(shape){
   var s=Math.round(Math.min(doc.w,doc.h)*0.28);
   return{id:newId(),kind:'shape',name:'Bentuk',visible:true,opacity:1,locked:false,blendMode:'normal',clipping:false,
     psdLayer:null,rot:0,shape:shape,x:doc.w/2-s/2,y:doc.h/2-s/2,w:s,h:s,fill:'#7d2ae8',strokeColor:'#191423',strokeW:0,
-    canvas:null,maskCanvas:null,maskRect:null,clipShape:null,corner:0,photoSrc:null,photoZoom:1,photoOX:0,photoOY:0,
+    canvas:null,maskCanvas:null,maskRect:null,clipShape:null,corner:0,photoSrc:null,photoZoom:1,photoOX:0,photoOY:0,photoScaleX:1,photoScaleY:1,photoRot:0,photoFlipX:false,photoFlipY:false,
     bright:100,contrast:100,saturate:100,shadowOn:false,shadowColor:'rgba(0,0,0,.4)',shadowBlur:16,shadowX:0,shadowY:8};
 }
 /* ================= desain baru editable ================= */
@@ -736,7 +984,7 @@ function maskAlphaCanvas(maskCanvas){
 }
 function composedCanvas(e){
   /* raster elemen dengan mask/clip diterapkan, ukuran = w x h elemen */
-  var key=[e.canvas,e.maskCanvas,e.clipShape,e.corner,Math.round(e.w),Math.round(e.h),e.maskRect?Math.round(e.maskRect.x-e.x)+','+Math.round(e.maskRect.y-e.y):''].join('|');
+  var key=[e.canvas?refId(e.canvas):'',e.maskCanvas?refId(e.maskCanvas):'',e.clipShape,e.corner,Math.round(e.w),Math.round(e.h),e.maskRect?Math.round(e.maskRect.x-e.x)+','+Math.round(e.maskRect.y-e.y):''].join('|');
   if(e._compKey===key&&e._comp)return e._comp;
   var c=mkCanvas(e.w,e.h),ctx=c.getContext('2d');
   if(e.canvas)ctx.drawImage(e.canvas,0,0,e.w,e.h);
@@ -814,6 +1062,7 @@ function fitView(){
   renderStage();placeMini();
   $('zoomChip').textContent=Math.round(view.zoom*100)+'%';
 }
+var checkerPattern=null;
 function renderStage(){
   if(!doc)return;
   var cv=cvEl(),ctx=cv.getContext('2d'),dpr=Math.min(2,window.devicePixelRatio||1);
@@ -826,11 +1075,28 @@ function renderStage(){
   ctx.restore();
   ctx.save();
   ctx.beginPath();ctx.rect(view.ox,view.oy,doc.w*view.scale,doc.h*view.scale);ctx.clip();
-  var cs=14;ctx.fillStyle='#e3e0ec';
-  for(var yy=0;yy<doc.h*view.scale/cs;yy++)for(var xx=0;xx<doc.w*view.scale/cs;xx++)
-    if((xx+yy)%2===0)ctx.fillRect(view.ox+xx*cs,view.oy+yy*cs,cs,cs);
-  ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
-  doc.roots.forEach(function(e){drawEl(ctx,e)});
+  if(!checkerPattern){
+    var pc=mkCanvas(28,28),pctx=pc.getContext('2d');
+    pctx.fillStyle='#e3e0ec';pctx.fillRect(0,0,14,14);pctx.fillRect(14,14,14,14);
+    checkerPattern=ctx.createPattern(pc,'repeat');
+  }
+  ctx.fillStyle=checkerPattern;
+  ctx.fillRect(view.ox,view.oy,doc.w*view.scale,doc.h*view.scale);
+  if(adjustState&&adjustBackdrop&&adjustBackdrop.elId===adjustState.el.id
+     &&Math.abs(adjustBackdrop.scale-view.scale)<0.0001
+     &&Math.abs(adjustBackdrop.ox-view.ox)<0.5&&Math.abs(adjustBackdrop.oy-view.oy)<0.5){
+    /* Mode Atur Foto: layer lain statis (backdrop), hanya foto yang
+       digambar ulang dengan transform-nya, terpotong bingkai. */
+    var st=stageEl();
+    ctx.drawImage(adjustBackdrop.below,0,0,st.clientWidth,st.clientHeight);
+    ctx.save();ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
+    drawAdjustPhoto(ctx,adjustState.el);
+    ctx.restore();
+    ctx.drawImage(adjustBackdrop.above,0,0,st.clientWidth,st.clientHeight);
+  }else{
+    ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
+    doc.roots.forEach(function(e){drawEl(ctx,e)});
+  }
   ctx.restore();
   /* garis panduan snap */
   ctx.save();ctx.strokeStyle='#ff2e88';ctx.lineWidth=1.2;
@@ -843,8 +1109,93 @@ function renderStage(){
   ctx.restore();
   drawSelection(ctx);
 }
+/* Backdrop mode Atur Foto: semua layer selain foto yang diatur,
+   dirender sekali (di bawah + di atas foto) pada resolusi layar.
+   Selama gestur hanya foto + handle yang digambar ulang — jauh lebih
+   ringan di HP lemah daripada render dokumen penuh + bake tiap gerak.
+   Opacity grup tidak diterapkan di backdrop (hanya selama mode atur;
+   hasil simpan selalu render penuh). */
+var adjustBackdrop=null;
+function buildAdjustBackdrop(){
+  adjustBackdrop=null;
+  if(!adjustState||!doc)return;
+  var st=stageEl(),dpr=Math.min(2,window.devicePixelRatio||1);
+  var flat=flatVisible(doc.roots);
+  var idx=flat.indexOf(adjustState.el);
+  if(idx<0)return;
+  function renderPart(list){
+    var c=mkCanvas(st.clientWidth*dpr,st.clientHeight*dpr);
+    var ctx=c.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.save();
+    ctx.beginPath();ctx.rect(view.ox,view.oy,doc.w*view.scale,doc.h*view.scale);ctx.clip();
+    ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
+    list.forEach(function(e){drawEl(ctx,e)});
+    ctx.restore();
+    return c;
+  }
+  adjustBackdrop={elId:adjustState.el.id,scale:view.scale,ox:view.ox,oy:view.oy,
+    below:renderPart(flat.slice(0,idx)),above:renderPart(flat.slice(idx+1))};
+}
+function drawAdjustPhoto(ctx,e){
+  /* Foto bebas digambar langsung, SELALU terpotong bingkai tetap:
+     bentuk clip (arch/rounded/dll) lewat path, mask PSD lewat
+     destination-in mask alpha, selain itu kotak bingkai. */
+  var src=e.photoSrc;if(!src)return;
+  var g=photoGeom(e),fr=g.fr;
+  ctx.save();
+  ctx.globalAlpha=ctx.globalAlpha*(e.opacity==null?1:e.opacity);
+  if(e.bright!==100||e.contrast!==100||e.saturate!==100)
+    ctx.filter='brightness('+e.bright+'%) contrast('+e.contrast+'%) saturate('+e.saturate+'%)';
+  function paint(c2){
+    c2.translate(g.cx,g.cy);c2.rotate(g.rot*Math.PI/180);
+    c2.scale(e.photoFlipX?-1:1,e.photoFlipY?-1:1);
+    c2.drawImage(src,-g.dw/2,-g.dh/2,g.dw,g.dh);
+  }
+  if(e.clipShape||e.corner){
+    ctx.beginPath();
+    if(e.clipShape)shapePath(ctx,e.clipShape,fr.x,fr.y,fr.w,fr.h);
+    else ctx.roundRect(fr.x,fr.y,fr.w,fr.h,Math.min(e.corner,fr.w/2,fr.h/2));
+    ctx.clip();
+    paint(ctx);
+  }else if(e.maskCanvas&&e.maskRect){
+    var tmp=mkCanvas(fr.w,fr.h),tctx=tmp.getContext('2d');
+    tctx.translate(-fr.x,-fr.y);
+    if(e.bright!==100||e.contrast!==100||e.saturate!==100)
+      tctx.filter='brightness('+e.bright+'%) contrast('+e.contrast+'%) saturate('+e.saturate+'%)';
+    paint(tctx);
+    tctx.setTransform(1,0,0,1,0,0);
+    tctx.globalCompositeOperation='destination-in';
+    tctx.drawImage(maskAlphaCanvas(e.maskCanvas),0,0,fr.w,fr.h);
+    ctx.drawImage(tmp,fr.x,fr.y,fr.w,fr.h);
+  }else{
+    ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();
+    paint(ctx);
+  }
+  ctx.restore();
+}
+function adjustHandles(e){
+  /* Handle free transform pada kotak foto terputar (koordinat dokumen):
+     4 sudut = skala seragam, 4 sisi = skala X/Y terpisah, 1 putar. */
+  var g=photoGeom(e);
+  var rad=g.rot*Math.PI/180,cos=Math.cos(rad),sin=Math.sin(rad);
+  function pt(lx,ly){return{x:g.cx+lx*cos-ly*sin,y:g.cy+lx*sin+ly*cos,lx:lx,ly:ly}}
+  var hw=g.dw/2,hh=g.dh/2;
+  return{geom:g,handles:[
+    {id:'nw',kind:'corner',sx:-1,sy:-1,p:pt(-hw,-hh)},
+    {id:'ne',kind:'corner',sx:1,sy:-1,p:pt(hw,-hh)},
+    {id:'se',kind:'corner',sx:1,sy:1,p:pt(hw,hh)},
+    {id:'sw',kind:'corner',sx:-1,sy:1,p:pt(-hw,hh)},
+    {id:'n',kind:'sideY',sx:0,sy:-1,p:pt(0,-hh)},
+    {id:'s',kind:'sideY',sx:0,sy:1,p:pt(0,hh)},
+    {id:'w',kind:'sideX',sx:-1,sy:0,p:pt(-hw,0)},
+    {id:'e',kind:'sideX',sx:1,sy:0,p:pt(hw,0)},
+    {id:'rot',kind:'rotate',sx:0,sy:-1,p:pt(0,-hh-30/view.scale)}
+  ]};
+}
 function drawSelection(ctx){
-  var bb=selBBox();if(!bb||adjustState)return;
+  if(adjustState){drawAdjustHandles(ctx);return}
+  var bb=selBBox();if(!bb)return;
   ctx.save();
   ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
   var lw=1.6/view.scale;
@@ -871,6 +1222,36 @@ function drawSelection(ctx){
     ctx.beginPath();ctx.arc(0,ry,5/view.scale,-0.4,Math.PI*1.25);ctx.stroke();
     ctx.restore();
   }
+  ctx.restore();
+}
+function drawAdjustHandles(ctx){
+  var e=adjustState.el,g=photoGeom(e),fr=g.fr;
+  ctx.save();
+  ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
+  var lw=1.8/view.scale;
+  /* bingkai tetap: garis pink putus-putus */
+  ctx.strokeStyle='#ff2e88';ctx.lineWidth=lw;ctx.setLineDash([7/view.scale,5/view.scale]);
+  if(e.clipShape){ctx.beginPath();shapePath(ctx,e.clipShape,fr.x,fr.y,fr.w,fr.h);ctx.stroke()}
+  else if(e.corner){ctx.beginPath();ctx.roundRect(fr.x,fr.y,fr.w,fr.h,Math.min(e.corner,fr.w/2,fr.h/2));ctx.stroke()}
+  else ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
+  ctx.setLineDash([]);
+  /* kotak foto bebas (terputar mengikuti foto) */
+  var ah=adjustHandles(e);
+  ctx.save();ctx.translate(g.cx,g.cy);ctx.rotate(g.rot*Math.PI/180);
+  ctx.strokeStyle='#7d2ae8';ctx.lineWidth=lw;
+  ctx.strokeRect(-g.dw/2,-g.dh/2,g.dw,g.dh);
+  ctx.beginPath();ctx.moveTo(0,-g.dh/2);ctx.lineTo(0,-g.dh/2-30/view.scale);ctx.stroke();
+  ctx.restore();
+  ah.handles.forEach(function(h){
+    var r=(h.kind==='rotate'?11:9)/view.scale;
+    ctx.beginPath();ctx.arc(h.p.x,h.p.y,r,0,Math.PI*2);
+    ctx.fillStyle=h.kind==='rotate'?'#7d2ae8':'#fff';ctx.fill();
+    ctx.strokeStyle=h.kind==='rotate'?'#fff':'#7d2ae8';ctx.lineWidth=lw;ctx.stroke();
+    if(h.kind==='rotate'){
+      ctx.beginPath();ctx.arc(h.p.x,h.p.y,5.5/view.scale,-0.4,Math.PI*1.25);
+      ctx.strokeStyle='#fff';ctx.stroke();
+    }
+  });
   ctx.restore();
 }
 function renderAll(){renderStage();renderToolbar();placeMini();updateUndoBtns();if(sheetName==='layer')renderSheetBody()}
@@ -911,7 +1292,7 @@ function refId(obj){
 function snapshot(){
   return JSON.stringify(doc.roots,function(k,v){
     if(k==='_comp'||k==='_compKey'||k==='_thumb')return undefined;
-    if(v&&typeof v==='object'&&(v instanceof HTMLCanvasElement||k==='psdLayer'||k==='photoSrc'))
+    if(v&&typeof v==='object'&&(v instanceof HTMLCanvasElement||(typeof ImageBitmap!=='undefined'&&v instanceof ImageBitmap)||k==='psdLayer'||k==='photoSrc'))
       return{__ref:refId(v)};
     return v;
   });
@@ -944,7 +1325,7 @@ function setSelection(ids){selIds=ids.slice();renderAll()}
 function cloneEl(e){
   var s=JSON.stringify(e,function(k,v){
     if(k==='_comp'||k==='_compKey'||k==='_thumb')return undefined;
-    if(v&&typeof v==='object'&&(v instanceof HTMLCanvasElement||k==='psdLayer'))return{__ref:refId(v)};
+    if(v&&typeof v==='object'&&(v instanceof HTMLCanvasElement||(typeof ImageBitmap!=='undefined'&&v instanceof ImageBitmap)||k==='psdLayer'||k==='photoSrc'))return{__ref:refId(v)};
     return v;
   });
   var c=JSON.parse(s,function(k,v){if(v&&typeof v==='object'&&v.__ref)return refRegistry.get(v.__ref);return v});
@@ -1047,7 +1428,7 @@ function ctxBtn(act,ic,label,extra){
 }
 function renderToolbar(){
   var bar=$('ctxBar'),sc=$('ctxScroll');
-  if(!doc||!selIds.length||adjustState||sheetName){bar.classList.remove('show');bar.style.display='none';$('tabs').style.display=sheetName?'none':'flex';return}
+  if(!doc||!selIds.length||adjustState||sheetName){bar.classList.remove('show');bar.style.display='none';$('tabs').style.display=(sheetName||adjustState)?'none':'flex';return}
   bar.style.display='';bar.classList.add('show');$('tabs').style.display='none';
   var e=sel(),multi=selIds.length>1,html='';
   if(multi){
@@ -1649,26 +2030,52 @@ function openOpacitySheet(e){
 /* ================= foto: ganti & atur ================= */
 var photoTarget=null;
 function pickPhotoFor(e){photoTarget=e;$('filePhoto').click()}
+function frameRectOf(e){
+  /* Bingkai tetap slot foto: mask PSD (arch/rounded/sel grid) bila ada,
+     selain itu kotak elemen itu sendiri (clipShape/corner di dalamnya). */
+  if(e.maskRect&&e.maskRect.w>0&&e.maskRect.h>0)return{x:e.maskRect.x,y:e.maskRect.y,w:e.maskRect.w,h:e.maskRect.h};
+  return{x:e.x,y:e.y,w:e.w,h:e.h};
+}
+function photoGeom(e){
+  /* Geometri foto bebas di dalam bingkai: pusat = pusat bingkai +
+     (photoOX,photoOY); ukuran = cover bingkai x zoom x skala X/Y. */
+  var fr=frameRectOf(e),src=e.photoSrc;
+  var cover=src?Math.max(fr.w/src.width,fr.h/src.height):1;
+  var dw=src?src.width*cover*(e.photoZoom||1)*(e.photoScaleX||1):fr.w;
+  var dh=src?src.height*cover*(e.photoZoom||1)*(e.photoScaleY||1):fr.h;
+  return{fr:fr,cx:fr.x+fr.w/2+(e.photoOX||0),cy:fr.y+fr.h/2+(e.photoOY||0),dw:dw,dh:dh,rot:e.photoRot||0};
+}
+function updatePhotoFit(e){
+  var fr=frameRectOf(e);
+  window.__lakshaPhotoFit={dx:(e.photoOX||0)/Math.max(1,fr.w),dy:(e.photoOY||0)/Math.max(1,fr.h),
+    zoom:e.photoZoom||1,scaleX:e.photoScaleX||1,scaleY:e.photoScaleY||1,
+    rot:e.photoRot||0,flipX:!!e.photoFlipX,flipY:!!e.photoFlipY};
+}
 function bakePhoto(e){
-  /* Atur foto sebebas Canva: geser TIDAK dikunci ke tepi cover, zoom
-     boleh <100% (foto lebih kecil dari bingkai) sampai 600%, putar
-     halus + flip. Yang di luar bingkai terpotong raster bingkai. */
+  /* Free transform foto DI DALAM bingkai tetap: geser/zoom/skala X-Y/
+     putar/flip sebebasnya; tampilan selalu terpotong mask/clip bingkai
+     (composedCanvas + mask PSD), jadi foto tidak pernah tampil keluar
+     bingkai selama maupun sesudah transform. Raster layer tetap utuh
+     di bawah mask supaya PSD tetap bisa diatur lagi di Procraft. */
   var src=e.photoSrc;if(!src)return;
+  e.photoZoom=clamp(e.photoZoom||1,0.05,6);
+  e.photoScaleX=clamp(e.photoScaleX||1,0.05,6);
+  e.photoScaleY=clamp(e.photoScaleY||1,0.05,6);
+  var g=photoGeom(e);
   var c=mkCanvas(e.w,e.h),ctx=c.getContext('2d');
-  e.photoZoom=clamp(e.photoZoom||1,0.2,6);
-  var scale=Math.max(e.w/src.width,e.h/src.height)*e.photoZoom;
-  var dw=src.width*scale,dh=src.height*scale;
-  ctx.translate(e.w/2+(e.photoOX||0),e.h/2+(e.photoOY||0));
-  ctx.rotate((e.photoRot||0)*Math.PI/180);
+  ctx.translate(g.cx-e.x,g.cy-e.y);
+  ctx.rotate(g.rot*Math.PI/180);
   ctx.scale(e.photoFlipX?-1:1,e.photoFlipY?-1:1);
-  ctx.drawImage(src,-dw/2,-dh/2,dw,dh);
-  e.canvas=c;e._thumb=null;e._comp=null;e._compKey=null;
-  window.__lakshaPhotoFit={dx:(e.photoOX||0)/Math.max(1,e.w),dy:(e.photoOY||0)/Math.max(1,e.h),
-    zoom:e.photoZoom,rot:e.photoRot||0,flipX:!!e.photoFlipX,flipY:!!e.photoFlipY};
+  ctx.drawImage(src,-g.dw/2,-g.dh/2,g.dw,g.dh);
+  e.canvas=c;e._thumb=null;e._comp=null;e._compKey=null;e._adjustDirty=false;
+  updatePhotoFit(e);
+}
+function flushAdjustBake(){
+  if(adjustState&&adjustState.el._adjustDirty)bakePhoto(adjustState.el);
 }
 function replacePhoto(e,imgCanvas){
   if(e.kind==='bg'){e.kind='image';e.fill=null}
-  e.photoSrc=imgCanvas;e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=0;e.photoFlipX=false;e.photoFlipY=false;
+  e.photoSrc=imgCanvas;e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoScaleX=1;e.photoScaleY=1;e.photoRot=0;e.photoFlipX=false;e.photoFlipY=false;
   bakePhoto(e);
 }
 function addPhotoLayer(imgCanvas){
@@ -1684,38 +2091,68 @@ function addPhotoLayer(imgCanvas){
 function syncAdjSliders(e){
   $('adjZoom').value=Math.round((e.photoZoom||1)*100);
   $('adjZoomVal').textContent=Math.round((e.photoZoom||1)*100)+'%';
+  $('adjScaleX').value=Math.round((e.photoScaleX||1)*100);
+  $('adjScaleXVal').textContent=Math.round((e.photoScaleX||1)*100)+'%';
+  $('adjScaleY').value=Math.round((e.photoScaleY||1)*100);
+  $('adjScaleYVal').textContent=Math.round((e.photoScaleY||1)*100)+'%';
   $('adjRot').value=e.photoRot||0;
   $('adjRotVal').textContent=Math.round(e.photoRot||0)+'°';
 }
 function startAdjust(e){
   if(!e||(e.kind!=='image'&&e.kind!=='bg'))return;
   if(e.kind==='bg'){toast('Pilih layer foto dulu');return}
-  if(!e.photoSrc){
-    /* pakai raster sekarang sebagai sumber supaya bisa digeser di bingkai */
-    e.photoSrc=cloneCanvas(e.canvas);e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=e.photoRot||0;
+  var hadSrc=!!e.photoSrc;
+  if(!e.photoSrc&&e._savedSource&&e._savedFit){
+    e.photoSrc=e._savedSource;
+    var fr0=frameRectOf(e),f0=e._savedFit;
+    e.photoOX=f0.dx*fr0.w;e.photoOY=f0.dy*fr0.h;
+    e.photoZoom=f0.zoom;e.photoScaleX=f0.scaleX;e.photoScaleY=f0.scaleY;
+    e.photoRot=f0.rot;e.photoFlipX=f0.flipX;e.photoFlipY=f0.flipY;
   }
-  adjustState={el:e,orig:{canvas:e.canvas,zoom:e.photoZoom,ox:e.photoOX,oy:e.photoOY,rot:e.photoRot||0,flipX:!!e.photoFlipX,flipY:!!e.photoFlipY}};
+  if(!e.photoSrc){
+    /* Sumber = raster layer sekarang; transform awal diturunkan dari
+       penempatan layer saat ini terhadap bingkai, supaya foto tidak
+       melompat saat mode Atur Foto dibuka (proto: layer foto utuh
+       lebih besar dari bingkai; master: raster sudah seukuran slot). */
+    e.photoSrc=cloneCanvas(e.canvas);
+    var fr=frameRectOf(e),src=e.photoSrc;
+    var cover=Math.max(fr.w/src.width,fr.h/src.height);
+    e.photoZoom=clamp((e.w/src.width)/cover,0.05,6);
+    e.photoScaleX=1;
+    e.photoScaleY=clamp(((e.h/src.height)/cover)/e.photoZoom,0.05,6);
+    e.photoOX=(e.x+e.w/2)-(fr.x+fr.w/2);
+    e.photoOY=(e.y+e.h/2)-(fr.y+fr.h/2);
+    e.photoRot=0;e.photoFlipX=false;e.photoFlipY=false;
+  }
+  adjustState={el:e,orig:{canvas:e.canvas,hadSrc:hadSrc,zoom:e.photoZoom,ox:e.photoOX,oy:e.photoOY,
+    scaleX:e.photoScaleX||1,scaleY:e.photoScaleY||1,rot:e.photoRot||0,flipX:!!e.photoFlipX,flipY:!!e.photoFlipY}};
   selIds=[e.id];
   $('adjustBar').style.display='block';
   $('ctxBar').style.display='none';
   $('tabs').style.display='none';
   syncAdjSliders(e);
-  closeSheet();renderAll();fitView();
+  closeSheet();fitView();renderAll();
+  buildAdjustBackdrop();
 }
 function endAdjust(save){
   if(!adjustState)return;
   var e=adjustState.el;
-  if(!save){
-    e.canvas=adjustState.orig.canvas;e.photoZoom=adjustState.orig.zoom;
+  if(save){
+    flushAdjustBake();
+  }else{
+    e.canvas=adjustState.orig.canvas;
+    if(!adjustState.orig.hadSrc)e.photoSrc=null;
+    e.photoZoom=adjustState.orig.zoom;
     e.photoOX=adjustState.orig.ox;e.photoOY=adjustState.orig.oy;
+    e.photoScaleX=adjustState.orig.scaleX;e.photoScaleY=adjustState.orig.scaleY;
     e.photoRot=adjustState.orig.rot;e.photoFlipX=adjustState.orig.flipX;e.photoFlipY=adjustState.orig.flipY;
-    e._thumb=null;e._comp=null;e._compKey=null;
+    e._thumb=null;e._comp=null;e._compKey=null;e._adjustDirty=false;
   }
-  adjustState=null;
+  adjustState=null;adjustBackdrop=null;guides=[];
   $('adjustBar').style.display='none';
   $('tabs').style.display='';
   if(save)commit();
-  renderAll();fitView();
+  fitView();renderAll();
 }
 /* ================= ekspor PSD ================= */
 function renderTextRaster(e){
@@ -1726,8 +2163,16 @@ function renderTextRaster(e){
   drawLiveText(ctx,e);
   return{canvas:c,left:Math.round(e.x-pad),top:Math.round(e.y-pad)};
 }
+function asCanvas(c){
+  if(!c||c instanceof HTMLCanvasElement)return c;
+  var out=mkCanvas(c.width,c.height);
+  out.getContext('2d').drawImage(c,0,0);
+  return out;
+}
 function bakeImageRaster(e){
   /* hasilkan {canvas,left,top,maskCanvas,maskRect} siap tulis ke PSD */
+  if(e.canvas&&!(e.canvas instanceof HTMLCanvasElement))e.canvas=asCanvas(e.canvas);
+  if(e.maskCanvas&&!(e.maskCanvas instanceof HTMLCanvasElement))e.maskCanvas=asCanvas(e.maskCanvas);
   var w=Math.max(1,Math.round(e.w)),h=Math.max(1,Math.round(e.h));
   var canvas,maskCanvas=null,maskRect=null;
   if(e.kind==='shape'){
@@ -1972,7 +2417,7 @@ function layerFromEl(e){
         t.transform=[Math.cos(rad2)*(e.sx||1),Math.sin(rad2)*(e.sx||1),
           -Math.sin(rad2)*(e.sy||1),Math.cos(rad2)*(e.sy||1),e.tx,e.ty];
       }
-      base.canvas=e.raster;
+      base.canvas=asCanvas(e.raster);
       base.left=Math.round(e.x);base.top=Math.round(e.y);
       base.right=Math.round(e.x+e.w);base.bottom=Math.round(e.y+e.h);
     }
@@ -1995,8 +2440,24 @@ function layerFromEl(e){
   return base;
 }
 function buildPsdBytes(){
+  flushAdjustBake();
   walkEls(doc.roots,function(e){if(e.kind==='text'&&e.live)measureTextEl(e)});
   var children=doc.roots.map(layerFromEl);
+  walkEls(doc.roots,function(e){
+    if(e.kind!=='image'||!e.photoSrc)return;
+    var fr=frameRectOf(e);
+    var fit=[(e.photoOX||0)/Math.max(1,fr.w),(e.photoOY||0)/Math.max(1,fr.h),
+      e.photoZoom||1,e.photoScaleX||1,e.photoScaleY||1,e.photoRot||0,
+      e.photoFlipX?1:0,e.photoFlipY?1:0];
+    var isDefault=Math.abs(fit[0])<0.0001&&Math.abs(fit[1])<0.0001&&Math.abs(fit[2]-1)<0.0001
+      &&Math.abs(fit[3]-1)<0.0001&&Math.abs(fit[4]-1)<0.0001&&!fit[5]&&!fit[6]&&!fit[7];
+    if(isDefault)return;
+    var src=asCanvas(e.photoSrc);
+    children.push({
+      name:'laksha_fotosumber|'+e.name+'|'+JSON.stringify(fit.map(function(v){return Math.round(v*10000)/10000})),
+      hidden:true,left:0,top:0,right:src.width,bottom:src.height,canvas:src,
+    });
+  });
   assignTextIndexAndTxt2(children);
   var composite=mkCanvas(doc.w,doc.h);
   renderDocTo(composite.getContext('2d'),1);
@@ -2036,6 +2497,7 @@ function exportPsd(){
 }
 function exportPng(){
   if(!doc){toast('Buka PSD dulu');return}
+  flushAdjustBake();
   var c=mkCanvas(doc.w,doc.h);
   renderDocTo(c.getContext('2d'),1);
   c.toBlob(function(blob){
@@ -2108,6 +2570,24 @@ function snapDelta(bb,dx,dy){
   if(bestY){dy+=bestY.d;guides.push({axis:'h',pos:bestY.t})}
   return{dx:dx,dy:dy};
 }
+function snapAdjustPhoto(e){
+  guides=[];
+  var g=photoGeom(e),fr=g.fr,thresh=8/view.scale;
+  var rad=g.rot*Math.PI/180;
+  var ex=Math.abs(g.dw/2*Math.cos(rad))+Math.abs(g.dh/2*Math.sin(rad));
+  var ey=Math.abs(g.dw/2*Math.sin(rad))+Math.abs(g.dh/2*Math.cos(rad));
+  var xEdges=[g.cx-ex,g.cx,g.cx+ex],yEdges=[g.cy-ey,g.cy,g.cy+ey];
+  var xTargets=[fr.x,fr.x+fr.w/2,fr.x+fr.w],yTargets=[fr.y,fr.y+fr.h/2,fr.y+fr.h];
+  var bestX=null,bestY=null;
+  xEdges.forEach(function(edge){xTargets.forEach(function(t){
+    var d=t-edge;if(Math.abs(d)<thresh&&(bestX===null||Math.abs(d)<Math.abs(bestX.d)))bestX={d:d,t:t};
+  })});
+  yEdges.forEach(function(edge){yTargets.forEach(function(t){
+    var d=t-edge;if(Math.abs(d)<thresh&&(bestY===null||Math.abs(d)<Math.abs(bestY.d)))bestY={d:d,t:t};
+  })});
+  if(bestX){e.photoOX+=bestX.d;guides.push({axis:'v',pos:bestX.t})}
+  if(bestY){e.photoOY+=bestY.d;guides.push({axis:'h',pos:bestY.t})}
+}
 function setupGestures(){
   var st=stageEl();
   st.addEventListener('pointerdown',function(ev){
@@ -2130,7 +2610,19 @@ function setupGestures(){
     }
     var p=toDoc(ev);
     if(adjustState){
-      drag={type:'adjust',start:p,ox:adjustState.el.photoOX,oy:adjustState.el.photoOY};
+      var ah=adjustHandles(adjustState.el),tol=20/view.scale,hitH=null;
+      for(var hi=ah.handles.length-1;hi>=0;hi--){
+        var hp=ah.handles[hi].p;
+        if(Math.hypot(p.x-hp.x,p.y-hp.y)<tol){hitH=ah.handles[hi];break}
+      }
+      var ae0=adjustState.el;
+      if(hitH){
+        drag={type:hitH.kind==='rotate'?'adjRotate':'adjScale',handle:hitH,start:p,
+          geom:ah.geom,zoom:ae0.photoZoom,scaleX:ae0.photoScaleX||1,scaleY:ae0.photoScaleY||1,
+          ox:ae0.photoOX,oy:ae0.photoOY,rot:ae0.photoRot||0};
+      }else{
+        drag={type:'adjust',start:p,ox:ae0.photoOX,oy:ae0.photoOY};
+      }
       return;
     }
     var handle=hitHandle(p);
@@ -2180,14 +2672,14 @@ function setupGestures(){
       var mid={x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2};
       if(adjustState){
         var e=adjustState.el;
-        e.photoZoom=clamp(drag.photoZoom*dist/Math.max(1,drag.dist),0.2,6);
+        e.photoZoom=clamp(drag.photoZoom*dist/Math.max(1,drag.dist),0.05,6);
         var angNow=Math.atan2(pts[1].y-pts[0].y,pts[1].x-pts[0].x);
         var dAng=(angNow-drag.ang)*180/Math.PI;
         if(dAng>180)dAng-=360;if(dAng<-180)dAng+=360;
         e.photoRot=clamp(drag.photoRot+dAng,-180,180);
         e.photoOX=drag.photoOX+(mid.x-drag.mid.x)/Math.max(0.01,view.scale);
         e.photoOY=drag.photoOY+(mid.y-drag.mid.y)/Math.max(0.01,view.scale);
-        bakePhoto(e);syncAdjSliders(e);
+        e._adjustDirty=true;updatePhotoFit(e);syncAdjSliders(e);
         renderStage();
       }else{
         view.zoom=clamp(drag.zoom*dist/Math.max(1,drag.dist),0.25,6);
@@ -2198,11 +2690,61 @@ function setupGestures(){
       return;
     }
     var p=toDoc(ev);
-    if(drag.type==='adjust'){
+    if(drag.type==='adjust'||drag.type==='adjScale'||drag.type==='adjRotate'){
       var ae=adjustState.el;
-      ae.photoOX=drag.ox+(p.x-drag.start.x);
-      ae.photoOY=drag.oy+(p.y-drag.start.y);
-      bakePhoto(ae);renderStage();return;
+      if(drag.type==='adjust'){
+        ae.photoOX=drag.ox+(p.x-drag.start.x);
+        ae.photoOY=drag.oy+(p.y-drag.start.y);
+        snapAdjustPhoto(ae);
+      }else if(drag.type==='adjRotate'){
+        var g0=drag.geom;
+        var ang=Math.atan2(p.y-g0.cy,p.x-g0.cx)*180/Math.PI+90;
+        var snapped=Math.round(ang/15)*15;
+        if(Math.abs(ang-snapped)<5)ang=snapped;
+        while(ang>180)ang-=360;while(ang<-180)ang+=360;
+        ae.photoRot=Math.round(ang*2)/2;
+        guides=[];
+      }else{
+        /* Skala dari handle dengan jangkar sisi/sudut berlawanan,
+           dihitung di sumbu foto terputar supaya tetap akurat. */
+        var gg=drag.geom,rad=(ae.photoRot||0)*Math.PI/180;
+        var cos=Math.cos(rad),sin=Math.sin(rad);
+        var dx=p.x-gg.cx,dy=p.y-gg.cy;
+        var lx=dx*cos+dy*sin,ly=-dx*sin+dy*cos;
+        var hw=gg.dw/2,hh=gg.dh/2,h=drag.handle;
+        var newDw=gg.dw,newDh=gg.dh,shiftLx=0,shiftLy=0;
+        if(h.kind==='corner'||h.kind==='sideX'){
+          var anchorX=-h.sx*hw;
+          newDw=clamp(Math.abs(lx-anchorX),24,gg.fr.w*8);
+          shiftLx=anchorX+(lx>=anchorX?newDw/2:-newDw/2);
+        }
+        if(h.kind==='corner'||h.kind==='sideY'){
+          var anchorY=-h.sy*hh;
+          newDh=clamp(Math.abs(ly-anchorY),24,gg.fr.h*8);
+          shiftLy=anchorY+(ly>=anchorY?newDh/2:-newDh/2);
+        }
+        if(h.kind==='corner'){
+          /* sudut = skala seragam mengikuti sumbu yang lebih dominan */
+          var f=Math.max(newDw/gg.dw,newDh/gg.dh);
+          if(Math.abs(lx)<Math.abs(ly))f=newDh/gg.dh;else f=newDw/gg.dw;
+          f=clamp(f,0.02,8);
+          ae.photoZoom=clamp(drag.zoom*f,0.05,6);
+          var applied=ae.photoZoom/drag.zoom;
+          shiftLx=-h.sx*hw+h.sx*hw*applied;
+          shiftLy=-h.sy*hh+h.sy*hh*applied;
+        }else if(h.kind==='sideX'){
+          ae.photoScaleX=clamp(drag.scaleX*(newDw/gg.dw),0.05,6);
+          shiftLx=-h.sx*hw+h.sx*(gg.dw*(ae.photoScaleX/drag.scaleX))/2;
+        }else{
+          ae.photoScaleY=clamp(drag.scaleY*(newDh/gg.dh),0.05,6);
+          shiftLy=-h.sy*hh+h.sy*(gg.dh*(ae.photoScaleY/drag.scaleY))/2;
+        }
+        ae.photoOX=drag.ox+(shiftLx*cos-shiftLy*sin);
+        ae.photoOY=drag.oy+(shiftLx*sin+shiftLy*cos);
+        guides=[];
+      }
+      ae._adjustDirty=true;updatePhotoFit(ae);syncAdjSliders(ae);
+      renderStage();return;
     }
     if(drag.type==='pan'){
       var dx=ev.clientX-drag.startX,dy=ev.clientY-drag.startY;
@@ -2266,6 +2808,9 @@ function setupGestures(){
     clearTimeout(longTimer);
     if(drag&&(drag.type==='move'||drag.type==='resize'||drag.type==='rotate')&&drag.moved){
       guides=[];commit();renderAll();
+    }
+    if(drag&&(drag.type==='adjust'||drag.type==='adjScale'||drag.type==='adjRotate')){
+      guides=[];renderStage();
     }
     if(drag&&drag.type==='resize')drag.lastGF=null;
     if(pointers.size===0)drag=null;
@@ -2392,8 +2937,7 @@ function handlePhotoFile(file){
   var url=URL.createObjectURL(file);
   var img=new Image();
   img.onload=function(){
-    var c=mkCanvas(img.naturalWidth,img.naturalHeight);
-    c.getContext('2d').drawImage(img,0,0);
+    var c=downscalePhotoCanvas(img);
     URL.revokeObjectURL(url);
     if(photoTarget&&(photoTarget.kind==='image'||photoTarget.kind==='bg')){
       replacePhoto(photoTarget,c);
@@ -2454,34 +2998,52 @@ function init(){
     var e=adjustState.el;
     e.photoZoom=+$('adjZoom').value/100;
     $('adjZoomVal').textContent=$('adjZoom').value+'%';
-    bakePhoto(e);renderStage();
+    e._adjustDirty=true;updatePhotoFit(e);renderStage();
+  });
+  $('adjScaleX').addEventListener('input',function(){
+    if(!adjustState)return;
+    var e=adjustState.el;
+    e.photoScaleX=+$('adjScaleX').value/100;
+    $('adjScaleXVal').textContent=$('adjScaleX').value+'%';
+    e._adjustDirty=true;updatePhotoFit(e);renderStage();
+  });
+  $('adjScaleY').addEventListener('input',function(){
+    if(!adjustState)return;
+    var e=adjustState.el;
+    e.photoScaleY=+$('adjScaleY').value/100;
+    $('adjScaleYVal').textContent=$('adjScaleY').value+'%';
+    e._adjustDirty=true;updatePhotoFit(e);renderStage();
   });
   $('adjFit').onclick=function(){
     if(!adjustState)return;var e=adjustState.el,src=e.photoSrc;if(!src)return;
     /* Pas bingkai = seluruh foto terlihat (contain), boleh <100%. */
     var cover=Math.max(e.w/src.width,e.h/src.height);
     var contain=Math.min(e.w/src.width,e.h/src.height);
-    e.photoZoom=clamp(contain/cover,0.2,6);e.photoOX=0;e.photoOY=0;e.photoRot=0;
-    syncAdjSliders(e);bakePhoto(e);renderStage();
+    e.photoZoom=clamp(contain/cover,0.05,6);e.photoOX=0;e.photoOY=0;e.photoRot=0;e.photoScaleX=1;e.photoScaleY=1;
+    syncAdjSliders(e);e._adjustDirty=true;updatePhotoFit(e);renderStage();
   };
   $('adjFill').onclick=function(){
     if(!adjustState)return;var e=adjustState.el;
-    e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=0;
-    syncAdjSliders(e);bakePhoto(e);renderStage();
+    e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=0;e.photoScaleX=1;e.photoScaleY=1;
+    syncAdjSliders(e);e._adjustDirty=true;updatePhotoFit(e);renderStage();
   };
   $('adjFlip').onclick=function(){
     if(!adjustState)return;var e=adjustState.el;
-    e.photoFlipX=!e.photoFlipX;bakePhoto(e);renderStage();
+    e.photoFlipX=!e.photoFlipX;e._adjustDirty=true;updatePhotoFit(e);renderStage();
+  };
+  $('adjFlipY').onclick=function(){
+    if(!adjustState)return;var e=adjustState.el;
+    e.photoFlipY=!e.photoFlipY;e._adjustDirty=true;updatePhotoFit(e);renderStage();
   };
   $('adjRot').addEventListener('input',function(){
     if(!adjustState)return;var e=adjustState.el;
     e.photoRot=+$('adjRot').value;
     $('adjRotVal').textContent=Math.round(e.photoRot)+'°';
-    bakePhoto(e);renderStage();
+    e._adjustDirty=true;updatePhotoFit(e);renderStage();
   });
   $('adjCenter').onclick=function(){
     if(!adjustState)return;var e=adjustState.el;
-    e.photoOX=0;e.photoOY=0;bakePhoto(e);renderStage();
+    e.photoOX=0;e.photoOY=0;e._adjustDirty=true;updatePhotoFit(e);renderStage();
   };
   $('adjCancel').onclick=function(){endAdjust(false)};
   $('adjDone').onclick=function(){endAdjust(true);toast('Foto terpasang di bingkai')};
@@ -2510,7 +3072,7 @@ function init(){
   initProduksi();
   window.addEventListener('resize',fitView);
   if(window.visualViewport)window.visualViewport.addEventListener('resize',fitView);
-  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){renderStage()});
+  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){if(doc)walkEls(doc.roots,function(e){if(e.kind==='text'&&e.live)measureTextEl(e)});renderStage()});
   loadNewDesign();
 }
 /* ================= PRODUKSI LAKSHA (lokal di perangkat) =================
@@ -2579,7 +3141,9 @@ function captureBaselines(){
    prod.baseline[def.key]={elId:e.id,text:e.text||'',fontSize:e.fontSize||32,
      w:e.w,h:e.h,visible:e.visible,live:!!e.live,
      canvas:e.canvas||null,photoSrc:e.photoSrc||null,
-     photoZoom:e.photoZoom||1,photoOX:e.photoOX||0,photoOY:e.photoOY||0};
+     photoZoom:e.photoZoom||1,photoOX:e.photoOX||0,photoOY:e.photoOY||0,
+     photoScaleX:e.photoScaleX||1,photoScaleY:e.photoScaleY||1,
+     photoRot:e.photoRot||0,photoFlipX:!!e.photoFlipX,photoFlipY:!!e.photoFlipY};
  });
  captureArcBaseline();
 }
@@ -2751,14 +3315,22 @@ function fitTokenText(e,def,base){
  }
 }
 function participantById(id){return prod.participants.filter(function(p){return p.id===id})[0]||null}
+function downscalePhotoCanvas(img){
+  /* Sisi terpanjang maks 2048: kanvas desain maks 1254px, jadi kualitas
+     hasil tidak turun, tapi decode/bake foto HP besar jauh lebih ringan. */
+  var w=img.naturalWidth,h=img.naturalHeight;
+  var f=Math.min(1,2048/Math.max(w,h));
+  var c=mkCanvas(w*f,h*f);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c;
+}
 function loadParticipantPhoto(p){
  return new Promise(function(resolve){
    if(!p.fotoDataUrl)return resolve(null);
    if(p._photoCanvas&&p._photoFor===p.fotoDataUrl)return resolve(p._photoCanvas);
    var img=new Image();
    img.onload=function(){
-     var c=mkCanvas(img.naturalWidth,img.naturalHeight);
-     c.getContext('2d').drawImage(img,0,0);
+     var c=downscalePhotoCanvas(img);
      p._photoCanvas=c;p._photoFor=p.fotoDataUrl;resolve(c);
    };
    img.onerror=function(){resolve(null)};
@@ -2777,6 +3349,8 @@ function restoreBaseline(){
    }else{
      e.canvas=base.canvas;e.photoSrc=base.photoSrc;
      e.photoZoom=base.photoZoom;e.photoOX=base.photoOX;e.photoOY=base.photoOY;
+     e.photoScaleX=base.photoScaleX||1;e.photoScaleY=base.photoScaleY||1;
+     e.photoRot=base.photoRot||0;e.photoFlipX=!!base.photoFlipX;e.photoFlipY=!!base.photoFlipY;
      e._thumb=null;e._comp=null;e._compKey=null;
    }
  });
@@ -2894,6 +3468,7 @@ function participantFolder(p,i){
  return prefix+'-'+slugName(p.nama);
 }
 function canvasPngBlob(){
+ flushAdjustBake();
  var c=mkCanvas(doc.w,doc.h);
  renderDocTo(c.getContext('2d'),1);
  return new Promise(function(resolve){c.toBlob(resolve,'image/png')});

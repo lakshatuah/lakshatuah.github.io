@@ -96,6 +96,8 @@ export interface CraftLoadMessage {
   participant?: CraftParticipant
   participants?: CraftParticipant[]
   tokenMap?: CraftTokenMap | null
+  /** Byte master/template: hasil parse boleh di-cache IndexedDB editor. */
+  psdCacheable?: boolean
 }
 export interface CraftAckMessage { type: 'laksha:ack'; requestId: string; index: number }
 export type CraftParentMessage = CraftLoadMessage | CraftAckMessage
@@ -294,6 +296,7 @@ export const runCraftGenerateBridge = (opts: CraftGenerateBridgeOptions): Promis
         mode: 'generate',
         psdName: opts.psdName,
         psdBytes: bytesCopy,
+        psdCacheable: true,
         participants: opts.participants,
         tokenMap: opts.tokenMap ?? null,
       }
@@ -552,6 +555,49 @@ export interface CraftPsdSource {
  * (CraftDesignEditor sudah slice(0)) supaya cache tidak ter-detach.
  */
 const designPsdCache = new Map<string, CraftPsdSource>()
+
+/** Cache persisten byte PSD desain (IndexedDB): Edit sesudah aplikasi
+ *  dibuka ulang tidak membangun ulang PSD proto. Kunci sama dengan
+ *  cache memori (psdKey+editedAt+createdAt) — hasil edit/generate baru
+ *  mengubah kunci. Maks 6 entri; gagal IDB = abaikan. */
+const designPsdIdb = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
+  if (typeof indexedDB === 'undefined') { reject(new Error('no idb')); return }
+  const req = indexedDB.open('laksha-design-psd-cache', 1)
+  req.onupgradeneeded = () => { req.result.createObjectStore('psd') }
+  req.onsuccess = () => resolve(req.result)
+  req.onerror = () => reject(req.error)
+})
+const designPsdIdbGet = async (key: string): Promise<CraftPsdSource | null> => {
+  try {
+    const db = await designPsdIdb()
+    const rec = await new Promise<{ bytes: ArrayBuffer; alreadyFilled: boolean } | undefined>((resolve, reject) => {
+      const req = db.transaction('psd', 'readonly').objectStore('psd').get(key)
+      req.onsuccess = () => resolve(req.result as { bytes: ArrayBuffer; alreadyFilled: boolean } | undefined)
+      req.onerror = () => reject(req.error)
+    })
+    if (rec?.bytes?.byteLength) return { bytes: rec.bytes, alreadyFilled: !!rec.alreadyFilled }
+  } catch { /* cache hanya optimasi */ }
+  return null
+}
+const designPsdIdbPut = (key: string, value: CraftPsdSource): void => {
+  void (async () => {
+    try {
+      const db = await designPsdIdb()
+      const store = db.transaction('psd', 'readwrite').objectStore('psd')
+      store.put({ bytes: value.bytes.slice(0), alreadyFilled: value.alreadyFilled, ts: Date.now() }, key)
+      const allReq = store.getAll()
+      const keysReq = store.getAllKeys()
+      allReq.onsuccess = () => {
+        keysReq.onsuccess = () => {
+          const rows = keysReq.result.map((k, i) => ({
+            k: String(k), ts: (allReq.result[i] as { ts?: number } | undefined)?.ts ?? 0,
+          })).sort((a, b) => b.ts - a.ts)
+          rows.slice(6).forEach((r) => store.delete(r.k))
+        }
+      }
+    } catch { /* abaikan */ }
+  })()
+}
 export const designPsdCacheKey = (design: GeneratedDesign): string =>
   `${design.id}|${design.psdKey ?? ''}|${design.editedAt ?? ''}|${design.createdAt}`
 
@@ -567,8 +613,14 @@ export const getDesignPsdBytes = async (
     designPsdCache.set(cacheKey, cached)
     return cached
   }
+  const fromIdb = await designPsdIdbGet(cacheKey)
+  if (fromIdb) {
+    designPsdCache.set(cacheKey, fromIdb)
+    return fromIdb
+  }
   const result = await buildDesignPsdBytes(state, design)
   designPsdCache.set(cacheKey, result)
+  designPsdIdbPut(cacheKey, result)
   while (designPsdCache.size > 4) {
     const oldest = designPsdCache.keys().next().value
     if (oldest === undefined) break
@@ -717,7 +769,9 @@ const buildDesignPsdBytes = async (
     }
   }
   const fit = edit.photoFit
-  const fitIsDefault = !fit || ((fit.dx ?? 0) === 0 && (fit.dy ?? 0) === 0 && (fit.zoom ?? 1) === 1)
+  const fitIsDefault = !fit || ((fit.dx ?? 0) === 0 && (fit.dy ?? 0) === 0 && (fit.zoom ?? 1) === 1
+    && (fit.scaleX ?? 1) === 1 && (fit.scaleY ?? 1) === 1 && (fit.rot ?? 0) === 0
+    && !fit.flipX && !fit.flipY)
   if (variantDesign && designEngine(variantDesign) !== 'proto' && fitIsDefault && !isGrid && !isBanner) {
     const { loadRenderSetup } = await import('./assetGenerator')
     const setup = await loadRenderSetup(templateForEdit)
@@ -780,7 +834,7 @@ export interface SaveCraftEditedDesignDeps {
   /** Nama/email pelaku untuk jejak audit. */
   actor: string
   /** Posisi foto di bingkai dari mode Atur Foto editor (bila diatur). */
-  photoFit?: { dx: number; dy: number; zoom: number; rot?: number; flipX?: boolean; flipY?: boolean }
+  photoFit?: { dx: number; dy: number; zoom: number; scaleX?: number; scaleY?: number; rot?: number; flipX?: boolean; flipY?: boolean }
 }
 
 /**

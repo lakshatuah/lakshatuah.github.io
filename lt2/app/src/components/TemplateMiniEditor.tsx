@@ -11,6 +11,7 @@ export interface TemplateEditorPayload {
   bytes: ArrayBuffer
   participant?: CraftParticipant
   tokenMap?: CraftTokenMap | null
+  psdCacheable?: boolean
 }
 
 /**
@@ -50,6 +51,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       psdBytes: bytesCopy,
       ...(payload.participant ? { participant: payload.participant } : {}),
       tokenMap: payload.tokenMap ?? null,
+      psdCacheable: !!payload.psdCacheable,
     }, origin, [bytesCopy])
   }
   const sendLoadRef = useRef(sendLoad)
