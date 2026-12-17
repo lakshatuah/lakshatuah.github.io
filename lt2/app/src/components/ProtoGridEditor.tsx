@@ -406,7 +406,7 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
         </div>
 
         {selectedKey && h && (
-          <CanvaToolbar label={selectedKey === 'photo' ? `Foto sel ${cell + 1}` : (gridDef.unitLabels[selectedKey] ?? selectedKey)}>
+          <CanvaToolbar label={selectedKey === 'photo' ? `Foto sel ${cell + 1}` : (gridDef.unitLabels[selectedKey] ?? selectedKey)} onDone={() => { h.canvas.discardActiveObject(); h.canvas.requestRenderAll(); setSelectedKey(null); setCropMode(false); }} locked={lockedUnits.includes(selectedKey)} onUnlock={() => { setLockedUnits((prev) => prev.filter((k) => k !== selectedKey)); for (const o of gridUnitObjs(h, selectedKey)) o.set({ lockMovementX: selectedKey !== 'photo', lockMovementY: selectedKey !== 'photo', lockScalingX: selectedKey !== 'photo', lockScalingY: selectedKey !== 'photo', hasControls: true }); h.canvas.requestRenderAll() }} onLayer={() => setTab('layer')}>
             {selectedKey === 'photo' && (
               <>
                 <ToolBtn label="Ganti foto" onClick={() => setTab('foto')}><ImageIcon size={14} /> Ganti foto</ToolBtn>
@@ -425,7 +425,7 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
             <ToolBtn label={lockedUnits.includes(selectedKey) ? 'Buka kunci' : 'Kunci posisi'} active={lockedUnits.includes(selectedKey)} onClick={() => {
               const on = !lockedUnits.includes(selectedKey)
               setLockedUnits((prev) => on ? [...prev, selectedKey] : prev.filter((k) => k !== selectedKey))
-              for (const o of gridUnitObjs(h, selectedKey)) o.set({ lockMovementX: on || selectedKey !== 'photo', lockMovementY: on || selectedKey !== 'photo', lockScalingX: on || selectedKey !== 'photo', lockScalingY: on || selectedKey !== 'photo' })
+              for (const o of gridUnitObjs(h, selectedKey)) o.set({ lockMovementX: on || selectedKey !== 'photo', lockMovementY: on || selectedKey !== 'photo', lockScalingX: on || selectedKey !== 'photo', lockScalingY: on || selectedKey !== 'photo', hasControls: !on })
               h.canvas.requestRenderAll()
             }}>
               {lockedUnits.includes(selectedKey) ? <Lock size={15} /> : <LockOpen size={15} />}
@@ -436,7 +436,7 @@ export function ProtoGridEditor({ design, onClose, onSaved }: ProtoGridEditorPro
           <CropBar zoom={zoom} minZoom={minZoom}
             onZoom={(pct) => { setGridZoomPct(h, cell, pct); setDocVersion((v) => v + 1) }}
             onFit={() => { fitGridPhoto(h, cell); h.canvas.requestRenderAll(); setDocVersion((v) => v + 1) }}
-            onDone={() => setCropMode(false)} />
+            onDone={() => setCropMode(false)} onCancel={() => setCropMode(false)} />
         )}
 
         <div role="tablist" aria-label="Panel edit" className="grid shrink-0 gap-1 rounded-xl bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>

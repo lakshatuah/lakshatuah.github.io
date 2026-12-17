@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121707
+export const WEBAPP_REVISION = 2026121708
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-editor-canva-langsung",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Editor makin ala Canva: tombol selesai terpaku, mini-toolbar, panel Posisi",
+    items: [
+      "Toolbar elemen terpilih kini punya tombol \u2713 terpaku di kanan untuk selesai/lepas pilihan di semua editor; elemen terkunci toolbar-nya menyusut jadi buka kunci + layer + \u2713 dan handle-nya hilang.",
+      "Frame Peserta: mini-toolbar melayang di atas elemen terpilih (gandakan, hapus, kunci), panel Posisi (Atur urutan layer, Rata 6 arah ke halaman, angka X/Y/lebar/tinggi/rotasi, pad panah geser presisi).",
+      "Rata teks jadi satu tombol siklus tengah-kiri-kanan dengan pemberitahuan; pemilih font tampil dengan font-nya sendiri + pencarian + centang; ukuran font slider + angka; warna dokumen dengan centang.",
+      "Mode Crop kini Batal/Selesai jelas, putar halus slider derajat, dan balik foto; Batal mengembalikan foto persis seperti sebelum crop. Undo/redo dan hapus elemen memberi pemberitahuan.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-canva-semua",
     date: "2026-12-17",

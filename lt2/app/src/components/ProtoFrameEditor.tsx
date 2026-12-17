@@ -16,7 +16,7 @@ import { fabric } from 'fabric'
 import {
   ChevronDown, ChevronUp, Download, Eye, EyeOff, FileDown, FlipHorizontal2, GripVertical, Image as ImageIcon,
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, Bold, Copy, Crop, Italic, Layers, Loader2, Lock, LockOpen, Minus, MoreVertical, Move, Palette, Plus, Redo2, RotateCcw, RotateCw, Shapes, Trash2,
-  Star, Type, Undo2, Upload, Wand2,
+  Move3d, Star, Type, Undo2, Upload, Wand2,
 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
@@ -47,7 +47,7 @@ import { createProtoFrame, exportProtoPng, loadPhotoImage, minZoomForPhoto, tran
 import { importPsdToFrame } from '../lib/protoEngine/importPsd'
 import { makeFrameInfo } from '../lib/protoEngine/frameInfo'
 import { attachCanvaCanvas, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
-import { CropBar } from './CanvaToolbar'
+import { CanvaToolbar, ColorSwatches, CropBar, FontPicker, MiniToolbar, PositionPanel, ToolBtn } from './CanvaToolbar'
 
 interface ProtoFrameEditorProps {
   /** Desain yang diedit; null = editor tertutup. */
@@ -162,6 +162,11 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   /** Garis panduan snap yang sedang tampil (ala Canva). */
   const canvaRef = useRef<CanvaCanvasHandle | null>(null)
   const [cropMode, setCropMode] = useState(false)
+  /** Sheet kontekstual di bawah kanvas: posisi / font / warna. */
+  const [sheet, setSheet] = useState<'posisi' | 'font' | 'warna' | null>(null)
+  /** Snapshot foto saat masuk crop — Batal mengembalikan persis. */
+  const selTextRef = useRef<ProtoTextProps | null>(null)
+  const cropSnapRef = useRef<{ left: number; top: number; scaleX: number; scaleY: number; angle: number; flipX: boolean } | null>(null)
   const stickerInputRef = useRef<HTMLInputElement | null>(null)
   const [rebuildNonce, setRebuildNonce] = useState(0)
   /** Naik saat user menekan Coba lagi pada keadaan pendaftaran hilang. */
@@ -311,12 +316,16 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     if (!doc || !lastDocRef.current) return
     redoRef.current.push(lastDocRef.current)
     void restoreDoc(doc)
+    toast('Diurungkan.')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreDoc])
   const redo = useCallback(() => {
     const doc = redoRef.current.pop()
     if (!doc || !lastDocRef.current) return
     undoRef.current.push(lastDocRef.current)
     void restoreDoc(doc)
+    toast('Diulangi.')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreDoc])
 
   /** Pas kanvas Fabric ke wadah: sisi persegi = sisi TERKECIL wadah, supaya
@@ -403,7 +412,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
           onModified: () => commit(),
           isPhoto: (obj) => obj === h.photo,
           isText: (obj) => isTextObj(obj),
-          onDblClickPhoto: () => { setSelectedKey('photo'); setCropMode(true) },
+          onDblClickPhoto: () => { setSelectedKey('photo'); const ph = h.photo; if (ph) cropSnapRef.current = { left: ph.left ?? 0, top: ph.top ?? 0, scaleX: ph.scaleX ?? 1, scaleY: ph.scaleY ?? 1, angle: ph.angle ?? 0, flipX: !!ph.flipX }; setCropMode(true) },
         })
         fitCanvasToBox()
         setReady(true)
@@ -538,6 +547,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     reorderStack(h)
     setSelectedKey(null)
     commit()
+    toast('Elemen dihapus — ketuk Urungkan bila salah.')
   }
 
   /** Impor PSD ke dokumen frame (port importPsd prototipe). */
@@ -624,7 +634,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     const o = selectedObj()
     if (!h || !o) return
     const locked = !o.lockMovementX
-    o.set({ lockMovementX: locked, lockMovementY: locked, lockScalingX: locked, lockScalingY: locked, lockRotation: locked })
+    o.set({ lockMovementX: locked, lockMovementY: locked, lockScalingX: locked, lockScalingY: locked, lockRotation: locked, hasControls: !locked })
     h.canvas.requestRenderAll()
     commit()
   }
@@ -634,6 +644,73 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     if (!h || !o) return
     const copy = duplicateObject(h, o)
     if (copy) { h.canvas.setActiveObject(copy); setSelectedKey(rowKeyFor(h, copy)) }
+    commit()
+  }
+
+  /** Lepas pilihan (tombol ✓ terpaku di toolbar). */
+  const deselect = () => {
+    handleRef.current?.canvas.discardActiveObject()
+    handleRef.current?.canvas.requestRenderAll()
+    setSelectedKey(null)
+    setSheet(null)
+    setCropMode(false)
+  }
+  /** Rata teks satu tombol siklus tengah→kiri→kanan + toast. */
+  const cycleAlign = () => {
+    const cur = selTextRef.current?.textAlign || 'center'
+    const next = cur === 'center' ? 'left' : cur === 'left' ? 'right' : 'center'
+    patchSelectedText({ textAlign: next })
+    toast(next === 'center' ? 'Rata tengah' : next === 'left' ? 'Rata kiri' : 'Rata kanan')
+  }
+  /** Masuk mode crop dengan snapshot untuk Batal. */
+  const enterCrop = () => {
+    const ph = handleRef.current?.photo
+    if (ph) cropSnapRef.current = { left: ph.left ?? 0, top: ph.top ?? 0, scaleX: ph.scaleX ?? 1, scaleY: ph.scaleY ?? 1, angle: ph.angle ?? 0, flipX: !!ph.flipX }
+    setCropMode(true)
+  }
+  const cancelCrop = () => {
+    const h2 = handleRef.current
+    const snap = cropSnapRef.current
+    if (h2?.photo && snap) {
+      h2.photo.set(snap)
+      h2.photo.setCoords()
+      h2.canvas.requestRenderAll()
+      commit()
+    }
+    setCropMode(false)
+  }
+  /** Rata elemen ke halaman (6 arah panel Posisi). */
+  const alignSelected = (dir: 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom') => {
+    const h2 = handleRef.current
+    const o = selectedObj()
+    if (!h2 || !o) return
+    const box = o.getBoundingRect(true, true)
+    const dx = dir === 'left' ? -box.left : dir === 'right' ? FRAME_W - (box.left + box.width) : dir === 'centerX' ? FRAME_W / 2 - (box.left + box.width / 2) : 0
+    const dy = dir === 'top' ? -box.top : dir === 'bottom' ? FRAME_H - (box.top + box.height) : dir === 'centerY' ? FRAME_H / 2 - (box.top + box.height / 2) : 0
+    o.set({ left: (o.left ?? 0) + dx, top: (o.top ?? 0) + dy })
+    o.setCoords()
+    h2.canvas.requestRenderAll()
+    commit()
+  }
+  const orderSelected = (dir: 'front' | 'up' | 'down' | 'back') => {
+    const h2 = handleRef.current
+    if (!h2 || !selectedKey) return
+    if (dir === 'up') { if (moveUnit(h2, selectedKey, 1)) commit(); return }
+    if (dir === 'down') { if (moveUnit(h2, selectedKey, -1)) commit(); return }
+    const order = h2.layerOrder.filter((k) => k !== selectedKey)
+    if (dir === 'front') order.push(selectedKey)
+    else order.unshift(selectedKey)
+    h2.layerOrder = order
+    reorderStack(h2)
+    commit()
+  }
+  const nudgeSelected = (dx: number, dy: number) => {
+    const h2 = handleRef.current
+    const o = selectedObj()
+    if (!h2 || !o || o.lockMovementX) return
+    o.set({ left: (o.left ?? 0) + dx, top: (o.top ?? 0) + dy })
+    o.setCoords()
+    h2.canvas.requestRenderAll()
     commit()
   }
 
@@ -683,6 +760,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   const selObj = selectedKey && h ? (unitObjs(h, selectedKey)[0] ?? null) : null
   const selIsText = isTextObj(selObj)
   const selText = selIsText && selObj ? textProps(selObj) : null
+  selTextRef.current = selText
   // Urutan layer untuk panel: atas → bawah (kebalikan layerOrder).
   const layerKeys = h ? [...h.layerOrder].reverse() : []
   const layerLabelOf = (key: string): string => {
@@ -801,6 +879,28 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
             style={{ touchAction: 'none' }}
           >
             <canvas ref={canvasElRef} aria-label="Kanvas edit frame" className="absolute inset-0 h-full w-full" />
+            {selObj && h && selectedKey && !cropMode && (() => {
+              const box = selObj.getBoundingRect(true, true)
+              const zoom = h.canvas.getZoom() || 1
+              const vpt = h.canvas.viewportTransform ?? [zoom, 0, 0, zoom, 0, 0]
+              const boxW = canvasBoxRef.current?.clientWidth ?? 360
+              const boxH = canvasBoxRef.current?.clientHeight ?? 360
+              const cw = h.canvas.getWidth()
+              const ch = h.canvas.getHeight()
+              const left = Math.min(Math.max(70, (boxW - cw) / 2 + (box.left + box.width / 2) * zoom + vpt[4]), Math.max(70, boxW - 70))
+              const top = Math.max(4, (boxH - ch) / 2 + box.top * zoom + vpt[5] - 52)
+              return (
+                <MiniToolbar
+                  style={{ left, top }}
+                  canDuplicate={isExtraObj(h, selObj)}
+                  canDelete={isExtraObj(h, selObj)}
+                  locked={!!selObj.lockMovementX}
+                  onDuplicate={duplicateSelected}
+                  onDelete={deleteSelected}
+                  onToggleLock={toggleLockSelected}
+                />
+              )
+            })()}
             {!ready && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center text-sm text-slate-400">
                 {selectedLoading ? (
@@ -825,8 +925,13 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
           {/* Toolbar kontekstual ala Canva: muncul saat elemen terpilih,
               isinya mengikuti jenis elemen — tanpa membuka panel panjang. */}
           {selObj && h && selectedKey && (
-            <div aria-label="Toolbar elemen terpilih" className="flex shrink-0 items-center gap-1 overflow-x-auto rounded-xl border border-brand-200 bg-brand-50/60 p-1">
-              <span className="max-w-24 shrink-0 truncate px-1.5 text-[11px] font-bold text-brand-800">{layerLabelOf(selectedKey)}</span>
+            <CanvaToolbar
+              label={layerLabelOf(selectedKey)}
+              onDone={deselect}
+              locked={!!selObj.lockMovementX}
+              onUnlock={toggleLockSelected}
+              onLayer={() => setTab('layer')}
+            >
               {selIsText && selText && (
                 <>
                   <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => { const t = selObj as fabric.Textbox; if (typeof t.enterEditing === 'function') { t.enterEditing(); t.selectAll() } else setTab('teks') }}>
@@ -840,17 +945,16 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                   </Button>
                   <Button size="sm" variant="ghost" type="button" aria-label="Perkecil teks" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ fontSize: Math.max(10, Math.round((selText.fontSize ?? 32) * 0.9)) })}>A−</Button>
                   <Button size="sm" variant="ghost" type="button" aria-label="Perbesar teks" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ fontSize: Math.min(160, Math.round((selText.fontSize ?? 32) * 1.1)) })}>A+</Button>
-                  {FRAME_COLORS.slice(0, 6).map((c) => (
-                    <button key={c} type="button" aria-label={`Warna teks ${c}`} onClick={() => patchSelectedText({ fill: c })}
-                      className={`h-8 w-8 shrink-0 rounded-full border-2 ${(selText.fill || '').toLowerCase() === c.toLowerCase() ? 'border-brand-600' : 'border-white'}`}
-                      style={{ backgroundColor: c }} />
-                  ))}
-                  <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => setTab('teks')}>Font…</Button>
-                  {(['left', 'center', 'right'] as const).map((a) => (
-                    <Button key={a} size="sm" variant={(selText.textAlign || 'center') === a ? 'primary' : 'ghost'} type="button" aria-label={`Rata ${a === 'left' ? 'kiri' : a === 'center' ? 'tengah' : 'kanan'}`} className="min-h-11 min-w-11 shrink-0" onClick={() => patchSelectedText({ textAlign: a })}>
-                      {a === 'left' ? <AlignLeft size={15} /> : a === 'center' ? <AlignCenter size={15} /> : <AlignRight size={15} />}
-                    </Button>
-                  ))}
+                  <ColorSwatches colors={FRAME_COLORS.slice(0, 4)} value={selText.fill || ''} labelPrefix="Warna teks" onPick={(c) => patchSelectedText({ fill: c })} />
+                  <ToolBtn label="Warna lain" active={sheet === 'warna'} onClick={() => setSheet(sheet === 'warna' ? null : 'warna')}>
+                    <Palette size={14} /> Warna
+                  </ToolBtn>
+                  <ToolBtn label="Pilih font" active={sheet === 'font'} onClick={() => setSheet(sheet === 'font' ? null : 'font')}>
+                    Font…
+                  </ToolBtn>
+                  <Button size="sm" variant="ghost" type="button" aria-label="Rata teks (ketuk untuk berganti)" title="Rata teks" className="min-h-11 min-w-11 shrink-0" onClick={cycleAlign}>
+                    {(selText.textAlign || 'center') === 'left' ? <AlignLeft size={15} /> : (selText.textAlign || 'center') === 'right' ? <AlignRight size={15} /> : <AlignCenter size={15} />}
+                  </Button>
                   <Button size="sm" variant="ghost" type="button" aria-label="Jarak baris lebih rapat" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ lineHeight: Math.max(0.8, Math.round(((selText.lineHeight || 1.16) - 0.1) * 100) / 100) })}>Baris−</Button>
                   <Button size="sm" variant="ghost" type="button" aria-label="Jarak baris lebih renggang" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ lineHeight: Math.min(2, Math.round(((selText.lineHeight || 1.16) + 0.1) * 100) / 100) })}>Baris+</Button>
                   <Button size="sm" variant="ghost" type="button" aria-label="Jarak huruf lebih rapat" className="min-h-11 shrink-0 px-2" onClick={() => patchSelectedText({ charSpacing: Math.max(-50, (selText.charSpacing || 0) - 25) })}>Huruf−</Button>
@@ -862,7 +966,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                   <Button size="sm" type="button" className="min-h-11 shrink-0" onClick={() => setTab('foto')}>
                     <ImageIcon size={14} /> Ganti foto
                   </Button>
-                  <Button size="sm" variant={cropMode ? 'primary' : 'ghost'} type="button" className="min-h-11 shrink-0" onClick={() => setCropMode((v) => !v)}>
+                  <Button size="sm" variant={cropMode ? 'primary' : 'ghost'} type="button" className="min-h-11 shrink-0" onClick={() => (cropMode ? setCropMode(false) : enterCrop())}>
                     <Crop size={14} /> Crop
                   </Button>
                   <Button size="sm" variant="ghost" type="button" className="min-h-11 shrink-0" onClick={() => { fitFramePhoto(h); h.canvas.requestRenderAll(); commit() }}>Pas ke kotak</Button>
@@ -896,18 +1000,63 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                   </Button>
                 </>
               )}
+              <ToolBtn label="Posisi" active={sheet === 'posisi'} onClick={() => setSheet(sheet === 'posisi' ? null : 'posisi')}>
+                <Move3d size={14} /> Posisi
+              </ToolBtn>
               <Button size="sm" variant={selObj.lockMovementX ? 'primary' : 'ghost'} type="button" aria-label={selObj.lockMovementX ? 'Buka kunci' : 'Kunci posisi'} className="min-h-11 min-w-11 shrink-0" onClick={toggleLockSelected}>
                 {selObj.lockMovementX ? <Lock size={15} /> : <LockOpen size={15} />}
               </Button>
-            </div>
+            </CanvaToolbar>
           )}
 
+          {sheet === 'font' && selIsText && selText && (
+            <div className="shrink-0 space-y-2">
+              <FontPicker families={families} value={selText.fontFamily} onPick={(f) => patchSelectedText({ fontFamily: f })} />
+              <div className="flex items-center gap-2 rounded-xl border border-brand-200 bg-white px-2 py-1">
+                <span className="shrink-0 text-[11px] font-bold text-brand-800">Ukuran</span>
+                <input type="range" min={10} max={160} value={Math.round(selText.fontSize ?? 32)} aria-label="Ukuran font" className="min-w-0 flex-1" onChange={(e) => patchSelectedText({ fontSize: Number(e.target.value) })} />
+                <input type="number" min={10} max={160} value={Math.round(selText.fontSize ?? 32)} aria-label="Ukuran font (angka)" className="min-h-11 w-16 shrink-0 rounded-lg border border-slate-300 px-2 text-sm" onChange={(e) => patchSelectedText({ fontSize: Math.min(160, Math.max(10, Number(e.target.value) || 10)) })} />
+              </div>
+            </div>
+          )}
+          {sheet === 'warna' && selIsText && selText && (
+            <div className="shrink-0 space-y-1.5 rounded-xl border border-brand-200 bg-white p-2">
+              <p className="text-[11px] font-bold text-brand-800">Warna dokumen</p>
+              <ColorSwatches colors={[...new Set([...FRAME_COLORS, ...FRAME_BG_COLORS])]} value={selText.fill || ''} labelPrefix="Warna teks" onPick={(c) => patchSelectedText({ fill: c })} />
+            </div>
+          )}
+          {sheet === 'posisi' && selObj && h && selectedKey && (
+            <PositionPanel
+              values={(() => { const b = selObj.getBoundingRect(true, true); return { x: b.left, y: b.top, w: b.width, h: b.height, angle: selObj.angle ?? 0 } })()}
+              onValues={(v) => {
+                const b = selObj.getBoundingRect(true, true)
+                selObj.set({
+                  left: (selObj.left ?? 0) + (v.x - b.left),
+                  top: (selObj.top ?? 0) + (v.y - b.top),
+                  scaleX: b.width > 0 ? (selObj.scaleX ?? 1) * (Math.max(10, v.w) / b.width) : selObj.scaleX,
+                  scaleY: b.height > 0 ? (selObj.scaleY ?? 1) * (Math.max(10, v.h) / b.height) : selObj.scaleY,
+                  angle: v.angle,
+                })
+                selObj.setCoords()
+                h.canvas.requestRenderAll()
+                commit()
+              }}
+              onAlign={alignSelected}
+              onOrder={orderSelected}
+              onNudge={nudgeSelected}
+              canOrder={selectedKey !== 'bg'}
+            />
+          )}
           {cropMode && h?.photo && (
             <CropBar
               zoom={photoZoom} minZoom={photoMinZoom}
               onZoom={(pct) => { setPhotoZoomPct(h, pct); h.canvas.requestRenderAll(); commit() }}
               onFit={() => { fitFramePhoto(h); h.canvas.requestRenderAll(); commit() }}
               onDone={() => setCropMode(false)}
+              onCancel={cancelCrop}
+              angle={h.photo.angle ?? 0}
+              onAngle={(deg) => { if (h.photo) { h.photo.rotate(deg); h.canvas.requestRenderAll(); commit() } }}
+              onFlip={() => { if (h.photo) { h.photo.flipX = !h.photo.flipX; h.canvas.requestRenderAll(); commit() } }}
             />
           )}
 
@@ -1094,22 +1243,12 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                         className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                       />
                     </label>
-                    <label className="block text-xs text-slate-600">
-                      Font
-                      <select
-                        value={selText.fontFamily}
-                        onChange={(e) => patchSelectedText({ fontFamily: e.target.value })}
-                        className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
-                      >
-                        {families.map((f) => (
-                          <option key={f} value={f}>{f}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block text-xs text-slate-600">
-                      Ukuran: {Math.round(selText.fontSize ?? 0)}px
-                      <input type="range" min={10} max={120} value={Math.round(selText.fontSize ?? 32)} onChange={(e) => patchSelectedText({ fontSize: Number(e.target.value) })} className="mt-1 h-8 w-full" />
-                    </label>
+                    <FontPicker families={families} value={selText.fontFamily} onPick={(f) => patchSelectedText({ fontFamily: f })} />
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <span className="shrink-0 font-semibold">Ukuran</span>
+                      <input type="range" min={10} max={160} value={Math.round(selText.fontSize ?? 32)} aria-label="Ukuran font" onChange={(e) => patchSelectedText({ fontSize: Number(e.target.value) })} className="min-w-0 flex-1" />
+                      <input type="number" min={10} max={160} value={Math.round(selText.fontSize ?? 32)} aria-label="Ukuran font (angka)" onChange={(e) => patchSelectedText({ fontSize: Math.min(160, Math.max(10, Number(e.target.value) || 10)) })} className="min-h-11 w-16 shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-sm" />
+                    </div>
                     <div className="flex flex-wrap gap-1">
                       {([400, 600, 700, 800] as const).map((w) => (
                         <Button key={w} size="sm" variant={Number(selText.fontWeight) === w ? 'primary' : 'ghost'} type="button" onClick={() => patchSelectedText({ fontWeight: w })}>
@@ -1122,18 +1261,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                     </div>
                     <div>
                       <p className="mb-1 text-xs font-semibold text-slate-600">Warna teks</p>
-                      <div className="flex flex-wrap gap-1">
-                        {FRAME_COLORS.map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            aria-label={`Warna ${c}`}
-                            onClick={() => patchSelectedText({ fill: c })}
-                            className={`h-8 w-8 rounded-full border-2 ${(selText.fill || '').toLowerCase() === c.toLowerCase() ? 'border-brand-500' : 'border-slate-300'}`}
-                            style={{ backgroundColor: c }}
-                          />
-                        ))}
-                      </div>
+                      <ColorSwatches colors={[...new Set([...FRAME_COLORS, ...FRAME_BG_COLORS])]} value={selText.fill || ''} labelPrefix="Warna" onPick={(c) => patchSelectedText({ fill: c })} />
                     </div>
                     <label className="block text-xs text-slate-600">
                       Jarak huruf: {selText.charSpacing ?? 0}
@@ -1205,7 +1333,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                           reorderStack(h)
                           commit()
                         }}
-                        className={`flex items-center gap-2 px-2 py-1.5 ${isSel ? 'bg-brand-50' : ''}`}
+                        className={`flex items-center gap-2 px-2 py-1.5 ${isSel ? 'bg-brand-50 outline outline-2 -outline-offset-2 outline-brand-500' : ''}`}
                       >
                         <span className="cursor-grab text-slate-300" title="Seret untuk pindah"><GripVertical size={16} /></span>
                         <button
@@ -1229,7 +1357,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
                             if (obj) { h.canvas.setActiveObject(obj); h.canvas.requestRenderAll() }
                           }}
                         >
-                          {layerLabelOf(key)}
+                          {obj && isTextObj(obj) && (obj as fabric.Text).text ? (obj as fabric.Text).text : layerLabelOf(key)}
                         </button>
                         <span className="flex flex-col">
                           <button type="button" aria-label={`Naik ${layerLabelOf(key)}`} disabled={!canMoveUp} onClick={() => { if (moveUnit(h, key, 1)) commit() }} className="text-slate-500 disabled:opacity-30">

@@ -260,7 +260,7 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
         </div>
 
         {selectedKey && h && (
-          <CanvaToolbar label={bannerDef.unitLabels[selectedKey] ?? selectedKey}>
+          <CanvaToolbar label={bannerDef.unitLabels[selectedKey] ?? selectedKey} onDone={() => { h.canvas.discardActiveObject(); h.canvas.requestRenderAll(); setSelectedKey(null); }} locked={lockedUnits.includes(selectedKey)} onUnlock={() => { setLockedUnits((prev) => prev.filter((k) => k !== selectedKey)); for (const o of bannerUnitObjs(h, selectedKey)) o.set({ lockMovementX: selectedKey !== 'photo', lockMovementY: selectedKey !== 'photo', lockScalingX: selectedKey !== 'photo', lockScalingY: selectedKey !== 'photo', hasControls: true }); h.canvas.requestRenderAll() }} onLayer={() => setTab('layer')}>
             <ToolBtn label="Edit teks" onClick={() => setTab('teks')}><Type size={14} /> Edit teks</ToolBtn>
             <ToolBtn label="Layer naik" onClick={() => moveUnit(selectedKey, 1)}><ChevronUp size={15} /></ToolBtn>
             <ToolBtn label="Layer turun" onClick={() => moveUnit(selectedKey, -1)}><ChevronDown size={15} /></ToolBtn>
