@@ -45,10 +45,11 @@ const LOAD_TIMEOUT_MS = 90_000
  * saveCraftEditedDesign lalu onSaved + onClose; laksha:close menutup.
  * Pesan divalidasi origin + source (jendela iframe ini).
  *
- * Gerbang psdStatus 'pending' sama seperti editor lama: selama PSD
- * hasil generate masih dibuat di latar belakang, editor belum dibuka
- * (menyimpan edit akan berlomba dengan PSD menyusul yang mengganti
- * desain) — tampil pesan menunggu dan otomatis lanjut begitu siap.
+ * Edit INSTAN (2026-12-17): psdStatus 'pending' TIDAK lagi memblokir.
+ * Editor dibuka seketika; PSD editor dibangun langsung dari proto/master
+ * (getDesignPsdBytes) tanpa menunggu PSD generate latar belakang.
+ * Balapan simpan dicegah di store: hasil generate latar belakang yang
+ * datang sesudah edit tersimpan tidak menimpa desain hasil edit.
  */
 export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEditorProps) {
   const { state, saveGeneratedDesign } = useStore()
@@ -63,6 +64,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
   const childReadyRef = useRef(false)
   const loadSentRef = useRef(false)
   const savingRef = useRef(false)
+  const photoFitRef = useRef<{ dx: number; dy: number; zoom: number; rot?: number; flipX?: boolean; flipY?: boolean } | null>(null)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   // Nilai terbaru untuk handler pesan (didaftarkan sekali per desain).
@@ -70,10 +72,6 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
   latestRef.current = { state, design, onClose, onSaved, saveGeneratedDesign, toast }
 
   const designId = design?.id
-  const liveDesign = design
-    ? ((state.generatedDesigns ?? []).find((d) => d.id === design.id) ?? design)
-    : null
-  const psdPending = liveDesign?.psdStatus === 'pending'
 
   const sendLoad = () => {
     const payload = payloadRef.current
@@ -101,7 +99,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
   // Siapkan payload (PSD + peserta + tokenMap) lalu kirim begitu editor
   // menyatakan ready (atau langsung bila ready sudah datang duluan).
   useEffect(() => {
-    if (!design || psdPending) return
+    if (!design) return
     let cancelled = false
     requestIdRef.current = uid('craft')
     payloadRef.current = null
@@ -163,17 +161,18 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
         return null
       })()
       try {
-        const [psd, participant, tokenMap] = await Promise.all([
-          psdPromise, participantPromise, tokenMapPromise,
-        ])
+        // INSTAN: PSD yang sudah terisi tidak butuh peserta/tokenMap —
+        // jangan tunggu resolve foto backend (2-7 dtk/foto) yang hasilnya
+        // memang dibuang. Hanya byte master mentah menunggu keduanya.
+        const psd = await psdPromise
+        if (cancelled) return
+        const [participant, tokenMap] = psd.alreadyFilled
+          ? [undefined, null] as const
+          : await Promise.all([participantPromise, tokenMapPromise])
         if (cancelled) return
         payloadRef.current = {
           psdName: `${design.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
           psdBytes: psd.bytes,
-          // PSD yang sudah berisi data peserta (proto/hasil generate/
-          // edit) tidak boleh dipratinjau peserta lagi di editor —
-          // tokennya jadi kacau. Peserta+tokenMap hanya untuk byte
-          // master mentah yang memang belum terisi.
           participant: psd.alreadyFilled ? undefined : participant,
           tokenMap: psd.alreadyFilled ? null : tokenMap,
         }
@@ -192,13 +191,18 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     // state sengaja tidak jadi dependensi: payload disiapkan sekali per
     // desain/coba-lagi; state terbaru dibaca lewat latestRef saat simpan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [designId, psdPending, retryNonce])
+  }, [designId, retryNonce])
 
   // Handler pesan dari editor (validasi origin + source).
   useEffect(() => {
     if (!design || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
     const onMessage = (event: MessageEvent) => {
       if (!isCraftMessageFrom(event, iframeRef.current?.contentWindow)) return
+      const raw = event.data as { type?: string; photoFit?: typeof photoFitRef.current }
+      if (raw?.type === 'laksha:photoFit') {
+        if (raw.photoFit && Number.isFinite(raw.photoFit.zoom)) photoFitRef.current = raw.photoFit
+        return
+      }
       const data = event.data as CraftChildMessage
       if (data.type !== 'laksha:ready' && data.type !== 'laksha:close') {
         if ((data as { requestId?: string }).requestId !== requestIdRef.current) return
@@ -222,6 +226,7 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           void saveCraftEditedDesign(latest.state, latest.design, data.pngBlob, data.psdBytes, {
             saveDesign: latest.saveGeneratedDesign,
             actor,
+            ...(photoFitRef.current ? { photoFit: photoFitRef.current } : {}),
           }).then((res) => {
             savingRef.current = false
             if (res.ok) {
@@ -281,14 +286,9 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
         </span>
       )}
 
-      {psdPending ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-slate-500">
-          <Loader2 size={18} className="animate-spin" />
-          <span>Menunggu PSD hasil generate selesai dibuat sebelum mengedit…</span>
-          <Button size="sm" variant="ghost" type="button" onClick={onClose} className="min-h-11 px-4">Tutup</Button>
-        </div>
-      ) : phase === 'error' ? (
+      {phase === 'error' ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+          <b className="text-sm text-slate-700">{design.title}</b>
           <p className="max-w-md rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
             {error ?? 'Editor Craft gagal membuka desain ini.'}
           </p>
@@ -311,10 +311,9 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
             className="h-full w-full border-0"
           />
           {phase === 'loading' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-white/85 px-4 text-center text-sm text-slate-500">
-              <Loader2 size={18} className="animate-spin" />
-              <span>Memuat editor…</span>
-            </div>
+            <span className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-semibold text-white">
+              <Loader2 size={14} className="animate-spin" /> Menyiapkan desain…
+            </span>
           )}
           {error && phase !== 'loading' && (
             <p className="absolute inset-x-2 top-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 shadow">

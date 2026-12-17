@@ -1549,6 +1549,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Simpan satu desain hasil generate — dipakai aksi saveGeneratedDesign
    *  dan pemicu auto-generate (logika dedupe yang sama, satu tempat). */
   const applySaveGeneratedDesign = (design: GeneratedDesign) => {
+    // Edit instan (2026-12-17): PSD generate latar belakang yang selesai
+    // SESUDAH hasil edit manual tersimpan tidak boleh menimpa edit itu.
+    // Generate ulang yang sah membuat id+createdAt baru, jadi lolos.
+    let staleBackground = false
     // A3: menimpa desain yang sama (kunci dedupe templateType +
     // registrationId + variant) menghapus blob lama + metanya agar
     // tidak jadi yatim di IndexedDB. Meta baru sudah ditulis lib
@@ -1558,6 +1562,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         d.templateType === design.templateType
         && (d.registrationId ?? '') === (design.registrationId ?? '')
         && (d.variant ?? '') === (design.variant ?? ''))
+      if (old?.editedAt && !design.editedAt && design.id === old.id
+        && design.createdAt <= old.editedAt) {
+        staleBackground = true
+        return s
+      }
       if (old && old.id !== design.id) {
         void deleteArtwork(old.pngKey)
         if (old.psdKey) void deleteArtwork(old.psdKey)
@@ -1578,9 +1587,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Arsip Telegram hasil generate (2026-12-14): antre di latar belakang,
     // dedupe hash di server, gagal tidak memblokir generate. Dinamis
     // supaya tidak ikut bundle publik.
-    void import('../lib/telegramArchive')
-      .then((m) => m.archiveGeneratedDesign(design, design.title))
-      .catch(() => undefined)
+    if (!staleBackground) {
+      void import('../lib/telegramArchive')
+        .then((m) => m.archiveGeneratedDesign(design, design.title))
+        .catch(() => undefined)
+    }
   }
 
   /** Catat status satu pekerjaan auto-generate. */

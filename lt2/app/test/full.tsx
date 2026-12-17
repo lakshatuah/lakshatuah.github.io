@@ -3317,7 +3317,7 @@ test('live-edit: hierarki kanvas dominan — toolbar satu baris, kanvas fit utuh
   })
 })
 
-test('editor Craft: PSD desain masih pending = editor belum dibuka, pesan menunggu tampil', async () => {
+test('editor Craft: PSD desain masih pending = editor langsung dibuka instan, tanpa layar menunggu', async () => {
   const { state, cinta } = gasModeEditorState()
   const design: GeneratedDesign = { ...editorDesignFor(cinta), psdStatus: 'pending' }
   await withPhotoFetch(() => ({ delayMs: 0, ok: true }), async () => {
@@ -3334,8 +3334,8 @@ test('editor Craft: PSD desain masih pending = editor belum dibuka, pesan menung
         )
         await new Promise((resolve) => setTimeout(resolve, 300))
       })
-      assert.ok(rootText(r.root).includes('Menunggu PSD'), 'penanda menunggu PSD harus tampil')
-      assert.equal(r.root.findAllByType('iframe').length, 0, 'iframe editor Craft belum boleh dibuka saat PSD pending')
+      assert.ok(!rootText(r.root).includes('Menunggu PSD'), 'layar menunggu PSD tidak boleh tampil lagi')
+      assert.equal(r.root.findAllByType('iframe').length, 1, 'iframe editor Craft langsung dibuka walau PSD pending')
     } finally {
       if (r) act(() => { r.unmount() })
       resetDemo()
@@ -8450,7 +8450,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v107'), 'CACHE sw.js belum naik ke v107')
+  assert.ok(sw.includes('laksha-tuah-v108'), 'CACHE sw.js belum naik ke v108')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -8831,7 +8831,7 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   assert.ok(src.includes('Simpan, Uji & Unduh 1 Peserta'))
   assert.ok(src.includes('Unggah Master PSD'), 'tombol Unggah Master PSD tidak ada')
   assert.ok(src.includes('Pratinjau Langsung'), 'seksi Pratinjau Langsung tidak ada')
-  assert.ok(src.includes('renderPsdPng'))
+  assert.ok(src.includes('TemplateMiniEditor'), 'mini editor Craft harus menggantikan pratinjau statis')
   // Pink bukan lagi slot ke-16 di TYPES Template Designer — pink adalah
   // VARIAN di dalam Frame Peserta: pemilih "Pilih desain" + kartu
   // "Kelola Desain" (rename/sembunyikan/pulihkan) di Designer, dan
@@ -8884,7 +8884,7 @@ test('preview Template dengan peserta dipilih memakai data asli peserta itu', ()
 test('Template Designer menyediakan pilihan data preview peserta terdaftar', () => {
   const src = readSrc('src/features/owner/Template.tsx')
   assert.equal(src.includes("nama_anak: 'Cinta Aulia'"), false, 'masih ada nama contoh hardcoded di preview')
-  assert.ok(src.includes('Data preview'), 'kontrol "Data preview" tidak ada')
+  assert.ok(src.includes('Data pratinjau'), 'kontrol "Data pratinjau" tidak ada')
   assert.ok(src.includes('Label contoh'), 'opsi "Label contoh" tidak ada')
   assert.ok(src.includes('buildPreviewData'), 'preview tidak memakai buildPreviewData')
   assert.ok(src.includes('previewRegId'), 'efek preview tidak bergantung pada pilihan peserta')
@@ -9055,12 +9055,12 @@ test('Template Designer frame: tanpa Baca Layer, font per unit tampil, pratinjau
     remountWith(s)
     r = await mountDesigner()
     await flushLayerHydration()
-    // Pratinjau mesin baru (renderFramePng, debounce 400ms) — tunggu img stub.
+    // Mini editor Craft langsung terbuka menggantikan pratinjau statis.
     const deadline = Date.now() + 10000
     for (;;) {
-      const imgs = r.root.findAllByType('img').filter((im: any) => im.props.src === 'data:image/png;base64,AAAA')
-      if (imgs.length > 0) break
-      if (Date.now() > deadline) throw new Error('Pratinjau frame mesin baru tidak kunjung tampil')
+      const frames = r.root.findAllByType('iframe')
+      if (frames.length > 0) break
+      if (Date.now() > deadline) throw new Error('Mini editor frame tidak kunjung tampil')
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)) })
     }
     const text = flatText(r.toJSON())
@@ -9103,12 +9103,11 @@ test('Template Designer frame: font per unit tetap tersimpan setelah Simpan Temp
     await act(async () => { await btn.props.onClick() })
     await flushLayerHydration()
     assert.equal(nameFont().props.value, 'Poppins', 'font nama harus tetap Poppins setelah Simpan Template')
-    // Simpan memicu muat-ulang draft + pratinjau (debounce 400ms) — tunggu.
     const deadline = Date.now() + 10000
     for (;;) {
-      const imgs = r.root.findAllByType('img').filter((im: any) => im.props.src === 'data:image/png;base64,AAAA')
-      if (imgs.length > 0) break
-      if (Date.now() > deadline) throw new Error('pratinjau harus tetap tampil setelah Simpan Template')
+      const frames = r.root.findAllByType('iframe')
+      if (frames.length > 0) break
+      if (Date.now() > deadline) throw new Error('mini editor harus tetap tampil setelah Simpan Template')
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)) })
     }
   } finally {
@@ -11086,7 +11085,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v107'), 'CACHE sw.js belum naik ke v107')
+  assert.ok(sw.includes('laksha-tuah-v108'), 'CACHE sw.js belum naik ke v108')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")

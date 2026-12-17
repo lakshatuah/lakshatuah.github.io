@@ -215,6 +215,9 @@ export interface GeneratedDesign {
    *  foto, varian desain, dan override teks. Disimpan supaya editor dibuka
    *  lagi dari penyesuaian yang sama, dan bertahan lewat meta (assetStore). */
   edit?: DesignEdit
+  /** Waktu hasil edit manual tersimpan; generate latar belakang yang
+   *  lebih tua tidak boleh menimpanya (Edit instan 2026-12-17). */
+  editedAt?: string
   createdAt: string
 }
 
@@ -228,6 +231,10 @@ export interface PhotoFit {
   dx: number
   dy: number
   zoom: number
+  /** Putar halus foto di dalam bingkai (derajat) + flip — editor Craft. */
+  rot?: number
+  flipX?: boolean
+  flipY?: boolean
 }
 
 /** Penyesuaian live-edit satu hasil generate (disimpan di desain). */

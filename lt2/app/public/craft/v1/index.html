@@ -225,16 +225,21 @@ input,textarea,select{font-family:inherit}
   <div id="loading">Memuat PSD…</div>
 </div>
 <div id="adjustBar">
-  <div class="row"><b>Atur foto</b>
+  <div class="row" style="overflow-x:auto;scrollbar-width:none"><b style="flex:0 0 auto">Atur foto</b>
     <button class="abtn" id="adjFit">Pas bingkai</button>
+    <button class="abtn" id="adjFill">Isi penuh</button>
     <button class="abtn" id="adjCenter">Tengahkan</button>
+    <button class="abtn" id="adjFlip">Balik</button>
     <button class="abtn" id="adjCancel">Batal</button>
-    <button class="abtn primary" id="adjDone">Selesai</button>
+    <button class="abtn primary" id="adjDone" aria-label="Selesai mengatur foto">✓ Selesai</button>
   </div>
   <div class="row" style="margin-top:8px"><span style="font-size:12px;font-weight:700">Zoom</span>
-    <input type="range" id="adjZoom" min="100" max="400" value="100"><span id="adjZoomVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
+    <input type="range" id="adjZoom" min="20" max="600" value="100"><span id="adjZoomVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
   </div>
-  <small>Bingkai tetap diam — seret untuk menggeser foto, cubit atau slider untuk zoom.</small>
+  <div class="row" style="margin-top:4px"><span style="font-size:12px;font-weight:700">Putar</span>
+    <input type="range" id="adjRot" min="-45" max="45" step="0.5" value="0"><span id="adjRotVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">0°</span>
+  </div>
+  <small>Bingkai diam — seret foto sebebasnya, cubit untuk zoom + putar. Bagian di luar bingkai tersembunyi.</small>
 </div>
 <div id="ctxBar"><div id="ctxScroll"></div><button id="ctxDone" aria-label="Selesai memilih"></button></div>
 <div id="sheet"><div id="sheetHead"><b id="sheetTitle"></b><button id="sheetClose" aria-label="Tutup"></button></div><div id="sheetBody"></div></div>
@@ -1645,19 +1650,25 @@ function openOpacitySheet(e){
 var photoTarget=null;
 function pickPhotoFor(e){photoTarget=e;$('filePhoto').click()}
 function bakePhoto(e){
-  /* gambar sumber foto ke raster seukuran bingkai (cover + zoom + geser) */
+  /* Atur foto sebebas Canva: geser TIDAK dikunci ke tepi cover, zoom
+     boleh <100% (foto lebih kecil dari bingkai) sampai 600%, putar
+     halus + flip. Yang di luar bingkai terpotong raster bingkai. */
   var src=e.photoSrc;if(!src)return;
   var c=mkCanvas(e.w,e.h),ctx=c.getContext('2d');
-  var scale=Math.max(e.w/src.width,e.h/src.height)*(e.photoZoom||1);
+  e.photoZoom=clamp(e.photoZoom||1,0.2,6);
+  var scale=Math.max(e.w/src.width,e.h/src.height)*e.photoZoom;
   var dw=src.width*scale,dh=src.height*scale;
-  var maxOX=Math.max(0,(dw-e.w)/2),maxOY=Math.max(0,(dh-e.h)/2);
-  e.photoOX=clamp(e.photoOX||0,-maxOX,maxOX);e.photoOY=clamp(e.photoOY||0,-maxOY,maxOY);
-  ctx.drawImage(src,(e.w-dw)/2+e.photoOX,(e.h-dh)/2+e.photoOY,dw,dh);
+  ctx.translate(e.w/2+(e.photoOX||0),e.h/2+(e.photoOY||0));
+  ctx.rotate((e.photoRot||0)*Math.PI/180);
+  ctx.scale(e.photoFlipX?-1:1,e.photoFlipY?-1:1);
+  ctx.drawImage(src,-dw/2,-dh/2,dw,dh);
   e.canvas=c;e._thumb=null;e._comp=null;e._compKey=null;
+  window.__lakshaPhotoFit={dx:(e.photoOX||0)/Math.max(1,e.w),dy:(e.photoOY||0)/Math.max(1,e.h),
+    zoom:e.photoZoom,rot:e.photoRot||0,flipX:!!e.photoFlipX,flipY:!!e.photoFlipY};
 }
 function replacePhoto(e,imgCanvas){
   if(e.kind==='bg'){e.kind='image';e.fill=null}
-  e.photoSrc=imgCanvas;e.photoZoom=1;e.photoOX=0;e.photoOY=0;
+  e.photoSrc=imgCanvas;e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=0;e.photoFlipX=false;e.photoFlipY=false;
   bakePhoto(e);
 }
 function addPhotoLayer(imgCanvas){
@@ -1670,19 +1681,25 @@ function addPhotoLayer(imgCanvas){
     bright:100,contrast:100,saturate:100,shadowOn:false,shadowColor:'rgba(0,0,0,.4)',shadowBlur:16,shadowX:0,shadowY:8};
   insertAboveSel(e);selIds=[e.id];return e;
 }
+function syncAdjSliders(e){
+  $('adjZoom').value=Math.round((e.photoZoom||1)*100);
+  $('adjZoomVal').textContent=Math.round((e.photoZoom||1)*100)+'%';
+  $('adjRot').value=e.photoRot||0;
+  $('adjRotVal').textContent=Math.round(e.photoRot||0)+'°';
+}
 function startAdjust(e){
   if(!e||(e.kind!=='image'&&e.kind!=='bg'))return;
   if(e.kind==='bg'){toast('Pilih layer foto dulu');return}
   if(!e.photoSrc){
     /* pakai raster sekarang sebagai sumber supaya bisa digeser di bingkai */
-    e.photoSrc=cloneCanvas(e.canvas);e.photoZoom=1;e.photoOX=0;e.photoOY=0;
+    e.photoSrc=cloneCanvas(e.canvas);e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=e.photoRot||0;
   }
-  adjustState={el:e,orig:{canvas:e.canvas,zoom:e.photoZoom,ox:e.photoOX,oy:e.photoOY}};
+  adjustState={el:e,orig:{canvas:e.canvas,zoom:e.photoZoom,ox:e.photoOX,oy:e.photoOY,rot:e.photoRot||0,flipX:!!e.photoFlipX,flipY:!!e.photoFlipY}};
   selIds=[e.id];
   $('adjustBar').style.display='block';
   $('ctxBar').style.display='none';
-  $('adjZoom').value=Math.round(e.photoZoom*100);
-  $('adjZoomVal').textContent=Math.round(e.photoZoom*100)+'%';
+  $('tabs').style.display='none';
+  syncAdjSliders(e);
   closeSheet();renderAll();fitView();
 }
 function endAdjust(save){
@@ -1690,10 +1707,13 @@ function endAdjust(save){
   var e=adjustState.el;
   if(!save){
     e.canvas=adjustState.orig.canvas;e.photoZoom=adjustState.orig.zoom;
-    e.photoOX=adjustState.orig.ox;e.photoOY=adjustState.orig.oy;e._thumb=null;e._comp=null;e._compKey=null;
+    e.photoOX=adjustState.orig.ox;e.photoOY=adjustState.orig.oy;
+    e.photoRot=adjustState.orig.rot;e.photoFlipX=adjustState.orig.flipX;e.photoFlipY=adjustState.orig.flipY;
+    e._thumb=null;e._comp=null;e._compKey=null;
   }
   adjustState=null;
   $('adjustBar').style.display='none';
+  $('tabs').style.display='';
   if(save)commit();
   renderAll();fitView();
 }
@@ -2101,7 +2121,11 @@ function setupGestures(){
       drag={type:'pinch',dist:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),
         mid:{x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2},
         zoom:view.zoom,panX:view.panX,panY:view.panY,
-        photoZoom:adjustState?adjustState.el.photoZoom:1};
+        photoZoom:adjustState?adjustState.el.photoZoom:1,
+        photoRot:adjustState?(adjustState.el.photoRot||0):0,
+        photoOX:adjustState?(adjustState.el.photoOX||0):0,
+        photoOY:adjustState?(adjustState.el.photoOY||0):0,
+        ang:Math.atan2(pts[1].y-pts[0].y,pts[1].x-pts[0].x)};
       clearTimeout(longTimer);return;
     }
     var p=toDoc(ev);
@@ -2156,10 +2180,14 @@ function setupGestures(){
       var mid={x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2};
       if(adjustState){
         var e=adjustState.el;
-        e.photoZoom=clamp(drag.photoZoom*dist/Math.max(1,drag.dist),1,4);
-        bakePhoto(e);
-        $('adjZoom').value=Math.round(e.photoZoom*100);
-        $('adjZoomVal').textContent=Math.round(e.photoZoom*100)+'%';
+        e.photoZoom=clamp(drag.photoZoom*dist/Math.max(1,drag.dist),0.2,6);
+        var angNow=Math.atan2(pts[1].y-pts[0].y,pts[1].x-pts[0].x);
+        var dAng=(angNow-drag.ang)*180/Math.PI;
+        if(dAng>180)dAng-=360;if(dAng<-180)dAng+=360;
+        e.photoRot=clamp(drag.photoRot+dAng,-180,180);
+        e.photoOX=drag.photoOX+(mid.x-drag.mid.x)/Math.max(0.01,view.scale);
+        e.photoOY=drag.photoOY+(mid.y-drag.mid.y)/Math.max(0.01,view.scale);
+        bakePhoto(e);syncAdjSliders(e);
         renderStage();
       }else{
         view.zoom=clamp(drag.zoom*dist/Math.max(1,drag.dist),0.25,6);
@@ -2429,11 +2457,28 @@ function init(){
     bakePhoto(e);renderStage();
   });
   $('adjFit').onclick=function(){
-    if(!adjustState)return;var e=adjustState.el;
-    e.photoZoom=1;e.photoOX=0;e.photoOY=0;
-    $('adjZoom').value=100;$('adjZoomVal').textContent='100%';
-    bakePhoto(e);renderStage();
+    if(!adjustState)return;var e=adjustState.el,src=e.photoSrc;if(!src)return;
+    /* Pas bingkai = seluruh foto terlihat (contain), boleh <100%. */
+    var cover=Math.max(e.w/src.width,e.h/src.height);
+    var contain=Math.min(e.w/src.width,e.h/src.height);
+    e.photoZoom=clamp(contain/cover,0.2,6);e.photoOX=0;e.photoOY=0;e.photoRot=0;
+    syncAdjSliders(e);bakePhoto(e);renderStage();
   };
+  $('adjFill').onclick=function(){
+    if(!adjustState)return;var e=adjustState.el;
+    e.photoZoom=1;e.photoOX=0;e.photoOY=0;e.photoRot=0;
+    syncAdjSliders(e);bakePhoto(e);renderStage();
+  };
+  $('adjFlip').onclick=function(){
+    if(!adjustState)return;var e=adjustState.el;
+    e.photoFlipX=!e.photoFlipX;bakePhoto(e);renderStage();
+  };
+  $('adjRot').addEventListener('input',function(){
+    if(!adjustState)return;var e=adjustState.el;
+    e.photoRot=+$('adjRot').value;
+    $('adjRotVal').textContent=Math.round(e.photoRot)+'°';
+    bakePhoto(e);renderStage();
+  });
   $('adjCenter').onclick=function(){
     if(!adjustState)return;var e=adjustState.el;
     e.photoOX=0;e.photoOY=0;bakePhoto(e);renderStage();
@@ -2456,6 +2501,11 @@ function init(){
     else if((ev.key==='Delete'||ev.key==='Backspace')&&selIds.length){ev.preventDefault();deleteSel()}
     else if(ev.key==='Escape'){closeSheet();closePop();if(adjustState)endAdjust(false)}
   });
+  document.addEventListener('click',function(ev){
+    if(ev.target&&ev.target.id==='lakshaSaveBtn'&&window.__lakshaPhotoFit&&window.parent&&window.parent!==window){
+      try{window.parent.postMessage({type:'laksha:photoFit',photoFit:window.__lakshaPhotoFit},location.origin)}catch(_e){}
+    }
+  },true);
   setupGestures();
   initProduksi();
   window.addEventListener('resize',fitView);

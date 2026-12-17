@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121713
+export const WEBAPP_REVISION = 2026121714
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-edit-instan-atur-foto",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Edit langsung instan dan atur foto dalam bingkai sebebas Canva",
+    items: [
+      "Ketuk Edit kini langsung membuka editor — tidak ada lagi layar menunggu PSD hasil generate selesai dibuat, dan editor tidak menunggu unduhan foto yang tidak diperlukan.",
+      "Atur foto dalam bingkai kini bebas: foto bisa diseret melewati tepi bingkai, diperkecil di bawah ukuran bingkai atau diperbesar jauh, diputar halus, dibalik, dengan tombol Pas bingkai, Isi penuh, dan Tengahkan.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-rapi",
     date: "2026-12-17",

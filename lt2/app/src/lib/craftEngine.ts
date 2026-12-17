@@ -630,6 +630,56 @@ export const getDesignPsdBytes = async (
       handle.dispose()
     }
   }
+  // Semua jenis proto lain juga langsung (2026-12-17): poster pemenang,
+  // e-sertifikat/stiker, banner/slide, grid 20 — PSD editor dibangun
+  // dari barisnya tanpa generate penuh + tanpa menunggu PSD latar.
+  if (variantDesign && designEngine(variantDesign) === 'proto'
+    && design.templateType !== 'PARTICIPANT_FRAME') {
+    const genOpts = {
+      edit, event: event ?? null,
+      prizes: state.prizes.filter((pr) => pr.eventId === design.eventId),
+    }
+    const layerFonts = templateForEdit.layoutConfig?.layerFonts
+    const canvas = () => document.createElement('canvas')
+    if (design.templateType === 'WINNER_SINGLE_FRAME') {
+      const [{ posterInputFromRow }, { createProtoPoster }, { buildPosterPsd }] = await Promise.all([
+        import('./protoEngine/generatePoster'), import('./protoEngine/render'), import('./protoEngine/psdWriter'),
+      ])
+      const handle = await createProtoPoster(canvas(),
+        { ...posterInputFromRow(row, genOpts), layerFonts }, { doc: edit.protoPosterDoc })
+      try { return { bytes: buildPosterPsd(handle), alreadyFilled: true } } finally { handle.dispose() }
+    }
+    const { isAwardType } = await import('./protoEngine/awardDesign')
+    if (isAwardType(design.templateType)) {
+      const [{ awardInputFromRow }, { createProtoAward }, { buildAwardPsd }] = await Promise.all([
+        import('./protoEngine/generateAward'), import('./protoEngine/render'), import('./protoEngine/psdWriter'),
+      ])
+      const handle = await createProtoAward(canvas(), design.templateType,
+        { ...awardInputFromRow(design.templateType, row, genOpts, templateForEdit), layerFonts },
+        { doc: edit.protoAwardDoc })
+      try { return { bytes: buildAwardPsd(handle), alreadyFilled: true } } finally { handle.dispose() }
+    }
+    if (isBanner) {
+      const [{ bannerInputFromRow }, { createProtoBanner }, { buildBannerPsd }] = await Promise.all([
+        import('./protoEngine/generateBanner'), import('./protoEngine/render'), import('./protoEngine/psdWriter'),
+      ])
+      const type = design.templateType as Parameters<typeof bannerInputFromRow>[0]
+      const handle = await createProtoBanner(canvas(), type,
+        { ...bannerInputFromRow(type, row, genOpts, templateForEdit), layerFonts },
+        { doc: edit.protoBannerDoc })
+      try { return { bytes: buildBannerPsd(handle), alreadyFilled: true } } finally { handle.dispose() }
+    }
+    if (isGrid) {
+      const [{ gridInputFromRow }, { createProtoGrid }, { buildGridPsd }] = await Promise.all([
+        import('./protoEngine/generateGrid'), import('./protoEngine/render'), import('./protoEngine/psdWriter'),
+      ])
+      const type = design.templateType as Parameters<typeof gridInputFromRow>[0]
+      const { handle } = await createProtoGrid(canvas(), type,
+        { ...gridInputFromRow(type, row, genOpts, templateForEdit), layerFonts },
+        { doc: edit.protoGridDoc })
+      try { return { bytes: buildGridPsd(handle), alreadyFilled: true } } finally { handle.dispose() }
+    }
+  }
   const fit = edit.photoFit
   const fitIsDefault = !fit || ((fit.dx ?? 0) === 0 && (fit.dy ?? 0) === 0 && (fit.zoom ?? 1) === 1)
   if (variantDesign && designEngine(variantDesign) !== 'proto' && fitIsDefault && !isGrid && !isBanner) {
@@ -693,6 +743,8 @@ export interface SaveCraftEditedDesignDeps {
   saveDesign: (design: GeneratedDesign) => void
   /** Nama/email pelaku untuk jejak audit. */
   actor: string
+  /** Posisi foto di bingkai dari mode Atur Foto editor (bila diatur). */
+  photoFit?: { dx: number; dy: number; zoom: number; rot?: number; flipX?: boolean; flipY?: boolean }
 }
 
 /**
@@ -730,12 +782,16 @@ export const saveCraftEditedDesign = async (
       new Blob([psdBytes], { type: 'image/vnd.adobe.photoshop' }),
       psdDataUrl,
     )
+    const editedAt = new Date().toISOString()
+    const edit = deps.photoFit
+      ? { ...(design.edit ?? {}), photoFit: deps.photoFit }
+      : design.edit
     const metaBase = {
       eventId: design.eventId, registrationId: design.registrationId,
       templateType: design.templateType, variant: design.variant, title: design.title,
       createdAt: design.createdAt,
       designId: design.designId, designLabel: design.designLabel,
-      ...(design.edit ? { edit: design.edit } : {}),
+      ...(edit ? { edit } : {}),
     }
     saveGeneratedDesignMeta({ key: pngKey, kind: 'png', ...metaBase })
     saveGeneratedDesignMeta({ key: psdKey, kind: 'psd', ...metaBase })
@@ -745,6 +801,8 @@ export const saveCraftEditedDesign = async (
       psdKey,
       psdStatus: 'ready',
       generatedBy: deps.actor,
+      editedAt,
+      ...(edit ? { edit } : {}),
     })
     recordAssetEvent({
       actor: deps.actor, action: 'EDIT_DESAIN', templateType: design.templateType,

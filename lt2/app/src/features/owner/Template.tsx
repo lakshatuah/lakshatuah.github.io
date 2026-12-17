@@ -6,22 +6,23 @@ import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, SectionTitle, Select, useFokusSorot } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { saveArtwork } from '../../lib/assetStore'
-import { fetchPhotoDataUrl, resolveRegistrationPhotos } from '../../lib/gasPhoto'
-import { loadMasterBytes, loadRenderSetup } from '../../lib/assetGenerator'
+import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
+import { loadMasterBytes } from '../../lib/assetGenerator'
 import { bytesToDataUrl, downloadDataUrl, eventIg, formatBiayaRibu, enabledCategoriesOf, isApprovedStatus, padNumber, rupiah, totalPrizeCash, uid } from '../../lib/utils'
-import { renderGrid20, renderTemplate } from '../../lib/canvasEngine'
-import { generateDesign, readPsdLayers, renderPsdPng, renderPsdPngFromParsedDetailed, type PsdLayer } from '../../lib/psdEngine'
+import { generateDesign, readPsdLayers, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, MASTER_PSD_FILE_NAME, bundledAssetKeyForFile, bundledDesignByFile, bundledMasterFile, bundledMasterFileForTemplate, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, isBundledAssetKey, loadBundledMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasUploadMaster } from '../../lib/gas'
 import { loadFontRegistry } from '../../lib/fonts'
-import { renderFramePng, createProtoFrame, exportProtoPng, renderPosterPng, createProtoPoster, exportPosterPng, renderAwardPng, createProtoAward, exportAwardPng, renderGridPng, createProtoGrid, exportGridPng, renderBannerPng, createProtoBanner, exportBannerPng, previewExportScale } from '../../lib/protoEngine/render'
+import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
 import { formatTanggalSertifikat } from '../../lib/protoEngine/generateAward'
 import { buildProtoPsd, buildPosterPsd, buildAwardPsd, buildGridPsd, buildBannerPsd } from '../../lib/protoEngine/psdWriter'
-import { bannerTextUnits, isBannerType, type BannerInput } from '../../lib/protoEngine/bannerDesign'
+import { bannerTextUnits, isBannerType } from '../../lib/protoEngine/bannerDesign'
 import { GRID_DEFS, gridTextUnits, isGridType } from '../../lib/protoEngine/gridDesign'
 import { makeFrameInfo } from '../../lib/protoEngine/frameInfo'
 import { defaultLayout } from '../../data/seed'
+import { TemplateMiniEditor, type TemplateEditorPayload } from '../../components/TemplateMiniEditor'
+import { tokenMapFromMapping } from '../../lib/craftEngine'
 import type { CustomDesign, EventPackage, EventTemplate, Registration, RegistrationPhoto, TextKey } from '../../types'
 
 /** Batas upload master PSD (§B10) — sama dengan batas backend (MAX_MASTER_BYTES). */
@@ -286,7 +287,6 @@ export function Template() {
     [state.registrations, eventId],
   )
   const masterRef = useRef<HTMLInputElement>(null)
-  const previewSeq = useRef(0)
   // Objek draft persis seperti yang terakhir dimuat dari template tersimpan;
   // pemasangan otomatis PSD v2 hanya boleh menilai draft ini, bukan draft
   // awal sebelum data server selesai dimuat.
@@ -388,216 +388,117 @@ export function Template() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [masterKey, masterFileName, isProtoActive])
 
-  useEffect(() => {
-    let alive = true
-    const requestId = ++previewSeq.current
-    // Data teks dari buildPreviewData: label generik secara default, atau
-    // data asli peserta yang dipilih di "Data preview" (fotonya
-    // didahulukan, lalu foto peserta approved lain seperti sebelumnya).
-    const { data, orderedRegistrations } = buildPreviewData(
-      state.registrations,
-      eventId,
+  // Mini editor Craft menggantikan pratinjau statis (2026-12-17):
+  // render gambar pratinjau tidak lagi dijalankan supaya halaman
+  // Template Owner langsung instan. (Efek render lama dihapus.)
+
+  // --- Mini editor template (2026-12-17) ---
+  // PSD untuk mini editor: desain proto dibangun langsung dari data
+  // pratinjau + foto contoh (tanpa resolve backend = instan), desain
+  // master/custom memakai byte master + pemetaan token yang ada.
+  const loadTemplateEditorPsd = async (): Promise<TemplateEditorPayload> => {
+    const { data } = buildPreviewData(
+      state.registrations, eventId,
       state.events.find((e) => e.id === eventId)?.theme ?? 'Bebas',
       previewRegId,
       state.events.find((e) => e.id === eventId)?.packages ?? [],
     )
-    const frameDesign = designForTemplate(draft)
-    const isProto = !!frameDesign && designEngine(frameDesign) === 'proto'
-    // Hanya foto contoh yang dibutuhkan cabang render di bawah yang
-    // di-resolve (banner proto: nol) — bukan semua foto semua peserta.
-    const need = previewPhotoNeed(draft.templateType, isProto, photoSlots.length)
-    const picked = pickPreviewPhotos(orderedRegistrations, need)
-    const cacheKey = previewCacheKey({
-      type: draft.templateType,
-      designId: frameDesign?.id ?? masterKey,
-      eventId,
-      previewRegId,
-      extra: JSON.stringify({ data, layerFonts: draft.layoutConfig?.layerFonts ?? null, mapping, photoIds: picked.map((p) => p.id) }),
-    })
-    const cachedPreview = getCachedPreview(cacheKey)
-    if (cachedPreview) setPreview(cachedPreview)
-    setPreviewError('')
-    // Batas waktu preview ±12 detik: resolve foto contoh (getPhoto) dan
-    // render bisa menggantung tanpa pernah resolve/reject — tanpa batas
-    // ini UI macet selamanya di "Menyiapkan pratinjau…". Lewat batas,
-    // permintaan ini dibatalkan (seq dinaikkan supaya hasil telat
-    // diabaikan) dan pesan gagal + tombol Coba lagi ditampilkan. Bila
-    // preview cache sudah tampil, render segar yang lambat tidak
-    // memunculkan pesan gagal di atas gambar yang sudah ada.
-    let previewSettled = false
-    const timeoutTimer = setTimeout(() => {
-      if (alive && requestId === previewSeq.current && !previewSettled && !cachedPreview) {
-        previewSeq.current += 1
-        setPreviewError('Pratinjau gagal dibuat dalam 12 detik — koneksi atau foto contoh mungkin bermasalah. Ketuk Coba lagi untuk mengulang.')
+    const participant = {
+      id: 'preview', nama: data.nama_anak, nomor: data.nomor_peserta,
+      kategori: data.kategori, predikat: data.predikat_juara, tema: data.tema_event,
+      usia: data.usia, domisili: data.domisili, biaya: data.biaya_daftar,
+      fotoDataUrl: SAMPLE_PHOTO,
+    }
+    const design = designForTemplate(draft)
+    const isProto = !!design && designEngine(design) === 'proto'
+    const canvas = () => document.createElement('canvas')
+    const layerFonts = draft.layoutConfig?.layerFonts
+    const previewEvent = state.events.find((e) => e.id === eventId)
+    if (isProto && draft.templateType === 'PARTICIPANT_FRAME') {
+      const nomor = previewRegId ? data.nomor_peserta : ''
+      const kategori = data.kategori?.trim() ? ` • ${data.kategori.trim()}` : ''
+      const handle = await createProtoFrame(canvas(), {
+        photoDataUrl: SAMPLE_PHOTO, name: data.nama_anak,
+        sub: nomor ? `#${nomor.replace(/^#/, '')}${kategori}` : `Event Ke-${eventId}`,
+        variant: design.id === 'pink' ? 'pink' : 'maroon', layerFonts,
+        info: makeFrameInfo(data.tema_event ?? '', state.prizes.filter((pr) => pr.eventId === eventId),
+          data.biaya_daftar ?? '', previewEvent ?? null, data.usia ?? '', data.domisili ?? ''),
+      })
+      try { return { bytes: buildProtoPsd(handle) } } finally { handle.dispose() }
+    }
+    if (isProto && draft.templateType === 'WINNER_SINGLE_FRAME') {
+      const handle = await createProtoPoster(canvas(), {
+        photoDataUrl: SAMPLE_PHOTO, name: data.nama_anak,
+        predicate: data.predikat_juara || 'Best of the Best', nomor: data.nomor_peserta ?? '',
+        kategori: data.kategori ?? '', tema: data.tema_event ?? '', usia: data.usia ?? '',
+        domisili: data.domisili ?? '', layerFonts,
+      })
+      try { return { bytes: buildPosterPsd(handle) } } finally { handle.dispose() }
+    }
+    if (isProto && isAwardType(draft.templateType)) {
+      const handle = await createProtoAward(canvas(), draft.templateType, {
+        photoDataUrl: SAMPLE_PHOTO, name: data.nama_anak,
+        predicate: data.predikat_juara || (draft.templateType === 'E_CERTIFICATE' ? 'Peserta' : 'Juara Umum'),
+        nomor: data.nomor_peserta ?? '', kategori: data.kategori ?? '', tema: data.tema_event ?? '',
+        usia: data.usia ?? '', domisili: data.domisili ?? '',
+        tanggal: formatTanggalSertifikat(previewEvent?.announcementDate),
+        eventLabel: previewEvent ? `Event Ke-${previewEvent.eventNumber}` : undefined, layerFonts,
+      })
+      try { return { bytes: buildAwardPsd(handle) } } finally { handle.dispose() }
+    }
+    if (isProto && isGridType(draft.templateType)) {
+      const { handle } = await createProtoGrid(canvas(), draft.templateType, {
+        photoDataUrls: Array(20).fill(SAMPLE_PHOTO),
+        title: GRID_DEFS[draft.templateType].defaultTitle, tema: data.tema_event ?? '',
+        eventLabel: previewEvent ? `Event Ke-${previewEvent.eventNumber}` : undefined, layerFonts,
+      })
+      try { return { bytes: buildGridPsd(handle) } } finally { handle.dispose() }
+    }
+    if (isProto && isBannerType(draft.templateType)) {
+      const previewPrizes = state.prizes.filter((pr) => pr.eventId === eventId)
+      const previewCash = previewPrizes.length ? totalPrizeCash(previewPrizes, enabledCategoriesOf(previewEvent)) : 0
+      const previewHarga = (trophyType: string) =>
+        previewEvent?.packages.find((pkg) => pkg.trophyType === trophyType && pkg.isActive !== false)?.price
+      const ph1 = previewHarga('1_LEG')
+      const ph2 = previewHarga('2_LEGS')
+      const handle = await createProtoBanner(canvas(), draft.templateType, {
+        tema: data.tema_event ?? '',
+        eventLabel: previewEvent ? `Event Ke-${previewEvent.eventNumber}` : undefined,
+        tanggal: formatTanggalSertifikat(previewEvent?.announcementDate),
+        ...(previewCash > 0 ? { hadiahNilai: rupiah(previewCash) } : {}),
+        ...(ph1 ? { harga1: rupiah(ph1) } : {}),
+        ...(ph2 ? { harga2: rupiah(ph2) } : {}),
+        ig: eventIg(previewEvent), layerFonts,
+      })
+      try { return { bytes: buildBannerPsd(handle) } } finally { handle.dispose() }
+    }
+    const key = draft.photopea?.assetKey
+    if (!key) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
+    const bytes = await loadMasterBytes(key, draft.photopea?.fileName ?? bundledMasterFileForTemplate(draft))
+    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(mapping) }
+  }
+
+  // Simpan hasil edit mini editor kembali ke template: PSD hasil edit
+  // dipasang sebagai desain master aktif jenis ini (jalur upload master
+  // yang sama, termasuk deploy ke situs + pemetaan token otomatis).
+  const saveTemplateEditorPsd = async (psdBytes: ArrayBuffer) => {
+    const label = TYPES.find((t) => t.id === type)?.label ?? type
+    const designName = `${activeDesignLabel || label} (edit)`
+    const fileName = `edit-${type.toLowerCase().replace(/_/g, '-')}-${Date.now()}.psd`
+    try {
+      const res = await gasUploadMaster(fileName, designName, type, bytesToBase64(new Uint8Array(psdBytes)))
+      const custom: CustomDesign = { id: res.design.id, name: res.design.name, file: res.design.file }
+      await installDesign({ ...custom, custom: true }, draft, false, psdBytes)
+      setDeployPending({ file: res.design.file, url: res.pagesUrl })
+    } catch {
+      // Mode lokal/backend tidak terjangkau: pasang lokal di browser ini.
+      const custom: CustomDesign = {
+        id: customDesignIdFromName(designName), name: designName, file: fileName,
       }
-    }, 12000)
-    const timer = setTimeout(async () => {
-      try {
-      // C3: foto contoh di-resolve lewat proksi getPhoto — di mode GAS
-      // rawPhotoUrl kosong, jadi preview tanpa resolve akan kosong.
-      // Kandidat berikutnya dicoba hanya bila foto pilihan gagal dimuat.
-      const candidates = orderedRegistrations.flatMap((r) => r.photos)
-      const samplePhotos: string[] = []
-      let cursor = 0
-      while (samplePhotos.length < need && cursor < candidates.length && cursor < need + 6) {
-        const batch = candidates.slice(cursor, cursor + (need - samplePhotos.length))
-        cursor += batch.length
-        const urls = await Promise.all(batch.map(async (p) => p.rawPhotoUrl || await fetchPhotoDataUrl(p.id) || ''))
-        samplePhotos.push(...urls.filter(Boolean))
-      }
-      const photoUrl = samplePhotos[0] ?? SAMPLE_PHOTO
-      try {
-        let url: string
-        // Frame Peserta (mesin prototipe, Fase 1): preview dari mesin baru
-        // — tanpa master PSD, tanpa pemetaan token. Desain hasil upload
-        // (§B10) dirender dari master-nya (jalur lama) — cabang di bawah.
-        if (draft.templateType === 'PARTICIPANT_FRAME' && frameDesign && designEngine(frameDesign) === 'proto') {
-          const variant = frameDesign.id === 'pink' ? 'pink' : 'maroon'
-          const nomor = previewRegId ? data.nomor_peserta : ''
-          const kategori = data.kategori?.trim() ? ` • ${data.kategori.trim()}` : ''
-          url = await renderFramePng({
-            photoDataUrl: photoUrl,
-            name: data.nama_anak,
-            sub: nomor ? `#${nomor.replace(/^#/, '')}${kategori}` : `Event Ke-${eventId}`,
-            variant,
-            layerFonts: draft.layoutConfig?.layerFonts,
-            // Panel info: data preview asli (tema/biaya) + hadiah event.
-            info: makeFrameInfo(
-              data.tema_event ?? '',
-              state.prizes.filter((p) => p.eventId === eventId),
-              data.biaya_daftar ?? '',
-              state.events.find((e) => e.id === eventId) ?? null,
-              data.usia ?? '',
-              data.domisili ?? '',
-            ),
-          }, { exportScale: previewExportScale(1254, 1254) })
-        } else if (draft.templateType === 'WINNER_SINGLE_FRAME' && frameDesign && designEngine(frameDesign) === 'proto') {
-          // Poster Pemenang (Fase 2): preview mesin baru — arc predikat +
-          // foto arch + artwork ekstraksi, tanpa master PSD.
-          url = await renderPosterPng({
-            photoDataUrl: photoUrl,
-            name: data.nama_anak,
-            predicate: data.predikat_juara || 'Best of the Best',
-            nomor: data.nomor_peserta ?? '',
-            kategori: data.kategori ?? '',
-            tema: data.tema_event ?? '',
-            usia: data.usia ?? '',
-            domisili: data.domisili ?? '',
-            layerFonts: draft.layoutConfig?.layerFonts,
-          }, { exportScale: previewExportScale(1080, 1350) })
-        } else if (isAwardType(draft.templateType) && frameDesign && designEngine(frameDesign) === 'proto') {
-          // E-Sertifikat + Stiker Piala (Fase 3): preview mesin baru.
-          const previewEvent = state.events.find((e) => e.id === eventId)
-          url = await renderAwardPng(draft.templateType, {
-            photoDataUrl: photoUrl,
-            name: data.nama_anak,
-            predicate: data.predikat_juara || (draft.templateType === 'E_CERTIFICATE' ? 'Peserta' : 'Juara Umum'),
-            nomor: data.nomor_peserta ?? '',
-            kategori: data.kategori ?? '',
-            tema: data.tema_event ?? '',
-            usia: data.usia ?? '',
-            domisili: data.domisili ?? '',
-            tanggal: formatTanggalSertifikat(previewEvent?.announcementDate),
-            eventLabel: previewEvent ? `Event Ke-${previewEvent.eventNumber}` : undefined,
-            layerFonts: draft.layoutConfig?.layerFonts,
-          }, { exportScale: previewExportScale(AWARD_DEFS[draft.templateType].width, AWARD_DEFS[draft.templateType].height) })
-        } else if (isGridType(draft.templateType) && frameDesign && designEngine(frameDesign) === 'proto') {
-          // Grid 20 (Fase 3 Tahap B): preview mesin baru — foto contoh
-          // mengisi sel (diulang bila kurang dari 20), tanpa master PSD.
-          const previewEvent = state.events.find((e) => e.id === eventId)
-          const gridPhotos = samplePhotos.length
-            ? Array.from({ length: 20 }, (_, i) => samplePhotos[i % samplePhotos.length])
-            : Array(20).fill(SAMPLE_PHOTO)
-          url = (await renderGridPng(draft.templateType, {
-            photoDataUrls: gridPhotos,
-            title: GRID_DEFS[draft.templateType].defaultTitle,
-            tema: data.tema_event ?? '',
-            eventLabel: previewEvent ? `Event Ke-${previewEvent.eventNumber}` : undefined,
-            layerFonts: draft.layoutConfig?.layerFonts,
-          }, { exportScale: previewExportScale(GRID_DEFS[draft.templateType].width, GRID_DEFS[draft.templateType].height) })).dataUrl
-        } else if (isBannerType(draft.templateType) && frameDesign && designEngine(frameDesign) === 'proto') {
-          // Banner/slide (Fase 3 Tahap C): preview mesin baru — data
-          // event asli (tema/hadiah/harga/tanggal/IG), tanpa foto.
-          const previewEvent = state.events.find((e) => e.id === eventId)
-          const previewPrizes = state.prizes.filter((p) => p.eventId === eventId)
-          const previewCash = previewPrizes.length ? totalPrizeCash(previewPrizes, enabledCategoriesOf(previewEvent)) : 0
-          const previewHarga = (trophyType: string) =>
-            previewEvent?.packages.find((p) => p.trophyType === trophyType && p.isActive !== false)?.price
-          const ph1 = previewHarga('1_LEG')
-          const ph2 = previewHarga('2_LEGS')
-          const bannerInput: BannerInput = {
-            tema: data.tema_event ?? '',
-            eventLabel: previewEvent ? `Event Ke-${previewEvent.eventNumber}` : undefined,
-            tanggal: formatTanggalSertifikat(previewEvent?.announcementDate),
-            ...(previewCash > 0 ? { hadiahNilai: rupiah(previewCash) } : {}),
-            ...(ph1 ? { harga1: rupiah(ph1) } : {}),
-            ...(ph2 ? { harga2: rupiah(ph2) } : {}),
-            ig: eventIg(previewEvent),
-            layerFonts: draft.layoutConfig?.layerFonts,
-          }
-          url = await renderBannerPng(draft.templateType, bannerInput, { exportScale: previewExportScale(1080, 1350) })
-        } else if (draft.templateType === 'PARTICIPANT_FRAME' && frameDesign?.custom) {
-          // Preview desain Frame Peserta hasil upload (§B10): render dari
-          // master PSD-nya (jalur lama) — byte dari situs bila sudah
-          // ter-deploy, atau dari IndexedDB browser ini bila baru diunggah.
-          // Nilai token diambil dari data preview seperti cabang master
-          // di bawah (token tanpa data dilewati, bukan gagal).
-          const setup = await loadRenderSetup(draft)
-          const values: Record<string, string> = {}
-          for (const [token, layer] of Object.entries(setup.mapping)) {
-            if (token !== 'foto' && layer && data[token]) values[layer] = data[token]
-          }
-          const photoList = setup.slots.length
-            ? setup.slots.map((slot, i) => ({ layerName: slot.layer ?? slot.key, dataUrl: samplePhotos[i] ?? photoUrl }))
-            : []
-          url = (await renderPsdPngFromParsedDetailed(setup.master, values, photoList, { fontOverrides: draft.layoutConfig?.layerFonts })).dataUrl
-        } else if (masterKey) {
-          const values: Record<string, string> = {}
-          for (const [token, layer] of Object.entries(mapping)) {
-            if (token !== 'foto' && layer && data[token]) values[layer] = data[token]
-          }
-          const photoList = photoSlots.length
-            ? photoSlots.map((slot, i) => ({ layerName: mapping[slot] ?? slot, dataUrl: samplePhotos[i] ?? photoUrl }))
-            : mapping.foto ? [{ layerName: mapping.foto, dataUrl: photoUrl }] : []
-          // Preview dirender lokal dari master PSD (canvas ag-psd) — instan
-          // dan tetap jalan tanpa internet, tidak lagi menunggu Photopea.
-          // Byte master diambil dari cache bersama loadMasterBytes, jadi
-          // perubahan mapping tidak mengunduh ulang 3,5 MB setiap kali.
-          // Route A: kunci bawaan `bundled:` jatuh ke berkas master di situs.
-          // ADAPTASI KONFLIK renderPsdPng: live mengembalikan
-          // Promise<ArrayBuffer> lalu dibungkus bytesToDataUrl; lt2
-          // mengembalikan Promise<string> (data URL) — dipakai langsung.
-          // (Jangan ubah signature renderPsdPng lt2; untuk PSD+PNG
-          // sekaligus, testOne di bawah sudah memakai generateDesign.)
-          url = await renderPsdPng(await loadMasterBytes(masterKey, draft.photopea?.fileName ?? bundledMasterFileForTemplate(draft)), values, photoList, { fontOverrides: draft.layoutConfig?.layerFonts })
-        } else {
-          url = draft.templateType.startsWith('GRID_20')
-            ? await renderGrid20(draft, samplePhotos.length ? samplePhotos : Array(20).fill(SAMPLE_PHOTO), draft.templateType === 'GRID_20_VOUCHER' ? '20 JUARA TAMBAHAN' : '20 GOLDEN TICKET', data.tema_event ?? '', 0.22)
-            : await renderTemplate({ template: draft, photoUrl, data, previewScale: 0.25 })
-        }
-        setCachedPreview(cacheKey, url)
-        if (alive && requestId === previewSeq.current) {
-          setPreview(url)
-          setPreviewError('')
-        }
-      } catch (error) {
-        if (alive && requestId === previewSeq.current) {
-          setPreviewError(error instanceof Error ? error.message : 'Gagal membuat preview.')
-        }
-      }
-      } catch (error) {
-        // Kegagalan di fase resolve foto contoh (sebelum render) juga
-        // harus tampil sebagai pesan gagal, bukan macet tanpa jejak.
-        if (alive && requestId === previewSeq.current) {
-          setPreviewError(error instanceof Error ? `Gagal memuat foto contoh preview: ${error.message}` : 'Gagal memuat foto contoh preview.')
-        }
-      } finally {
-        previewSettled = true
-        clearTimeout(timeoutTimer)
-      }
-    }, 120)
-    return () => { alive = false; clearTimeout(timer); clearTimeout(timeoutTimer) }
-  }, [draft, mapping, photoSlots, state.registrations, state.events, eventId, previewRegId, previewAttempt])
+      await installDesign({ ...custom, custom: true }, draft, false, psdBytes)
+    }
+    toast('Hasil edit tersimpan ke template.')
+  }
 
   // --- Upload master PSD sebagai opsi desain (§B10) ---
   // File divalidasi lokal (PSD asli `8BPS`, ≤20 MB, layer terbaca)
@@ -1512,17 +1413,14 @@ export function Template() {
                 ))}
               </Select>
             </label>
-            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Label contoh = teks generik; pilih peserta untuk melihat data aslinya. Pratinjau tampil besar di bawah — ketuk untuk membuka ukuran penuh.</p>
-            {preview
-              ? <><a href={preview} target="_blank" rel="noreferrer" title="Ketuk untuk memperbesar pratinjau"><img src={preview} alt="Pratinjau template — ketuk untuk memperbesar" className="mx-auto block max-h-[70vh] w-full max-w-xl cursor-zoom-in rounded-lg border border-slate-200 object-contain" /></a><p className="mt-1 text-center text-[10px] text-slate-400">Ketuk pratinjau untuk memperbesar</p></>
-              : previewError
-                ? (
-                  <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-lg bg-rose-50 px-3 text-center">
-                    <p className="text-[11px] leading-relaxed text-rose-700">{previewError}</p>
-                    <Button size="sm" variant="ghost" onClick={() => { setPreviewError(''); setPreviewAttempt((a) => a + 1) }}>Coba lagi</Button>
-                  </div>
-                )
-                : <div className="flex h-32 items-center justify-center text-xs text-slate-500">Menyiapkan pratinjau…</div>}
+            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Label contoh = teks generik; pilih peserta untuk melihat data aslinya. Mini editor di bawah langsung bisa diedit — Full screen untuk layar penuh.</p>
+            <TemplateMiniEditor
+              title={`${TYPES.find((t) => t.id === type)?.label ?? type}${activeDesignLabel ? ` — ${activeDesignLabel}` : ''}`}
+              loadKey={`${eventId}|${type}|${activeDesign?.id ?? ''}|${draft.photopea?.assetKey ?? ''}|${previewRegId}|${previewAttempt}`}
+              loadPsd={loadTemplateEditorPsd}
+              onSavePsd={saveTemplateEditorPsd}
+            />
+            <p className="mt-1 text-center text-[10px] text-slate-400">Mini editor langsung terbuka — ketuk Full screen untuk mengedit layar penuh, lalu Simpan ke Laksha untuk memasangnya ke template ini.</p>
             {allDesigns.length > 1 && activeDesign && (
               <p className="mt-2 text-[11px] font-semibold text-slate-600">Desain: {activeDesignLabel}</p>
             )}
