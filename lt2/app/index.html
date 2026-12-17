@@ -22,6 +22,10 @@
     <meta name="twitter:description" content="Lomba foto anak kategori Baby, Kids, dan Open." />
     <meta name="twitter:image" content="https://lakshatuah.web.id/slides/hero-lomba.webp" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
+    <!-- Editor Craft = mesin utama: prefetch saat idle supaya membuka
+         Edit tidak menunggu unduhan editor (SW juga me-precache-nya). -->
+    <link rel="prefetch" href="./craft/v1/index.html?embed=1" as="document" />
+    <link rel="prefetch" href="./craft/v1/assets/ag-psd.js" as="script" />
     <!-- Splash inline (percepatan muat 2026-12-11): tampil seketika dari
          HTML, sebelum bundle JS/CSS selesai diunduh — tampilan sama persis
          dengan splash React di GasHydrationGate (tile kamera marun +

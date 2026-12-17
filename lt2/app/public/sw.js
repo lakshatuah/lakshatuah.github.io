@@ -1,5 +1,19 @@
-const CACHE = 'laksha-tuah-v104'
+const CACHE = 'laksha-tuah-v105'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
+// Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
+// terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
+// Nama berkas tidak ber-hash, tapi setiap deploy menaikkan CACHE dan
+// activate menghapus cache lama — salinan basi tidak bertahan.
+const CRAFT = [
+  './craft/v1/index.html?embed=1',
+  './craft/v1/assets/ag-psd.js',
+  './craft/v1/assets/txt2-port.js',
+  './craft/v1/assets/bridge.js',
+  './craft/v1/assets/fonts/Cinzel-Regular.woff2',
+  './craft/v1/assets/fonts/EBGaramond-Regular.woff2',
+  './craft/v1/assets/fonts/Montserrat-Bold.woff2',
+  './craft/v1/assets/fonts/Poppins-Bold.woff2',
+]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -21,6 +35,9 @@ self.addEventListener('install', (event) => {
           }
         } catch (e) { /* manifest tidak ada — shell saja */ }
         await cache.addAll(SHELL.concat(assets))
+        // Editor Craft di-precache terpisah: gagal satu berkas editor
+        // tidak boleh menggagalkan install SW aplikasi.
+        await Promise.allSettled(CRAFT.map((url) => cache.add(url)))
       })
       // Tidak skipWaiting otomatis: versi baru menunggu persetujuan
       // pengguna lewat prompt update di halaman (main.tsx).
@@ -43,6 +60,22 @@ self.addEventListener('fetch', (event) => {
   // Halaman studio pilot sudah dicabut: jangan sajikan dari cache,
   // biarkan jaringan menjawab apa adanya (404).
   if (url.pathname.includes('/studio/')) { event.respondWith(fetch(event.request)); return }
+
+  // Editor Craft di iframe: navigasi ke /craft/... TIDAK boleh dijawab
+  // index aplikasi (bug 2026-12-17: iframe editor berisi splash
+  // "Memuat data dari server…" dan editor tidak pernah siap di HP yang
+  // SW-nya sudah aktif). Cache-first dari precache di atas.
+  if (url.pathname.includes('/craft/')) {
+    event.respondWith(
+      caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || fetch(event.request)
+        .then((response) => {
+          const copy = response.clone()
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy))
+          return response
+        })),
+    )
+    return
+  }
 
   if (event.request.mode === 'navigate') {
     // Stale-while-revalidate (percepatan muat 2026-12-11): index.html

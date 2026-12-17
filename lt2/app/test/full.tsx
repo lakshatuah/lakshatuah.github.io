@@ -8450,7 +8450,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di cache', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v104'), 'CACHE sw.js belum naik ke v104')
+  assert.ok(sw.includes('laksha-tuah-v105'), 'CACHE sw.js belum naik ke v105')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font upload-an juga network-first (nama file tidak ber-hash).
@@ -8458,6 +8458,10 @@ test('sw.js memakai network-first untuk master PSD agar redesign tidak basi di c
   // Percepatan muat: precache JS/CSS entry dari manifest build +
   // navigasi stale-while-revalidate.
   assert.ok(sw.includes('precache-manifest.json'), 'sw.js tidak precache aset entry dari manifest build')
+  // Editor Craft: precache + cabang /craft/ sebelum navigasi aplikasi,
+  // supaya iframe editor tidak dijawab index aplikasi (splash bertumpuk).
+  assert.ok(sw.includes("craft/v1/index.html?embed=1"), 'sw.js tidak precache editor Craft')
+  assert.ok(sw.indexOf("includes('/craft/')") < sw.indexOf("mode === 'navigate'"), 'cabang /craft/ harus sebelum handler navigasi aplikasi')
   assert.ok(sw.includes("caches.match('./index.html')"), 'navigasi SWR: index cache harus disajikan dulu')
 })
 
@@ -11082,7 +11086,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD tetap network-first, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v104'), 'CACHE sw.js belum naik ke v104')
+  assert.ok(sw.includes('laksha-tuah-v105'), 'CACHE sw.js belum naik ke v105')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")

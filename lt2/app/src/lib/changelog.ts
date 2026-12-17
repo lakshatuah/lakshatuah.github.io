@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121710
+export const WEBAPP_REVISION = 2026121711
 export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-17-editor-craft-cepat",
+    date: "2026-12-17",
+    scope: "webapp",
+    version: "Webapp 17 Des 2026",
+    title: "Editor Craft diperbaiki: tidak lagi lama memuat",
+    items: [
+      "Penyebab editor lama memuat ditemukan: service worker menjawab iframe editor dengan halaman aplikasi, sehingga editor tidak pernah siap. Kini editor Craft disajikan dari cache perangkat dan langsung tampil.",
+      "Berkas editor diperkecil dan dimuat di latar sejak aplikasi dibuka; PSD, foto peserta, dan pemetaan token kini disiapkan bersamaan, bukan bergantian.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-editor-craft",
     date: "2026-12-17",

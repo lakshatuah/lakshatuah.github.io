@@ -117,14 +117,11 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     }, LOAD_TIMEOUT_MS)
 
     void (async () => {
-      try {
-        const psdBytes = await getDesignPsdBytes(state, design)
-        if (cancelled) return
-
-        // Peserta dari baris desain (foto di-resolve dulu, mode GAS).
-        // Baris tidak terbangun bukan penghalang: PSD-nya sendiri sudah
-        // berisi foto/teks, editor tetap bisa mengeditnya.
-        let participant: CraftParticipant | undefined
+      // Tiga persiapan berjalan PARALEL (percepatan 2026-12-17): byte PSD,
+      // peserta+foto ter-resolve, dan tokenMap template. Dulu berurutan,
+      // jadi waktu tunggu backend foto menumpuk sesudah unduhan PSD.
+      const psdPromise = getDesignPsdBytes(state, design)
+      const participantPromise = (async (): Promise<CraftParticipant | undefined> => {
         try {
           const edit = resolveEditDefaults(state, design)
           const reg = registrationOfDesign(state, design)
@@ -138,16 +135,12 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
             registrations: state.registrations.map((r) => resolvedById.get(r.id) ?? r),
           }
           const row = buildEditRow(resolvedState, design, edit)
-          if (row) participant = participantFromRow(row)
+          return row ? participantFromRow(row) : undefined
         } catch {
-          participant = undefined
+          return undefined
         }
-        if (cancelled) return
-
-        // tokenMap hanya bila desain berasal dari template master/custom
-        // (mesin bukan proto): layer PSD proto tidak memakai nama layer
-        // master, memetakan token ke sana hanya akan salah sasaran.
-        let tokenMap: CraftTokenMap | null = null
+      })()
+      const tokenMapPromise = (async (): Promise<CraftTokenMap | null> => {
         try {
           const event = getEvent(state.events, design.eventId)
           const template = effectiveTemplate(event, design.templateType)
@@ -161,13 +154,18 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           )
           if (template && isMasterDesign) {
             const setup = await loadRenderSetup(template)
-            tokenMap = tokenMapFromMapping(setup.mapping)
+            return tokenMapFromMapping(setup.mapping)
           }
         } catch {
-          tokenMap = null
+          return null
         }
+        return null
+      })()
+      try {
+        const [psdBytes, participant, tokenMap] = await Promise.all([
+          psdPromise, participantPromise, tokenMapPromise,
+        ])
         if (cancelled) return
-
         payloadRef.current = {
           psdName: `${design.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
           psdBytes,
