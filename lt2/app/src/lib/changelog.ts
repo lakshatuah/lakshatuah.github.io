@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121718
-export const WEBAPP_VERSION_LABEL = 'Webapp 17 Des 2026'
+export const WEBAPP_REVISION = 2026121801
+export const WEBAPP_VERSION_LABEL = 'Webapp 18 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-18-edit-instan",
+    date: "2026-12-18",
+    scope: "webapp",
+    version: "Webapp 18 Des 2026",
+    title: "Edit desain tampil seketika",
+    items: [
+      "Ketuk Edit langsung menampilkan gambar desainnya, lalu editor hidup menyusul tanpa layar kosong — gambar yang sama dari grid Aset dipakai lagi tanpa dimuat ulang.",
+      "Editor dan tiga desain teratas halaman Aset disiapkan di latar sejak halaman dibuka, hasil parse PSD tersimpan di perangkat, dan font editor jauh lebih ringan, jadi Edit pertama maupun berikutnya jauh lebih cepat.",
+    ],
+  },
   {
     id: "webapp-2026-12-17-foto-update-otomatis",
     date: "2026-12-17",

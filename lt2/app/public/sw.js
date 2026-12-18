@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v112'
+const CACHE = 'laksha-tuah-v113'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
@@ -13,10 +13,10 @@ const CRAFT = [
   './craft/v1/assets/fonts/EBGaramond-Regular.woff2',
   './craft/v1/assets/fonts/Montserrat-Bold.woff2',
   './craft/v1/assets/fonts/Poppins-Bold.woff2',
-  './fonts/GreatVibes-Regular.ttf',
-  './fonts/Baloo2-ExtraBold.ttf',
-  './fonts/PlayfairDisplay-Bold.ttf',
-  './fonts/Montserrat-SemiBold.ttf',
+  './craft/v1/assets/fonts/GreatVibes-Regular.woff2',
+  './craft/v1/assets/fonts/Baloo2-ExtraBold.woff2',
+  './craft/v1/assets/fonts/PlayfairDisplay-Bold.woff2',
+  './craft/v1/assets/fonts/Montserrat-SemiBold.woff2',
 ]
 
 self.addEventListener('install', (event) => {

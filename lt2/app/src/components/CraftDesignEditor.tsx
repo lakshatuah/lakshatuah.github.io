@@ -10,9 +10,10 @@ import {
 } from '../lib/craftEngine'
 import {
   acquireCraftWarm, clearCraftWarmLoaded, craftDesignKey, destroyCraftWarm,
-  ensureCraftWarm, markCraftWarmLoaded, releaseCraftWarm,
+  ensureCraftWarm, isCraftWarmInUse, isCraftWarmReady, markCraftWarmLoaded,
+  postCraftWarm, releaseCraftWarm,
 } from '../lib/craftWarm'
-import { getArtworkBlob } from '../lib/assetStore'
+import { artworkObjectUrl, getArtworkBlob, getArtworkObjectUrlSync } from '../lib/assetStore'
 import { buildEditRow, registrationOfDesign, resolveEditDefaults } from '../lib/designEdit'
 import { effectiveTemplate, gridWinnerEntries, loadRenderSetup } from '../lib/assetGenerator'
 import { designById, designEngine, designForTemplate } from '../assets/masterPsd'
@@ -28,7 +29,13 @@ export interface CraftDesignEditorProps {
   onClose: () => void
   /** Dipanggil setelah simpan berhasil (desain lama terganti). */
   onSaved?: () => void
+  /** Desain teratas halaman Aset: PSD-nya disiapkan + di-parse di latar
+   *  sejak halaman dibuka, jadi ketuk Edit tidak menunggu parse. */
+  prefetchDesigns?: GeneratedDesign[]
 }
+
+/** Desain yang sudah di-preparse sesi ini (jangan ulang antar halaman). */
+const preparsedKeys = new Set<string>()
 
 interface CraftPayload {
   psdName: string
@@ -65,7 +72,7 @@ const LOAD_TIMEOUT_MS = 90_000
  * Selama PSD desain lain dimuat, PNG desain tampil seketika sebagai
  * kanvas sementara lalu berganti ke editor hidup tanpa layar kosong.
  */
-export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEditorProps) {
+export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }: CraftDesignEditorProps) {
   const { state, saveGeneratedDesign } = useStore()
   const toast = useToast()
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
@@ -92,8 +99,51 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
   // Komponen ini selalu terpasang di halaman Aset (design null saat
   // tertutup) — panaskan editor begitu halaman dibuka.
   useEffect(() => {
-    ensureCraftWarm()
+    ensureCraftWarm({ urgent: true })
   }, [])
+
+  // Siapkan desain teratas di latar (idle, berurutan, maks 3): byte PSD
+  // dibangun/diambil sekali (cache parent + IndexedDB) lalu hasil
+  // parse-nya dipanaskan di editor. Ketuk Edit sesudahnya tinggal
+  // kloning parse (<1 dtk) + PNG desain tampil seketika. Berhenti
+  // begitu pengguna membuka Edit — tidak berebut CPU dengan editor.
+  const prefetchKey = (prefetchDesigns ?? []).slice(0, 3).map((d) => craftDesignKey(d)).join(',')
+  useEffect(() => {
+    if (!prefetchDesigns?.length || design) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void (async () => {
+        for (const target of prefetchDesigns.slice(0, 3)) {
+          if (cancelled || latestRef.current.design || isCraftWarmInUse()) return
+          const key = craftDesignKey(target)
+          if (preparsedKeys.has(key)) continue
+          try {
+            const psd = await getDesignPsdBytes(latestRef.current.state, target)
+            if (cancelled || latestRef.current.design || isCraftWarmInUse()) return
+            // Tunggu editor ready (maks ~15 dtk), lalu kirim preparse.
+            for (let i = 0; i < 75 && !isCraftWarmReady() && !cancelled; i++) {
+              await new Promise((r) => setTimeout(r, 200))
+            }
+            if (cancelled || latestRef.current.design || isCraftWarmInUse()) return
+            const copy = psd.bytes.slice(0)
+            const sent = postCraftWarm({
+              type: 'laksha:preparse',
+              requestId: `preparse-${key}`,
+              psdName: `${target.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
+              psdBytes: copy,
+            }, [copy])
+            if (sent) preparsedKeys.add(key)
+            // Jeda antar desain: grid foto tetap bernapas di HP lemah.
+            await new Promise((r) => setTimeout(r, 600))
+          } catch {
+            // Prefetch hanya optimasi — Edit tetap jalan jalur biasa.
+          }
+        }
+      })()
+    }, 2000)
+    return () => { cancelled = true; clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefetchKey])
 
   // Parent menutup dari luar (design → null): sembunyikan editor
   // hangat, jangan hancurkan — Edit berikutnya memakainya lagi.
@@ -117,17 +167,37 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     // Salin byte PSD: salinan asli dipertahankan untuk coba-lagi,
     // yang di-transfer tidak boleh ter-detach dari payload/cache.
     const bytesCopy = payload.psdBytes.slice(0)
+    const transfer: Transferable[] = [bytesCopy]
+    // Foto peserta dikirim binary (transfer), bukan data URL base64.
+    let participant = payload.participant
+    if (participant?.fotoDataUrl?.startsWith('data:')) {
+      try {
+        const [head, b64] = participant.fotoDataUrl.split(',', 2)
+        const bin = atob(b64 ?? '')
+        const fotoBytes = new Uint8Array(bin.length)
+        for (let i = 0; i < bin.length; i++) fotoBytes[i] = bin.charCodeAt(i)
+        participant = {
+          ...participant,
+          fotoDataUrl: '',
+          fotoBytes: fotoBytes.buffer,
+          fotoType: head?.slice(5).split(';')[0] || 'image/jpeg',
+        }
+        transfer.push(fotoBytes.buffer)
+      } catch {
+        participant = payload.participant
+      }
+    }
     const message: CraftLoadMessage = {
       type: 'laksha:load',
       requestId: requestIdRef.current,
       mode: 'edit',
       psdName: payload.psdName,
       psdBytes: bytesCopy,
-      ...(payload.participant ? { participant: payload.participant } : {}),
+      ...(participant ? { participant } : {}),
       tokenMap: payload.tokenMap,
       psdCacheable: payload.psdCacheable,
     }
-    target.postMessage(message, origin, [bytesCopy])
+    target.postMessage(message, origin, transfer)
   }
   const sendLoadRef = useRef(sendLoad)
   sendLoadRef.current = sendLoad
@@ -163,13 +233,16 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     }
     setPhase('loading')
 
-    // Kanvas sementara: PNG desain tampil seketika selama PSD dimuat.
-    let objectUrl: string | null = null
-    void getArtworkBlob(design.pngKey).then((blob) => {
-      if (cancelled || !blob || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
-      objectUrl = URL.createObjectURL(blob)
-      setPreviewUrl(objectUrl)
-    }).catch(() => { /* tanpa pratinjau pun editor tetap jalan */ })
+    // Kanvas sementara: PNG desain tampil SEKETIKA selama PSD dimuat.
+    // Jalur sinkron memakai object URL thumbnail grid yang sudah
+    // ter-decode (render di bawah) — tanpa baca IndexedDB/decode ulang.
+    // Cadangan async hanya bila thumbnail belum pernah tampil.
+    if (!getArtworkObjectUrlSync(design.pngKey)) {
+      void getArtworkBlob(design.pngKey).then((blob) => {
+        if (cancelled || !blob || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
+        setPreviewUrl(artworkObjectUrl(design.pngKey, blob))
+      }).catch(() => { /* tanpa pratinjau pun editor tetap jalan */ })
+    }
 
     const loadTimer = setTimeout(() => {
       if (cancelled || phaseRef.current === 'ready' || phaseRef.current === 'saving') return
@@ -243,9 +316,11 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
           psdBytes: psd.bytes,
           participant: psd.alreadyFilled ? undefined : participant,
           tokenMap: psd.alreadyFilled ? null : tokenMap,
-          // Byte master mentah boleh di-cache parse-nya di editor;
-          // PSD peserta yang sudah terisi tidak disimpan persisten di sana.
-          psdCacheable: !psd.alreadyFilled,
+          // Hasil parse semua desain boleh di-cache di perangkat
+          // (memori + IndexedDB editor, maks 4) — Edit sesudah aplikasi
+          // dibuka ulang tidak parse ulang. PSD peserta memang sudah
+          // tersimpan di IndexedDB artwork perangkat yang sama.
+          psdCacheable: true,
         }
         if (childReadyRef.current) sendLoadRef.current()
       } catch (err) {
@@ -259,9 +334,6 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
     return () => {
       cancelled = true
       clearTimeout(loadTimer)
-      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(objectUrl)
-      }
     }
     // state sengaja tidak jadi dependensi: payload disiapkan sekali per
     // desain/coba-lagi; state terbaru dibaca lewat latestRef saat simpan.
@@ -364,9 +436,9 @@ export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEdito
       className="pointer-events-none fixed inset-0 z-[91] flex h-[100dvh] flex-col"
       role="dialog" aria-modal="true" aria-label={`Edit — ${design.title}`}
     >
-      {phase === 'loading' && previewUrl && (
+      {phase === 'loading' && (previewUrl ?? getArtworkObjectUrlSync(design.pngKey)) && (
         <img
-          src={previewUrl}
+          src={(previewUrl ?? getArtworkObjectUrlSync(design.pngKey)) as string}
           alt=""
           className="absolute inset-0 h-full w-full bg-white object-contain"
           draggable={false}

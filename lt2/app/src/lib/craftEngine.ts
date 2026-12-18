@@ -61,6 +61,10 @@ export interface CraftParticipant {
   domisili: string
   biaya: string
   fotoDataUrl: string
+  /** Foto sebagai byte binary (transfer) — editor membuat object URL;
+   *  lebih ringan daripada data URL base64 di postMessage. */
+  fotoBytes?: ArrayBuffer
+  fotoType?: string
 }
 
 export interface CraftReadyMessage { type: 'laksha:ready'; version: 1 }

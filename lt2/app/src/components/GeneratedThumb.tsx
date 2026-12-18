@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImageOff } from 'lucide-react'
-import { getArtworkBlob, resolveArtwork } from '../lib/assetStore'
+import { artworkObjectUrl, getArtworkBlob, getArtworkObjectUrlSync, resolveArtwork } from '../lib/assetStore'
 import { Lightbox } from './Lightbox'
 
 interface GeneratedThumbProps {
@@ -19,7 +19,7 @@ interface GeneratedThumbProps {
  * bukan baris kosong.
  */
 export function GeneratedThumb({ pngKey, alt, className, eager = false }: GeneratedThumbProps) {
-  const [url, setUrl] = useState<string | null>(null)
+  const [url, setUrl] = useState<string | null>(() => getArtworkObjectUrlSync(pngKey))
   const [failed, setFailed] = useState(false)
   const [inView, setInView] = useState(eager)
   const [fullOpen, setFullOpen] = useState(false)
@@ -52,15 +52,15 @@ export function GeneratedThumb({ pngKey, alt, className, eager = false }: Genera
   useEffect(() => {
     if (!inView) return
     let cancelled = false
-    let objectUrl: string | null = null
     void (async () => {
-      // Jalur utama: blob asli → object URL (lebih hemat daripada base64).
+      // Jalur utama: blob asli → object URL BERSAMA (registry assetStore)
+      // supaya ketuk Edit memakai gambar yang sudah ter-decode ini
+      // seketika; URL tidak dicabut saat thumbnail unmount.
       const blob = await getArtworkBlob(pngKey)
       if (cancelled) return
       if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
         try {
-          objectUrl = URL.createObjectURL(blob)
-          setUrl(objectUrl)
+          setUrl(artworkObjectUrl(pngKey, blob))
           return
         } catch {
           // Jatuh ke data URL di bawah.
@@ -71,12 +71,7 @@ export function GeneratedThumb({ pngKey, alt, className, eager = false }: Genera
       if (dataUrl) setUrl(dataUrl)
       else setFailed(true)
     })()
-    return () => {
-      cancelled = true
-      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(objectUrl)
-      }
-    }
+    return () => { cancelled = true }
   }, [inView, pngKey, retryTick])
 
   const placeholder = (

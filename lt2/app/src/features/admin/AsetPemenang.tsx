@@ -313,7 +313,7 @@ export function AsetPemenang() {
           </>
         )}
       </Card>
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
     </div>
   )
 }

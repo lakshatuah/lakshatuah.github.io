@@ -24,6 +24,7 @@ const openDb = (): Promise<IDBDatabase> => {
 export const saveArtwork = async (file: Blob, fallbackDataUrl: string): Promise<string> => {
   const key = uid('art')
   memory.set(key, fallbackDataUrl)
+  blobCache.set(key, file)
   if (typeof indexedDB !== 'undefined') {
     try {
       const db = await openDb()
@@ -89,6 +90,36 @@ export const resolveArtwork = async (key?: string): Promise<string | undefined> 
  */
 const blobCache = new Map<string, Blob>()
 
+/**
+ * Registry object URL artwork yang SUDAH tampil (thumbnail grid Aset):
+ * ketuk Edit memakai URL yang sama persis, jadi PNG desain tampil
+ * seketika sebagai kanvas sementara tanpa baca IndexedDB + decode
+ * ulang (terukur 121–214 ms di throttle HP, sinkron 6–29 ms).
+ * Batas 24 entri; yang terlama dicabut.
+ */
+const objectUrlCache = new Map<string, string>()
+export const rememberArtworkObjectUrl = (key: string, url: string): string => {
+  const prev = objectUrlCache.get(key)
+  if (prev && prev !== url) { try { URL.revokeObjectURL(prev) } catch { /* abaikan */ } }
+  objectUrlCache.delete(key)
+  objectUrlCache.set(key, url)
+  while (objectUrlCache.size > 24) {
+    const oldest = objectUrlCache.keys().next().value
+    if (oldest === undefined) break
+    const oldUrl = objectUrlCache.get(oldest)
+    objectUrlCache.delete(oldest)
+    if (oldUrl) { try { URL.revokeObjectURL(oldUrl) } catch { /* abaikan */ } }
+  }
+  return url
+}
+export const getArtworkObjectUrlSync = (key?: string): string | null =>
+  (key ? objectUrlCache.get(key) ?? null : null)
+export const artworkObjectUrl = (key: string, blob: Blob): string => {
+  const existing = objectUrlCache.get(key)
+  if (existing) return existing
+  return rememberArtworkObjectUrl(key, URL.createObjectURL(blob))
+}
+
 export const getArtworkBlob = async (key?: string): Promise<Blob | undefined> => {
   if (!key) return undefined
   const cached = blobCache.get(key)
@@ -124,6 +155,11 @@ export const deleteArtwork = async (key?: string) => {
   if (!key) return
   memory.delete(key)
   blobCache.delete(key)
+  const cachedUrl = objectUrlCache.get(key)
+  if (cachedUrl) {
+    objectUrlCache.delete(key)
+    try { URL.revokeObjectURL(cachedUrl) } catch { /* abaikan */ }
+  }
   if (typeof indexedDB === 'undefined') return
   try {
     const db = await openDb()

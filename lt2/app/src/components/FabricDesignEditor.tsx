@@ -26,6 +26,8 @@ interface FabricDesignEditorProps {
   onClose: () => void
   /** Dipanggil setelah simpan berhasil (desain lama terganti). */
   onSaved?: () => void
+  /** Desain teratas Aset untuk disiapkan di latar (Edit instan). */
+  prefetchDesigns?: GeneratedDesign[]
 }
 
 /** Satu panel kontrol yang terbuka dalam satu waktu (tab bawah editor). */

@@ -248,7 +248,7 @@ export function AsetSemua() {
         danger
         onConfirm={() => void cleanupOrphans()}
       />
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={designs} />
     </div>
   )
 }

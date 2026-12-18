@@ -55,9 +55,19 @@ const postToWarm = (message: Record<string, unknown>) => {
  * Aset/Template dibuka. Idle sungguhan supaya parse editor tidak
  * berebut CPU/jaringan dengan muat awal aplikasi/foto Aset di HP lemah.
  */
-export const ensureCraftWarm = (): void => {
+export const ensureCraftWarm = (opts?: { urgent?: boolean }): void => {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
-  if (warm || warmScheduled) return
+  if (warm) return
+  if (opts?.urgent) {
+    // Masuk halaman Aset/Template: editor disiapkan SEKARANG (menempel
+    // nyata), bukan menunggu idle yang di HP sibuk bisa 6 dtk — itu
+    // sebab Edit pertama terasa ~3 dtk. Aset editor sudah precache SW,
+    // jadi ini parse lokal, bukan unduhan.
+    warmScheduled = false
+    createCraftWarm()
+    return
+  }
+  if (warmScheduled) return
   // Mode hemat data: jangan unduh editor+font di latar.
   const conn = (navigator as unknown as { connection?: { saveData?: boolean } }).connection
   if (conn?.saveData) return
@@ -66,15 +76,14 @@ export const ensureCraftWarm = (): void => {
     warmScheduled = false
     createCraftWarm()
   }
-  // Tunda pemanasan: halaman Aset memuat foto peserta lebih dulu —
-  // iframe editor + font 1,64 MB tidak boleh berebut CPU/jaringan
-  // dengan grid foto di HP lemah (temuan 2026-12-17: Aset lama,
-  // foto gagal). Idle sungguhan atau 6 dtk, mana yang duluan.
+  // Tunda sebentar saja: muat awal aplikasi jalan dulu, tapi jangan
+  // sampai pengguna sudah di Aset dan mengetuk Edit sebelum editor
+  // hidup. Font editor kini woff2 kecil (~286 KB total, precache SW).
   const ric = (window as unknown as {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void
   }).requestIdleCallback
-  if (ric) ric(start, { timeout: 6000 })
-  else setTimeout(start, 2500)
+  if (ric) ric(start, { timeout: 1200 })
+  else setTimeout(start, 1200)
 }
 
 const createCraftWarm = (): void => {
@@ -199,3 +208,28 @@ export const craftDesignKey = (design: {
   editedAt?: string
   createdAt: string
 }): string => `${design.id}|${design.psdKey ?? ''}|${design.editedAt ?? ''}|${design.createdAt}`
+
+/** Editor hangat sudah ready menerima pesan (preparse/load). */
+export const isCraftWarmReady = (): boolean => !!warm?.ready
+
+/** Editor sedang dipakai sesi Edit terbuka — jangan preparse di atasnya. */
+export const isCraftWarmInUse = (): boolean => !!warm?.inUse
+
+/**
+ * Kirim pesan ke editor hangat (preparse desain teratas Aset).
+ * Mengembalikan false bila editor belum ada/belum ready.
+ */
+export const postCraftWarm = (
+  message: Record<string, unknown>,
+  transfer?: Transferable[],
+): boolean => {
+  const origin = craftExpectedOrigin()
+  const target = warm?.iframe.contentWindow
+  if (!origin || !target || !warm?.ready) return false
+  try {
+    target.postMessage(message, origin, transfer)
+    return true
+  } catch {
+    return false
+  }
+}

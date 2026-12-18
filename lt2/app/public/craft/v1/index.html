@@ -15,10 +15,10 @@ if(new URLSearchParams(location.search).get('embed')==='1')document.documentElem
 @font-face{font-family:'EB Garamond';src:url(assets/fonts/EBGaramond-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:'Montserrat';src:url(assets/fonts/Montserrat-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
 @font-face{font-family:'Poppins';src:url(assets/fonts/Poppins-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
-@font-face{font-family:'Great Vibes';src:url(../../fonts/GreatVibes-Regular.ttf) format('truetype');font-weight:400;font-display:swap}
-@font-face{font-family:'Baloo 2';src:url(../../fonts/Baloo2-ExtraBold.ttf) format('truetype');font-weight:800;font-display:swap}
-@font-face{font-family:'Playfair Display';src:url(../../fonts/PlayfairDisplay-Bold.ttf) format('truetype');font-weight:700;font-display:swap}
-@font-face{font-family:'Montserrat';src:url(../../fonts/Montserrat-SemiBold.ttf) format('truetype');font-weight:600;font-display:swap}
+@font-face{font-family:'Great Vibes';src:url(assets/fonts/GreatVibes-Regular.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Baloo 2';src:url(assets/fonts/Baloo2-ExtraBold.woff2) format('woff2');font-weight:800;font-display:swap}
+@font-face{font-family:'Playfair Display';src:url(assets/fonts/PlayfairDisplay-Bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Montserrat';src:url(assets/fonts/Montserrat-SemiBold.woff2) format('woff2');font-weight:600;font-display:swap}
 </style>
 <style>
 :root{
@@ -441,7 +441,7 @@ function elFromLayer(l){
   return base;
 }
 function loadPsdBuffer(buf,name){
-  var psd=agPsd.readPsd(buf,{skipThumbnail:true});
+  var psd=agPsd.readPsd(buf,{skipThumbnail:true,skipCompositeImageData:true});
   doc={name:name,exportName:name.replace(/\.psd$/i,'')+'-edit.psd',
     w:psd.width,h:psd.height,psd:psd,roots:(psd.children||[]).map(elFromLayer)};
   extractPhotoSourceMeta();
@@ -628,7 +628,8 @@ function storePsdCacheIdb(key,w,h,psdMeta,roots){
       });
     }).catch(function(){});
   };
-  setTimeout(run,600);
+  if(window.requestIdleCallback)requestIdleCallback(run,{timeout:8000});
+  else setTimeout(run,8000);
 }
 function loadFromIdbCache(key){
   return idbGet(key).then(function(rec){
@@ -682,8 +683,29 @@ function loadPsdBufferCached(buf,name,opts){
     return 'parse';
   });
 }
+function preparsePsdBuffer(buf,name,opts){
+  /* Panaskan cache parse TANPA mengganti dokumen yang sedang tampil:
+     dipanggil parent sejak halaman Aset dibuka (desain teratas), jadi
+     ketuk Edit tinggal kloning hasil parse. Gagal = diam (optimasi). */
+  opts=opts||{};
+  var byteLength=buf&&buf.byteLength?buf.byteLength:0;
+  if(byteLength<300000)return Promise.resolve('kecil');
+  return psdHashKey(buf).then(function(key){
+    if(psdMemCache.has(key))return 'memori';
+    var fromIdb=opts.cacheable?loadFromIdbCache(key):Promise.resolve(null);
+    return fromIdb.then(function(hit){
+      if(hit){psdMemCache.set(key,hit);trimPsdMemCache();return 'idb'}
+      var psd=agPsd.readPsd(buf,{skipThumbnail:true,skipCompositeImageData:true});
+      var roots=(psd.children||[]).map(elFromLayer);
+      var entry={w:psd.width,h:psd.height,psdMeta:plainPsdMeta(psd),roots:stripPsdLayerHeavy(cloneCachedRoots(roots))};
+      psdMemCache.set(key,entry);trimPsdMemCache();
+      if(opts.cacheable)storePsdCacheIdb(key,entry.w,entry.h,entry.psdMeta,entry.roots);
+      return 'parse';
+    });
+  }).catch(function(){return 'gagal'});
+}
 function trimPsdMemCache(){
-  while(psdMemCache.size>2){
+  while(psdMemCache.size>3){
     var first=psdMemCache.keys().next().value;
     psdMemCache.delete(first);
   }

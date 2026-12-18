@@ -580,7 +580,7 @@ export function AsetPeserta() {
             </div>
           </Modal>
         )}
-        <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+        <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
       </div>
     )
   }
@@ -715,7 +715,7 @@ export function AsetPeserta() {
           </>
         )}
       </Card>
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} />
+      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
     </div>
   )
 }
