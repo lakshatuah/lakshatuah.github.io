@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121801
+export const WEBAPP_REVISION = 2026121802
 export const WEBAPP_VERSION_LABEL = 'Webapp 18 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-18-pratinjau-gembok-aset-pemenang",
+    "date": "2026-12-18",
+    "scope": "webapp",
+    "version": "Webapp 18 Des 2026",
+    "title": "Pratinjau template tergembok, Aset Pemenang folder, editor lebih instan",
+    "items": [
+      "Pratinjau Langsung Template Designer untuk semua jenis template (bawaan maupun master unggahan) memakai editor terbaru versi mini yang tergembok secara default — buka gembok untuk mengedit atau full screen, gembok lagi untuk mengunci; Simpan memasangnya sebagai master aktif.",
+      "Aset Pemenang kini sama seperti Frame Peserta: baris aksi ZIP/grid ringkas di atas, folder per pemenang dengan jumlah hasil dan PSD siap, ZIP PNG/PSD, grid hasil dengan Bagikan dan Edit per hasil; keadaan belum ada pemenang tampil sebagai folder kosong yang jelas.",
+      "Editor lebih instan: gambar desain statis di-cache selama muat, kanvas tidak di-reset ukurannya, dan desain teratas Aset disiapkan lebih awal di latar."
+    ]
+  },
   {
     id: "webapp-2026-12-18-edit-instan",
     date: "2026-12-18",

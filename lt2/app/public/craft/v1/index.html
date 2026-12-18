@@ -1079,22 +1079,33 @@ function fitView(){
   view.ox=(sw-doc.w*view.scale)/2+view.panX;
   view.oy=(sh-doc.h*view.scale)/2+view.panY;
   var cv=cvEl(),dpr=Math.min(2,window.devicePixelRatio||1);
-  cv.width=Math.round(sw*dpr);cv.height=Math.round(sh*dpr);
+  var cw=Math.round(sw*dpr),ch=Math.round(sh*dpr);
+  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
   cv.style.width=sw+'px';cv.style.height=sh+'px';
   renderStage();placeMini();
   $('zoomChip').textContent=Math.round(view.zoom*100)+'%';
 }
 var checkerPattern=null;
+var stageCache={key:null,canvas:null};
+function stageCacheKey(){
+  if(typeof drag!=='undefined'&&drag)return null;
+  if(adjustState)return null;
+  try{
+    return [doc.w,doc.h,view.scale.toFixed(5),view.ox.toFixed(2),view.oy.toFixed(2),
+      cvEl().width,cvEl().height,
+      (document.fonts&&document.fonts.status)||'',
+      snapshot()].join('|');
+  }catch(_){return null}
+}
 function renderStage(){
   if(!doc)return;
   var cv=cvEl(),ctx=cv.getContext('2d'),dpr=Math.min(2,window.devicePixelRatio||1);
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,cv.width,cv.height);
   /* bayangan + papan catur dokumen */
-  ctx.save();
-  ctx.shadowColor='rgba(25,20,35,.28)';ctx.shadowBlur=26;ctx.shadowOffsetY=8;
+  ctx.fillStyle='rgba(25,20,35,.16)';
+  ctx.fillRect(view.ox+3,view.oy+7,doc.w*view.scale,doc.h*view.scale);
   ctx.fillStyle='#fff';ctx.fillRect(view.ox,view.oy,doc.w*view.scale,doc.h*view.scale);
-  ctx.restore();
   ctx.save();
   ctx.beginPath();ctx.rect(view.ox,view.oy,doc.w*view.scale,doc.h*view.scale);ctx.clip();
   if(!checkerPattern){
@@ -1116,8 +1127,22 @@ function renderStage(){
     ctx.restore();
     ctx.drawImage(adjustBackdrop.above,0,0,st.clientWidth,st.clientHeight);
   }else{
-    ctx.translate(view.ox,view.oy);ctx.scale(view.scale,view.scale);
-    doc.roots.forEach(function(e){drawEl(ctx,e)});
+    var stEl=stageEl();
+    var cacheKey=stageCacheKey();
+    if(cacheKey&&stageCache.key===cacheKey&&stageCache.canvas){
+      ctx.drawImage(stageCache.canvas,0,0,stEl.clientWidth,stEl.clientHeight);
+    }else{
+      var off=mkCanvas(Math.max(1,cv.width),Math.max(1,cv.height));
+      var octx=off.getContext('2d');
+      octx.setTransform(dpr,0,0,dpr,0,0);
+      octx.save();
+      octx.beginPath();octx.rect(view.ox,view.oy,doc.w*view.scale,doc.h*view.scale);octx.clip();
+      octx.translate(view.ox,view.oy);octx.scale(view.scale,view.scale);
+      doc.roots.forEach(function(e){drawEl(octx,e)});
+      octx.restore();
+      if(cacheKey)stageCache={key:cacheKey,canvas:off};
+      ctx.drawImage(off,0,0,stEl.clientWidth,stEl.clientHeight);
+    }
   }
   ctx.restore();
   /* garis panduan snap */

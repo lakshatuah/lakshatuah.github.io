@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Maximize2, Minimize2 } from 'lucide-react'
+import { Loader2, Lock, LockOpen, Maximize2, Minimize2 } from 'lucide-react'
 import {
   craftExpectedOrigin, craftIframeUrl, isCraftMessageFrom,
   type CraftParticipant, type CraftTokenMap,
@@ -16,10 +16,17 @@ export interface TemplateEditorPayload {
 
 /**
  * Mini editor Craft di Template Owner (2026-12-17): menggantikan gambar
- * pratinjau statis. Editor langsung terbuka di kartu (mini), tombol
+ * pratinjau statis untuk SEMUA jenis template (proto maupun
+ * master/custom). Editor langsung terbuka di kartu (mini), tombol
  * Full screen membesarkannya layar penuh TANPA memuat ulang iframe
  * (wadah yang sama jadi fixed inset-0), Simpan ke Laksha di editor
  * mengirim PSD hasil edit ke onSavePsd untuk dipasang ke template.
+ *
+ * TERGEMBOK secara default (2026-12-18): overlay gembok menutup kanvas
+ * sehingga sentuhan tidak sengaja saat scroll halaman tidak menggeser/
+ * mengedit desain. Ketuk "Buka gembok" untuk mengedit; tombol gembok di
+ * bar atas mengunci lagi. Ganti jenis/desain/data pratinjau (loadKey
+ * berubah) mengunci ulang.
  */
 export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   title: string
@@ -28,6 +35,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   onSavePsd: (psdBytes: ArrayBuffer) => Promise<void>
 }) {
   const [full, setFull] = useState(false)
+  const [locked, setLocked] = useState(true)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
@@ -67,6 +75,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     requestIdRef.current = uid('tplcraft')
     payloadRef.current = null
     loadSentRef.current = false
+    setLocked(true)
     setPhase('loading')
     setError(null)
     void latestRef.current.loadPsd().then((payload) => {
@@ -127,6 +136,17 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
         )}
         <button
           type="button"
+          onClick={() => setLocked((l) => !l)}
+          aria-pressed={!locked}
+          className={locked
+            ? 'flex min-h-9 items-center gap-1 rounded-lg bg-amber-100 px-3 text-[11px] font-bold text-amber-900'
+            : 'flex min-h-9 items-center gap-1 rounded-lg bg-emerald-100 px-3 text-[11px] font-bold text-emerald-900'}
+        >
+          {locked ? <Lock size={14} /> : <LockOpen size={14} />}
+          {locked ? 'Tergembok' : 'Gembok lagi'}
+        </button>
+        <button
+          type="button"
           onClick={() => setFull((f) => !f)}
           className="flex min-h-9 items-center gap-1 rounded-lg bg-brand-600 px-3 text-[11px] font-bold text-white"
         >
@@ -137,12 +157,36 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       {error && (
         <p className="bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">{error}</p>
       )}
-      <iframe
-        ref={iframeRef}
-        src={craftIframeUrl()}
-        title={`Mini editor template — ${title}`}
-        className={full ? 'min-h-0 w-full flex-1 border-0' : 'h-[430px] w-full border-0'}
-      />
+      <div className={full ? 'relative min-h-0 w-full flex-1' : 'relative h-[540px] w-full'}>
+        <iframe
+          ref={iframeRef}
+          src={craftIframeUrl()}
+          title={`Mini editor template — ${title}`}
+          className={`h-full w-full border-0 ${locked ? 'pointer-events-none' : ''}`}
+        />
+        {locked && (
+          <div
+            data-testid="mini-editor-lock"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-slate-900/35 px-4 text-center"
+            style={{ touchAction: 'pan-y' }}
+          >
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-lg">
+              <Lock size={22} className="text-brand-700" />
+            </span>
+            <p className="text-sm font-bold text-white drop-shadow">Pratinjau tergembok</p>
+            <p className="max-w-[260px] text-[11px] leading-relaxed text-white/90">
+              Kanvas tidak bisa digeser atau diedit sebelum gembok dibuka — aman dari sentuhan tidak sengaja saat scroll.
+            </p>
+            <button
+              type="button"
+              onClick={() => setLocked(false)}
+              className="mt-1 flex min-h-11 items-center gap-1.5 rounded-xl bg-brand-600 px-4 text-sm font-bold text-white shadow-lg"
+            >
+              <LockOpen size={16} /> Buka gembok untuk edit
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

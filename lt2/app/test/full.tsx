@@ -8487,7 +8487,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v112'), 'CACHE sw.js belum naik ke v112')
+  assert.ok(sw.includes('laksha-tuah-v114'), 'CACHE sw.js belum naik ke v114')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8505,7 +8505,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('editor Craft hangat: dipanaskan di Aset, dipakai ulang, bridge preload/adopt', () => {
   const editor = readSrc('src/components/CraftDesignEditor.tsx')
-  assert.ok(editor.includes('ensureCraftWarm()'), 'editor harus dipanaskan saat halaman Aset dibuka')
+  assert.ok(editor.includes('ensureCraftWarm({ urgent: true })'), 'editor harus dipanaskan saat halaman Aset dibuka')
   assert.ok(editor.includes('acquireCraftWarm('), 'Edit harus memakai editor hangat, bukan iframe baru')
   assert.ok(editor.includes('alreadyLoaded'), 'desain sama harus tampil seketika tanpa muat ulang')
   assert.ok(editor.includes('getArtworkBlob(design.pngKey)'), 'kanvas sementara PNG harus tampil selama PSD dimuat')
@@ -8515,7 +8515,7 @@ test('editor Craft hangat: dipanaskan di Aset, dipakai ulang, bridge preload/ado
   const bridge = readSrc('public/craft/v1/assets/bridge.js')
   assert.ok(bridge.includes('laksha:preload') && bridge.includes('laksha:preloaded'), 'bridge harus mendukung preload font')
   assert.ok(bridge.includes('laksha:adopt'), 'bridge harus mendukung adopt desain yang sudah termuat')
-  assert.ok(bridge.includes('await w(250)'), 'muat PSD tidak boleh menunggu semua font (maks 250ms)')
+  assert.ok(bridge.includes('w();try'), 'muat PSD tidak boleh menunggu semua font (font jalan di latar)')
   const engine = readSrc('src/lib/craftEngine.ts')
   assert.ok(engine.includes('designPsdCache'), 'byte PSD desain harus di-cache antar Edit')
 })
@@ -8887,6 +8887,13 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   assert.ok(src.includes('Unggah Master PSD'), 'tombol Unggah Master PSD tidak ada')
   assert.ok(src.includes('Pratinjau Langsung'), 'seksi Pratinjau Langsung tidak ada')
   assert.ok(src.includes('TemplateMiniEditor'), 'mini editor Craft harus menggantikan pratinjau statis')
+  const mini = readSrc('src/components/TemplateMiniEditor.tsx')
+  assert.ok(mini.includes('useState(true)') && mini.includes('mini-editor-lock') && mini.includes('Buka gembok untuk edit') && mini.includes('Gembok lagi'), 'mini editor harus tergembok default + bisa dibuka/digembok lagi')
+  assert.ok(src.includes('bundledAssetKeyForFile(fileName)'), 'master/custom tanpa assetKey harus dimuat dari file desain di situs')
+  const pemenang = readSrc('src/features/admin/AsetPemenang.tsx')
+  assert.ok(pemenang.includes('Belum ada pemenang') && pemenang.includes('Hasil Generate ('), 'Aset Pemenang harus folder + hasil generate selalu tampil')
+  const hasil = readSrc('src/components/GeneratedResults.tsx')
+  assert.ok(hasil.includes('ZIP PNG') && hasil.includes('ZIP PSD') && hasil.includes('Bagikan') && hasil.includes('grid-cols-2'), 'folder hasil harus ZIP PNG/PSD + grid + Bagikan/Edit')
   // Pink bukan lagi slot ke-16 di TYPES Template Designer — pink adalah
   // VARIAN di dalam Frame Peserta: pemilih "Pilih desain" + kartu
   // "Kelola Desain" (rename/sembunyikan/pulihkan) di Designer, dan
@@ -10568,7 +10575,7 @@ test('AsetPemenang: tidak ada toast sukses bila tidak ada poster yang dibuat (BU
         { createNodeMock: testNodeMock },
       )
     })
-    const posterBtn = r.root.findAllByType(Button).find((b: any) => textOf(b.props.children).includes('Poster Pemenang (ZIP)'))
+    const posterBtn = r.root.findAllByType(Button).find((b: any) => textOf(b.props.children).includes('Poster ZIP'))
     assert.ok(posterBtn, 'tombol Poster Pemenang (ZIP) tidak ada')
     await act(async () => { await posterBtn.props.onClick() })
     const text = textOf(r.toJSON())
@@ -11140,7 +11147,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork proto cache-first, master PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v112'), 'CACHE sw.js belum naik ke v112')
+  assert.ok(sw.includes('laksha-tuah-v114'), 'CACHE sw.js belum naik ke v114')
   assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
   // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/proto/'")

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Archive, ChevronDown, ChevronRight, Download, Folder, Loader2, Package, Pencil, Search, Trash2 } from 'lucide-react'
+import { Archive, ChevronDown, ChevronRight, Download, Folder, Loader2, Package, Pencil, Search, Share2, Trash2 } from 'lucide-react'
 import { Badge, Button, useToast } from './ui'
 import { GeneratedThumb } from './GeneratedThumb'
 import { resolveArtwork } from '../lib/assetStore'
@@ -112,6 +112,28 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
     }
   }
 
+  // Bagikan satu hasil (pola Aset Peserta): Web Share file bila
+  // didukung, jatuh ke unduh PNG jujur bila tidak.
+  const shareDesign = async (design: GeneratedDesign) => {
+    const url = await resolveArtwork(design.pngKey)
+    if (!url) { toast('File hasil tidak tersimpan di browser ini.', 'error'); return }
+    try {
+      const blob = await (await fetch(url)).blob()
+      const file = new File([blob], `${fileBase(design)}.png`, { type: 'image/png' })
+      const nav = navigator as Navigator & {
+        canShare?: (data: { files?: File[] }) => boolean
+        share?: (data: { files?: File[]; title?: string }) => Promise<void>
+      }
+      if (nav.share && nav.canShare?.({ files: [file] })) {
+        await nav.share({ files: [file], title: design.title })
+        return
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return
+    }
+    onDownloadPng(design)
+  }
+
   if (designs.length === 0) {
     return <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-sm leading-relaxed text-slate-500">{emptyText}</p>
   }
@@ -160,7 +182,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
                   )}
                 </span>
               </button>
-              {group.designs.length > 1 && (
+              {(
                 <span className="flex justify-end gap-1 pb-1">
                   <Button size="sm" variant="ghost" disabled={zipping !== null} onClick={() => void downloadGroupZip(group, 'png')}>
                     {zipping === `${group.key}:png` ? <Loader2 size={13} className="animate-spin" /> : <Package size={13} />} ZIP PNG
@@ -174,18 +196,18 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
               )}
             </div>
             {open && (
-              <div className="space-y-2 p-2">
+              <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-3">
                 {group.designs.map((design) => {
                   const designSuffix = designBadgeLabel(design.templateType, design.designId, design.designLabel)
                   return (
-                    <div key={design.id} className="flex flex-col gap-2 rounded-xl border border-slate-100 p-3 sm:flex-row sm:flex-wrap sm:items-center">
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <div key={design.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-100 p-2">
+                      <div className="flex min-w-0 flex-col items-stretch gap-1.5">
                       <GeneratedThumb pngKey={design.pngKey} alt={`Hasil generate — ${design.title}`} />
-                      <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">
+                      <span className="min-w-0 text-[12px] font-medium leading-snug text-slate-800">
                         {design.title} <Badge tone="slate">{TEMPLATE_LABELS[design.templateType]}{designSuffix ? ` — ${designSuffix}` : ''}</Badge>
                       </span>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2 sm:border-t-0 sm:pt-0">
+                      <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2">
                       <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>
                         {design.psdStatus === 'none' ? 'PNG siap' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}
                       </Badge>
@@ -199,6 +221,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
                         {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang arsip' : 'Arsipkan'}
                       </Button>
                       {design.generatedBy && <span className="text-[11px] text-slate-400">{design.generatedBy}</span>}
+                      <Button size="sm" variant="ghost" onClick={() => void shareDesign(design)}><Share2 size={14} /> Bagikan</Button>
                       {(!canEdit || canEdit(design)) && (
                         <Button size="sm" variant="ghost" onClick={() => onEdit(design)}><Pencil size={14} /> Edit</Button>
                       )}

@@ -134,13 +134,13 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
             }, [copy])
             if (sent) preparsedKeys.add(key)
             // Jeda antar desain: grid foto tetap bernapas di HP lemah.
-            await new Promise((r) => setTimeout(r, 600))
+            await new Promise((r) => setTimeout(r, 250))
           } catch {
             // Prefetch hanya optimasi — Edit tetap jalan jalur biasa.
           }
         }
       })()
-    }, 2000)
+    }, 400)
     return () => { cancelled = true; clearTimeout(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefetchKey])

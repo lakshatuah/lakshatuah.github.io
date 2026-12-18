@@ -472,10 +472,17 @@ export function Template() {
       })
       try { return { bytes: buildBannerPsd(handle) } } finally { handle.dispose() }
     }
-    const key = draft.photopea?.assetKey
-    if (!key) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
-    const bytes = await loadMasterBytes(key, draft.photopea?.fileName ?? bundledMasterFileForTemplate(draft))
-    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(mapping), psdCacheable: true }
+    // Master/custom: byte dari assetKey draft bila ada; bila record
+    // template dari server belum membawa assetKey (layoutConfig saja),
+    // ambil file desain aktif langsung dari situs (templates/<file>) —
+    // mini editor TIDAK boleh kosong/error hanya karena assetKey belum
+    // terpasang di browser ini (keluhan "preview masih mesin lama").
+    const fileName = draft.photopea?.fileName ?? design?.file ?? bundledMasterFileForTemplate(draft)
+    const key = draft.photopea?.assetKey ?? (fileName ? bundledAssetKeyForFile(fileName) : undefined)
+    if (!key || !fileName) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
+    const bytes = await loadMasterBytes(key, fileName)
+    const effectiveMapping = Object.keys(mapping).length ? mapping : (design?.mapping ?? {})
+    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping), psdCacheable: true }
   }
 
   // Simpan hasil edit mini editor kembali ke template: PSD hasil edit
@@ -1319,7 +1326,7 @@ export function Template() {
                   <Button size="sm" onClick={() => void confirmUploadMaster()} disabled={uploadingMaster || !uploadName.trim()}>{uploadingMaster ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />} Unggah &amp; Pasang</Button>
                   <Button size="sm" variant="ghost" onClick={() => { setUploadFile(null); setUploadName('') }} disabled={uploadingMaster}>Batal</Button>
                 </div>
-                <p className="mt-2 text-[10px] leading-relaxed text-slate-500">File PSD di-commit ke situs (lt2/app/public/templates/) dan tercatat sebagai opsi desain baru di template ini. Desain hasil upload di-generate lewat jalur mesin lama (master PSD + pemetaan layer).</p>
+                <p className="mt-2 text-[10px] leading-relaxed text-slate-500">File PSD di-commit ke situs (lt2/app/public/templates/) dan tercatat sebagai opsi desain baru di template ini. Desain hasil upload di-generate dari master PSD + pemetaan layer, dan pratinjaunya memakai mini editor terbaru yang sama.</p>
               </div>
             )}
             {deployPending && (
@@ -1343,7 +1350,7 @@ export function Template() {
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
                 {activeDesign?.custom ? (
                   <>
-                    Master: <strong>{activeDesign.file}</strong> <span className="text-xs text-slate-500">(desain unggahan — jalur mesin lama)</span>
+                    Master: <strong>{activeDesign.file}</strong> <span className="text-xs text-slate-500">(desain unggahan — master PSD)</span>
                     <p className="mt-1 text-xs text-slate-500">{draft.canvasWidth} × {draft.canvasHeight} px · {layers.length} layer</p>
                     <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">Master hasil unggahan sudah di-commit ke situs (deploy Pages ~2 menit); di browser ini langsung bisa dipakai generate.</p>
                   </>
@@ -1413,14 +1420,14 @@ export function Template() {
                 ))}
               </Select>
             </label>
-            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Label contoh = teks generik; pilih peserta untuk melihat data aslinya. Mini editor di bawah langsung bisa diedit — Full screen untuk layar penuh.</p>
+            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Label contoh = teks generik; pilih peserta untuk melihat data aslinya. Mini editor terbaru di bawah tergembok secara default — buka gemboknya untuk mengedit, Full screen untuk layar penuh.</p>
             <TemplateMiniEditor
               title={`${TYPES.find((t) => t.id === type)?.label ?? type}${activeDesignLabel ? ` — ${activeDesignLabel}` : ''}`}
               loadKey={`${eventId}|${type}|${activeDesign?.id ?? ''}|${draft.photopea?.assetKey ?? ''}|${previewRegId}|${previewAttempt}`}
               loadPsd={loadTemplateEditorPsd}
               onSavePsd={saveTemplateEditorPsd}
             />
-            <p className="mt-1 text-center text-[10px] text-slate-400">Mini editor langsung terbuka — ketuk Full screen untuk mengedit layar penuh, lalu Simpan ke Laksha untuk memasangnya ke template ini.</p>
+            <p className="mt-1 text-center text-[10px] text-slate-400">Pratinjau memakai editor terbaru versi mini dan tergembok — buka gembok untuk edit, Full screen untuk layar penuh, lalu Simpan ke Laksha untuk memasangnya sebagai master aktif template ini.</p>
             {allDesigns.length > 1 && activeDesign && (
               <p className="mt-2 text-[11px] font-semibold text-slate-600">Desain: {activeDesignLabel}</p>
             )}

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Award, Download, Grid3X3, Loader2, Sparkles, Sticker } from 'lucide-react'
+import { Award, Download, Folder, Grid3X3, Loader2, Sparkles, Sticker } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Button, Card, EmptyState, SectionTitle, Select } from '../../components/ui'
+import { Button, Card, SectionTitle, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
@@ -253,65 +253,76 @@ export function AsetPemenang() {
     return true
   }
 
+  const actions = [
+    { id: 'poster', label: 'Poster ZIP', title: 'Poster Pemenang (ZIP)', icon: Download, fn: () => batch('WINNER_SINGLE_FRAME') },
+    { id: 'cert', label: 'Sertifikat ZIP', title: 'E-Sertifikat Semua Peserta (ZIP)', icon: Award, fn: () => batch('E_CERTIFICATE') },
+    { id: 'gt', label: 'Grid Golden', title: 'Grid 20 Golden Ticket', icon: Grid3X3, fn: () => downloadGrid('GOLDEN_TICKET') },
+    { id: 'vo', label: 'Grid Voucher', title: 'Grid 20 Voucher', icon: Grid3X3, fn: () => downloadGrid('VOUCHER_EXTRA') },
+    { id: 'sticker', label: 'Stiker ZIP', title: 'Stiker Piala (ZIP)', icon: Sticker, fn: downloadStickers },
+  ]
+
   return (
     <div className="space-y-3">
       <Card dense>
-        <SectionTitle dense title="Aset Pemenang" subtitle="Poster individu, grid 20, sertifikat, dan stiker cetak piala" action={
+        <SectionTitle dense title="Aset Pemenang" subtitle="Folder per pemenang — poster, grid 20, sertifikat, dan stiker cetak piala" action={
           <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="w-40">
             {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
           </Select>
         } />
-        {winners.length === 0 && antiZonk.length === 0 ? (
-          <EmptyState icon={<Award size={28} />} title="Belum ada pemenang" description="Terbitkan pemenang di panel penjurian Owner terlebih dahulu." />
+        {/* Baris aksi ringkas di atas folder (pola Frame Peserta):
+            fungsi ZIP/grid yang sama, tidak lagi bertumpuk penuh. */}
+        <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+          {actions.map((a) => (
+            <Button key={a.id} size="sm" title={a.title} aria-label={a.title} variant={a.id === 'poster' ? 'primary' : 'ghost'} className="min-w-0 px-1.5 text-[11px]"
+              disabled={!!busy || (a.id === 'sticker' ? winners.length === 0 && antiZonk.length === 0 : winners.length === 0)}
+              onClick={() => run(a.id, a.title, a.fn)}>
+              {busy === a.id ? <Loader2 size={13} className="animate-spin" /> : <a.icon size={13} />} {a.label}
+            </Button>
+          ))}
+        </div>
+        {(tpl('WINNER_SINGLE_FRAME') && isGenericFallbackTemplate(tpl('WINNER_SINGLE_FRAME')!) && !templateHasMaster(tpl('WINNER_SINGLE_FRAME')!)) && (
+          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{GENERIC_FALLBACK_LABEL} — poster memakai desain sederhana sampai master PSD dipasang di halaman Template.</p>
+        )}
+        {summary && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{summary}</p>}
+        {winners.length === 0 ? (
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <div className="flex min-h-11 items-center gap-2 bg-slate-50 px-3 py-2">
+              <Folder size={16} className="shrink-0 text-brand-500" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-slate-800">Belum ada pemenang</span>
+                <span className="block text-[11px] text-slate-500">0 hasil · PSD siap 0/0</span>
+              </span>
+            </div>
+            <p className="px-3 py-3 text-sm leading-relaxed text-slate-500">
+              Terbitkan pemenang di panel penjurian Owner terlebih dahulu — folder per pemenang (poster + hasil generate) muncul di sini, sama seperti folder Frame Peserta.
+            </p>
+          </div>
         ) : (
           <>
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {[
-                { id: 'poster', label: 'Poster Pemenang (ZIP)', icon: Download, fn: () => batch('WINNER_SINGLE_FRAME') },
-                { id: 'cert', label: 'E-Sertifikat Semua Peserta (ZIP)', icon: Award, fn: () => batch('E_CERTIFICATE') },
-                { id: 'sticker', label: 'Stiker Piala (ZIP)', icon: Sticker, fn: downloadStickers },
-                { id: 'gt', label: 'Grid 20 Golden Ticket', icon: Grid3X3, fn: () => downloadGrid('GOLDEN_TICKET') },
-                { id: 'vo', label: 'Grid 20 Voucher', icon: Grid3X3, fn: () => downloadGrid('VOUCHER_EXTRA') },
-              ].map((a) => (
-                <Button key={a.id} size="sm" variant={a.id === 'poster' ? 'primary' : 'ghost'} disabled={!!busy || (a.id !== 'sticker' && winners.length === 0)} onClick={() => run(a.id, a.label, a.fn)}>
-                  {busy === a.id ? <Loader2 size={14} className="animate-spin" /> : <a.icon size={14} />} {a.label}
-                </Button>
-              ))}
-            </div>
-            {/* A6: label jujur bila template poster/sertifikat memakai
-                fallback generik (master PSD tidak termuat). */}
-            {(tpl('WINNER_SINGLE_FRAME') && isGenericFallbackTemplate(tpl('WINNER_SINGLE_FRAME')!) && !templateHasMaster(tpl('WINNER_SINGLE_FRAME')!)) && (
-              <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{GENERIC_FALLBACK_LABEL} — poster memakai desain sederhana sampai master PSD dipasang di halaman Template.</p>
-            )}
-            {summary && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{summary}</p>}
-            <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">Poster pemenang dibuat otomatis saat Owner menerbitkan pemenang di Penjurian — hasilnya muncul di bawah, tanpa perlu menekan tombol di atas.</p>
-            {/* Daftar pemenang + status pengiriman ada di Pengiriman
-                Hadiah — tidak diulang di sini (rapikan audit 3 ruang). */}
-            {winners.length > 0 && (
-              <p className="mb-3 text-xs font-medium text-slate-600">
-                {winners.length} pemenang event ini — alamat, resi, dan status pengiriman di{' '}
-                <Link to="/admin/pengiriman" className="font-bold text-brand-700 underline">Pengiriman Hadiah</Link>.
-              </p>
-            )}
-            <>
-              <div className="mt-6 border-t border-slate-100 pt-4">
-                <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700"><Sparkles size={15} /> Hasil Generate ({generated.length})</p>
-                {/* Folder per peserta, pola sama dengan Aset Peserta. */}
-                <GeneratedResults
-                  designs={generated}
-                  registrations={state.registrations}
-                  activeEventId={eventId}
-                  events={state.events}
-                  emptyText="Belum ada hasil generate."
-                  onEdit={setEditingDesign}
-                  onDownloadPng={(design) => void downloadDesign(design)}
-                  onDownloadPsd={(design) => void downloadPsd(design)}
-                  onDelete={(design) => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}
-                />
-              </div>
-            </>
+            <p className="mb-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">Poster pemenang dibuat otomatis saat Owner menerbitkan pemenang di Penjurian — hasilnya masuk folder pemenang di bawah.</p>
+            <p className="mb-2 text-xs font-medium text-slate-600">
+              {winners.length} pemenang event ini — alamat, resi, dan status pengiriman di{' '}
+              <Link to="/admin/pengiriman" className="font-bold text-brand-700 underline">Pengiriman Hadiah</Link>.
+            </p>
           </>
         )}
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700"><Sparkles size={15} /> Hasil Generate ({generated.length})</p>
+          {/* Folder per peserta, pola sama dengan Aset Peserta: kepala
+              folder nomor/nama + jumlah hasil + PSD siap, ZIP PNG/PSD,
+              buka folder = grid hasil dengan Bagikan/Edit per hasil. */}
+          <GeneratedResults
+            designs={generated}
+            registrations={state.registrations}
+            activeEventId={eventId}
+            events={state.events}
+            emptyText="Belum ada hasil generate pemenang."
+            onEdit={setEditingDesign}
+            onDownloadPng={(design) => void downloadDesign(design)}
+            onDownloadPsd={(design) => void downloadPsd(design)}
+            onDelete={(design) => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}
+          />
+        </div>
       </Card>
       <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
     </div>
