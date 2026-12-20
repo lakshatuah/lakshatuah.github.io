@@ -1,6 +1,6 @@
 /**
- * Generate Frame Peserta via mesin prototipe — kompatibel perilaku
- * generateType untuk frame (lihat ENGINE-REPLACE.md A3-13): per baris
+ * Generate Frame Peserta desain RESMI v14 (satu varian) via mesin
+ * prototipe — kompatibel perilaku generateType untuk frame: per baris
  * bangun kanvas dari FrameInput (values dari AssetRow, foto photos[0],
  * photoFit), PNG → saveArtwork + saveGeneratedDesignMeta + onSave
  * (psdStatus:'pending'), lalu PSD latar belakang → onSave
@@ -19,10 +19,10 @@ import type { AssetRow, GenerateTypeOptions, GenerateTypeResult } from '../asset
 import { createProtoFrame, exportProtoPng } from './render'
 import { buildProtoPsd } from './psdWriter'
 import { makeFrameInfo } from './frameInfo'
-import { FRAME_VARIANTS, type FrameInput, type FrameVariantKey } from './frameDesign'
+import type { FrameInput } from './frameDesign'
 
 export interface GenerateFrameOptions extends GenerateTypeOptions {
-  /** Label event untuk baris keterangan, mis. 'Event Ke-1'. */
+  /** Label event untuk baris event/usia v14, mis. 'Event Ke-5'. */
   eventLabel?: string
   /** Hadiah asli event (untuk panel info) — kosong bila tidak ada. */
   prizes?: Prize[]
@@ -30,11 +30,6 @@ export interface GenerateFrameOptions extends GenerateTypeOptions {
   event?: ContestEvent | null
 }
 
-/** Varian frame aktif dari template (id desain maroon/pink). */
-const frameVariantOf = (template: EventTemplate): FrameVariantKey => {
-  const id = designForTemplate(template)?.id
-  return id === 'pink' ? 'pink' : 'maroon'
-}
 
 /** Baris AssetRow → input frame mesin baru. */
 export const frameInputFromRow = (
@@ -43,8 +38,7 @@ export const frameInputFromRow = (
   const name = row.values['nama_anak']?.trim() || row.title
   const nomor = row.values['nomor_peserta']?.trim() || ''
   const kategori = row.values['kategori']?.trim() || ''
-  // Nomor ala kartu nomor Pink (§B7): "#001 • BABY" (tanpa awalan dan
-  // tanpa event — event sudah jelas dari konteks halaman).
+  // Nomor tipografi terbuka v14 "#001 KIDS" dari token asli.
   const sub = nomor
     ? `#${nomor.replace(/^#/, '')}${kategori ? ` • ${kategori}` : ''}`
     : (opts.eventLabel ?? '')
@@ -53,11 +47,14 @@ export const frameInputFromRow = (
     photoId: opts.edit?.protoDoc?.photo?.id,
     name,
     sub,
-    variant: frameVariantOf(template),
+    nomor,
+    kategori,
+    eventLabel: opts.eventLabel,
+    variant: 'maroon',
     layerFonts: template.layoutConfig?.layerFonts,
     photoFit: row.photoFit,
-    // Panel info dari data asli (tema + hadiah event, biaya pendaftaran,
-    // usia + domisili untuk kartu data Pink).
+    // Data asli v14 (tema + hadiah utama event, biaya pendaftaran,
+    // usia + domisili untuk biodata di bawah plakat).
     info: makeFrameInfo(
       row.values['tema_event'] ?? '',
       opts.prizes ?? [],
@@ -90,9 +87,9 @@ export const generateFrameRows = async (
   opts: GenerateFrameOptions = {},
 ): Promise<GenerateTypeResult> => {
   const actor = opts.actor ?? 'staf'
-  const activeDesignId = frameVariantOf(template)
   const design = designForTemplate(template)
-  const activeDesignLabel = design ? designLabelFor(design, template.layoutConfig) : FRAME_VARIANTS[activeDesignId] ? activeDesignId : undefined
+  const activeDesignId = design?.id ?? 'resmi'
+  const activeDesignLabel = design ? designLabelFor(design, template.layoutConfig) : undefined
   const files: { name: string; dataUrl: string }[] = []
   const failed: string[] = []
   const warnings: string[] = []
@@ -163,7 +160,7 @@ export const generateFrameRows = async (
         if (!designRow || !input) continue
         try {
           const handle = await createProtoFrame(document.createElement('canvas'), input, { doc: opts.edit?.protoDoc })
-          let psdBytes: ArrayBuffer
+              let psdBytes: ArrayBuffer
           try {
             psdBytes = buildProtoPsd(handle)
           } finally {

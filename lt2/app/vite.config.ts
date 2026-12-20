@@ -1,7 +1,5 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { rmSync } from 'node:fs'
-import { join } from 'node:path'
 
 /**
  * Manifest precache untuk service worker (percepatan muat 2026-12-11):
@@ -30,38 +28,8 @@ function precacheManifest(): Plugin {
   }
 }
 
-/**
- * PSD mati tidak ikut dist (review 2026-12-16): master fresh v1-v5.6
- * dan sadar-kamera lama (selain v2 yang dipakai) tidak dirujuk kode
- * mana pun (terverifikasi grep src) tetapi menyalin ±90 MB ke setiap
- * deploy. Berkas sumber di public/ TIDAK dihapus (arsip), hanya
- * salinan dist yang dipangkas sesudah build.
- */
-const DEAD_PSD = [
-  'master-fresh-v1.psd', 'master-fresh-v2.psd', 'master-fresh-v3.psd',
-  'master-fresh-v4.psd', 'master-fresh-v5.psd', 'master-fresh-v5.1.psd',
-  'master-fresh-v5.2.psd', 'master-fresh-v5.3.psd', 'master-fresh-v5.4.psd',
-  'master-fresh-v5.5.psd', 'master-fresh-v5.6.psd',
-  'master-sadar-kamera.psd', 'master-sadar-kamera-v3.psd',
-  'master-sadar-kamera-v4.psd', 'master-sadar-kamera-v5.psd',
-  'master-sadar-kamera-v6.psd', 'master-sadar-kamera-v7.psd',
-]
-function pruneDeadPsd(): Plugin {
-  let outDir = 'dist'
-  return {
-    name: 'laksha-prune-dead-psd',
-    apply: 'build',
-    configResolved(config) { outDir = config.build.outDir },
-    closeBundle() {
-      for (const file of DEAD_PSD) {
-        rmSync(join(outDir, 'templates', file), { force: true })
-      }
-    },
-  }
-}
-
 export default defineConfig({
   base: './',
-  plugins: [react(), precacheManifest(), pruneDeadPsd()],
+  plugins: [react(), precacheManifest()],
   server: { port: 5173 },
 })

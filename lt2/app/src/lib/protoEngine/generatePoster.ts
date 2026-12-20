@@ -18,7 +18,7 @@ import { buildPosterPsd } from './psdWriter'
 import type { PosterInput } from './posterDesign'
 
 export interface GeneratePosterOptions extends GenerateTypeOptions {
-  /** Loader artwork (default dari situs) — bisa di-inject di test. */
+  /** Loader artwork (default artwork resmi templates/resmi/) — bisa di-inject di test. */
   loadArtwork?: PosterArtworkLoader
 }
 
@@ -79,7 +79,7 @@ export const generatePosterRows = async (
       inputByRow[i] = input
       const handle = await createProtoPoster(document.createElement('canvas'), input, {
         doc: opts.edit?.protoPosterDoc,
-        ...(opts.loadArtwork ? { loadArtwork: opts.loadArtwork } : {}),
+        loadArtwork: opts.loadArtwork,
       })
       let pngDataUrl: string
       try {
@@ -133,7 +133,7 @@ export const generatePosterRows = async (
         try {
           const handle = await createProtoPoster(document.createElement('canvas'), input, {
             doc: opts.edit?.protoPosterDoc,
-            ...(opts.loadArtwork ? { loadArtwork: opts.loadArtwork } : {}),
+            loadArtwork: opts.loadArtwork,
           })
           let psdBytes: ArrayBuffer
           try {

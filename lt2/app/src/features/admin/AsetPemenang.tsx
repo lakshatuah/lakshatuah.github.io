@@ -95,7 +95,7 @@ export function AsetPemenang() {
   const batch = async (type: 'WINNER_SINGLE_FRAME' | 'E_CERTIFICATE'): Promise<boolean> => {
     const template = tpl(type)
     if (!template) { toast('Template tidak tersedia.', 'error'); return false }
-    // Route A: master bawaan di situs sudah cukup — tidak wajib upload dulu.
+    // Desain resmi selalu siap; desain upload siap bila master-nya ada.
     if (!templateHasMaster(template)) { toast('Master PSD belum terpasang — pasang master di halaman Template dulu.', 'error'); return false }
     const resolvedRegs = await resolveRegistrationPhotos(state.registrations.filter((r) => r.eventId === eventId))
     const resolvedState = {
@@ -232,6 +232,7 @@ export function AsetPemenang() {
       }
       const { dataUrl, failedCells } = await renderGridPng(gridType, {
         photoDataUrls: cellUrls,
+        nomors: entries.map((e) => (e.reg.participantNumber ? `#${padNumber(e.reg.participantNumber)}` : '')),
         title: GRID_DEFS[gridType].defaultTitle,
         tema: event?.theme ?? '',
         eventLabel: event ? `Event Ke-${event.eventNumber}` : undefined,

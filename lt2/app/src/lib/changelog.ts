@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026121802
-export const WEBAPP_VERSION_LABEL = 'Webapp 18 Des 2026'
+export const WEBAPP_REVISION = 2026122001
+export const WEBAPP_VERSION_LABEL = 'Webapp 20 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "webapp-2026-12-20-template-resmi",
+    date: "2026-12-20",
+    scope: "webapp",
+    version: "Webapp 20 Des 2026",
+    title: "15 template resmi jadi satu-satunya desain default",
+    items: [
+      "Seluruh 15 template kini memakai set desain resmi Laksha Tuah (maroon, emas, ivory, floral) sebagai satu-satunya desain bawaan — frame peserta foto besar dengan plakat nama, poster pemenang, grid, sertifikat, stiker piala, banner, slide syarat/kriteria, anti-zonk, giveaway, dan penutup.",
+      "Desain lama (termasuk varian Maroon/Pink dan master PSD bawaan lama) dibuang dari aplikasi; event lama yang masih menunjuk desain lama otomatis tampil dengan desain resmi.",
+      "Fitur unggah master PSD sendiri dan edit Craft tetap ada — desain hasil unggahan Owner tetap tampil sebagai opsi tambahan di samping desain resmi.",
+    ],
+  },
   {
     "id": "webapp-2026-12-18-pratinjau-gembok-aset-pemenang",
     "date": "2026-12-18",

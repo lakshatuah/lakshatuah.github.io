@@ -1,16 +1,23 @@
 /**
- * Desain mesin prototipe Fase 3 Tahap A: E-Sertifikat + Stiker Piala
- * 1/2/4 kaki. Satu modul generik berbasis definisi per tipe — geometri,
- * artwork, dan teks dicerminkan dari master PSD lama (audit ag-psd
- * 2026-12-11, tools/fase3-sertifikat-stiker). Artwork raster diekstrak
- * ke public/templates/proto/{cert,sticker1,sticker2,sticker4}-*.png.
+ * Desain RESMI E-Sertifikat + Stiker Piala 1/2/4 Kaki (set resmi
+ * 2026-12-20 #5–8, bahasa desain §4–5): turunan poster pemenang —
+ * lockup LT kecil, predikat serif maroon melengkung mengikuti arch
+ * (sertifikat + stiker 1 kaki) / lurus besar (stiker 2/4 kaki, kolom
+ * kanan terbuka tanpa panel), foto arch besar dominan, plakat nama
+ * maroon sudut bertingkat trim emas menimpa tepi bawah arch, tema
+ * script tebal, dasar putih bersih floral burgundy-blush sudut.
+ * "Kaki" = kaki alas piala fisik: label saja, TIDAK menggambar piala
+ * sebanyak kaki. Geometri persis generator resmi kerja/buat-05-v4.py,
+ * buat-06-v3.py, buat-07-v2.py, buat-08-v2.py.
  *
- * Perbedaan sadar dari master lama (data nyata, bukan contoh):
- * - nomor sertifikat tanpa '#' (master "008"), kategori Title Case
- *   (master "Kids"), predikat sertifikat huruf besar (master Cinzel).
- * - tanggal sertifikat dari announcementDate event, footer menyebut
- *   event nyata — master lama membekukan contoh "9 Januari 2027" /
- *   "Event Ke-1" untuk semua event.
+ * Artwork raster hanya plate latar floral + logo LT tint emas + piala
+ * realistis sertifikat dari public/templates/resmi/ (plate-*.png,
+ * lt-gold.png, piala.png); arch/plakat/flourish vektor Fabric.
+ * Loader render.ts mengambil dari templates/ + file ini.
+ *
+ * Token data asli: nama, predikat, tema, kategori, nomor, usia,
+ * domisili, event, tanggal (sertifikat). Contoh "Bintang Kecil /
+ * Aisyah" hanya pratinjau, tidak di-hardcode.
  */
 import { fabric } from 'fabric'
 import type { PhotoFit, TemplateType } from '../../types'
@@ -33,7 +40,7 @@ export interface AwardInput {
   domisili?: string
   /** Tanggal pengumuman terformat (sertifikat), mis. "9 Januari 2027". */
   tanggal?: string
-  /** Label event footer sertifikat, mis. "Event Ke-1". */
+  /** Label event footer, mis. "Event Ke-5". */
   eventLabel?: string
   layerFonts?: Record<string, string>
   photoFit?: PhotoFit
@@ -52,6 +59,7 @@ export interface AwardTextDef {
   value: (input: AwardInput) => string
   /** x = tengah bila align center, tepi kiri bila align left. */
   x: number
+  /** top = tengah vertikal teks (originY center) pada desain resmi. */
   top: number
   align: 'center' | 'left'
   family: string
@@ -60,9 +68,17 @@ export interface AwardTextDef {
   color: string
   maxWidth: number
   minSize: number
-  /** Pecah maks N baris seimbang (tema sertifikat). */
+  /** Pecah maks N baris (nama plakat 2 baris). */
   maxLines?: number
   lineHeight?: number
+  /** Spasi antar huruf px pada ukuran penuh (letterspaced resmi). */
+  spacingPx?: number
+  /** Stroke penebal script tema (Great Vibes ditebalkan). */
+  strokeWidth?: number
+  /** Rasio lebar baris 1 : baris 2 saat nama dipecah 2 baris. */
+  splitRatio?: number
+  /** Teks bayangan engraved (tiket grid): salinan gelap bergeser. */
+  shadowDy?: number
 }
 
 export interface AwardDef {
@@ -70,7 +86,7 @@ export interface AwardDef {
   width: number
   height: number
   bg: string
-  photo: { x: number; y: number; w: number; h: number; shape: 'roundedRect' | 'circle'; radius?: number }
+  photo: { x: number; y: number; w: number; h: number; shape: 'arch'; radius?: number }
   photoRequired: boolean
   artwork: AwardArtworkDef[]
   texts: AwardTextDef[]
@@ -79,12 +95,18 @@ export interface AwardDef {
   unitLabels: Record<string, string>
 }
 
-const MAROON = '#7c1d3e'
-const GOLD = '#a87b1f'
-const INK = '#221b42'
-const CINZEL = 'Cinzel, serif'
-const GARAMOND = '"EB Garamond", serif'
-const MONTS = 'Montserrat, sans-serif'
+/** Palet resmi (sampel piksel poster pemenang + frame v14). */
+export const RESMI = {
+  bg: '#fffdf8',
+  maroon: '#7c1d3e',      // arch/plakat poster pemenang
+  maroonDark: '#600818',  // maroon tua tiket/plakat frame
+  maroonTicket: '#6a0a1a',
+  gold: '#ac7c2f',        // emas antik trim/sparkle/hati
+  paleGold: '#f3d894',    // teks di atas maroon
+  ink: '#46343a',
+}
+export const PF = '"Playfair Display", serif'
+export const GV = '"Great Vibes", cursive'
 
 export const titleCaseCategory = (v?: string): string => {
   const s = (v ?? '').trim()
@@ -92,165 +114,136 @@ export const titleCaseCategory = (v?: string): string => {
   return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
 }
 export const certNomor = (v?: string): string => (v ?? '').replace(/^#/, '')
+/** Nomor tampil resmi "#001" dari token asli (apa pun format masuknya). */
+export const displayNomor = (v?: string): string => {
+  const n = certNomor((v ?? '').trim())
+  return n ? `#${n.padStart(3, '0')}` : ''
+}
+const eventKe = (label?: string): string => {
+  const n = /(\d+)\s*$/.exec((label ?? '').trim())?.[1]
+  return n ? `EVENT KE-${n}` : ''
+}
+const usiaDomisili = (i: AwardInput): string => {
+  const usia = (i.usia ?? '').trim().replace(/^usia\s*:\s*/i, '')
+  const dom = (i.domisili ?? '').trim().replace(/^domisili\s*:\s*/i, '')
+  return [usia ? `Usia ${usia}` : '', dom].filter(Boolean).join(' · ')
+}
+const nomorKategori = (i: AwardInput): string =>
+  [displayNomor(i.nomor), (i.kategori ?? '').trim().toUpperCase()].filter(Boolean).join('  ')
 
-const art = (prefix: string, key: string, left: number, top: number, width: number, height: number, unit: string): AwardArtworkDef =>
-  ({ key, file: `${prefix}-${key}.png`, left, top, width, height, unit })
+const art = (key: string, file: string, left: number, top: number, width: number, height: number, unit: string): AwardArtworkDef =>
+  ({ key, file, left, top, width, height, unit })
 
-const stickerTexts = (o: {
-  cx: number; label: string; pillW: number; predikatSize: number; predikatTop: number
-  temaTop: number; temaSize: number; dataX: number; dataMaxW: number
-  labelPemenangTop?: number; namaTop: number; nomorTop: number; usiaTop: number; domisiliTop: number
-  footerTop: number; judulTop: number; subTop: number; labelTop: number
-}): AwardTextDef[] => [
-  { key: 'judul_laksha', unit: 'judul', value: () => 'LAKSHA', x: o.cx - 20, top: o.judulTop, align: 'center', family: CINZEL, size: 62, color: '#d9a441', maxWidth: 400, minSize: 40 },
-  { key: 'judul_tuah', unit: 'judul', value: () => 'TUAH', x: o.cx + 216, top: o.judulTop, align: 'center', family: CINZEL, size: 62, color: MAROON, maxWidth: 300, minSize: 40 },
-  { key: 'subjudul', unit: 'judul', value: () => '— PHOTO CONTEST —', x: o.cx + 96, top: o.subTop, align: 'center', family: CINZEL, size: 24, color: INK, maxWidth: 500, minSize: 16 },
-  { key: 'stiker_label', unit: 'judul', value: () => o.label, x: o.cx + 96, top: o.labelTop, align: 'center', family: MONTS, weight: 400, size: 20, color: MAROON, maxWidth: 500, minSize: 14 },
-  { key: 'predikat_juara', unit: 'predikat', value: (i) => i.predicate || 'Juara Umum', x: o.cx + 96, top: o.predikatTop, align: 'center', family: CINZEL, size: o.predikatSize, color: '#ffffff', maxWidth: o.pillW - 96, minSize: 20 },
-  { key: 'tema_event', unit: 'tema', value: (i) => i.tema || 'Sadar Kamera', x: o.cx + 96, top: o.temaTop, align: 'center', family: GARAMOND, size: o.temaSize, color: MAROON, maxWidth: Math.max(o.pillW, 700), minSize: 30 },
-  ...(o.labelPemenangTop ? [{ key: 'label_pemenang', unit: 'data', value: () => 'PEMENANG', x: o.dataX, top: o.labelPemenangTop, align: 'left' as const, family: MONTS, weight: 400, size: 20, color: GOLD, maxWidth: 300, minSize: 14 }] : []),
-  { key: 'nama_anak', unit: 'data', value: (i) => i.name || 'Nama Anak Peserta Lomba', x: o.dataX, top: o.namaTop, align: 'left', family: GARAMOND, size: 38, color: MAROON, maxWidth: o.dataMaxW, minSize: 20 },
-  { key: 'nomor_peserta', unit: 'data', value: (i) => i.nomor || '#001', x: o.dataX, top: o.nomorTop, align: 'left', family: CINZEL, size: 40, color: MAROON, maxWidth: 200, minSize: 24 },
-  { key: 'kategori', unit: 'data', value: (i) => titleCaseCategory(i.kategori) || 'Kids', x: o.dataX + 120, top: o.nomorTop, align: 'left', family: CINZEL, size: 40, color: GOLD, maxWidth: 260, minSize: 24 },
-  { key: 'usia', unit: 'data', value: (i) => i.usia || '', x: o.dataX, top: o.usiaTop, align: 'left', family: MONTS, weight: 400, size: 28, color: '#1c1a1a', maxWidth: o.dataMaxW, minSize: 18 },
-  { key: 'domisili', unit: 'data', value: (i) => i.domisili || '', x: o.dataX, top: o.domisiliTop, align: 'left', family: MONTS, weight: 400, size: 28, color: '#1c1a1a', maxWidth: o.dataMaxW, minSize: 16 },
-  { key: 'footer', unit: 'footer', value: () => 'Laksha Tuah Photo Contest', x: o.cx + 96, top: o.footerTop, align: 'center', family: MONTS, size: 17, color: '#7a6a68', maxWidth: 500, minSize: 12 },
+type T = AwardTextDef
+const txt = (t: T): T => t
+
+/** Teks lockup (wordmark + PHOTO CONTEST) — x dirapikan saat build. */
+const lockupTexts = (cx: number, wordSize: number, wordY: number, pcSize: number, pcSpacing: number, pcY: number): T[] => [
+  txt({ key: 'judul_laksha', unit: 'judul', value: () => 'Laksha ', x: cx, top: wordY, align: 'center', family: PF, size: wordSize, color: RESMI.gold, maxWidth: wordSize * 5, minSize: wordSize }),
+  txt({ key: 'judul_tuah', unit: 'judul', value: () => 'Tuah', x: cx, top: wordY, align: 'center', family: PF, size: wordSize, color: RESMI.maroonDark, maxWidth: wordSize * 3, minSize: wordSize }),
+  txt({ key: 'subjudul', unit: 'judul', value: () => 'PHOTO CONTEST', x: cx, top: pcY, align: 'center', family: PF, weight: 700, size: pcSize, color: RESMI.maroonDark, maxWidth: pcSize * 16, minSize: pcSize, spacingPx: pcSpacing }),
 ]
+
+const ORDER = ['bg_base', 'logo_lt', 'deco', 'frame_foto', 'photo', 'frame_front', 'judul', 'predikat', 'nama', 'data', 'tema', 'ttd', 'footer']
+const LABELS: Record<string, string> = {
+  bg_base: 'Latar floral', logo_lt: 'Logo LT', deco: 'Dekorasi', frame_foto: 'Bingkai arch',
+  photo: 'Foto', frame_front: 'Plakat nama', judul: 'Judul', predikat: 'Predikat',
+  nama: 'Nama pemenang', data: 'Data pemenang', tema: 'Tema', ttd: 'Tanda tangan', footer: 'Footer',
+}
 
 export const AWARD_DEFS: Record<AwardType, AwardDef> = {
   E_CERTIFICATE: {
-    type: 'E_CERTIFICATE', width: 2480, height: 3508, bg: '#fffdf8',
-    photo: { x: 1062, y: 242, w: 356, h: 356, shape: 'roundedRect', radius: 36 },
+    type: 'E_CERTIFICATE', width: 2480, height: 3508, bg: RESMI.bg,
+    photo: { x: 394, y: 942, w: 1692, h: 1406, shape: 'arch' },
     photoRequired: false,
     artwork: [
-      art('cert', 'bg_base', 0, 0, 2480, 3508, 'bg_base'),
-      art('cert', 'logo_lt', 1192, 150, 96, 76, 'logo_lt'),
-      art('cert', 'border_ganda', 0, 0, 2480, 3508, 'border'),
-      art('cert', 'leaves_tl', 170, 170, 360, 360, 'leaves'),
-      art('cert', 'leaves_tr', 1950, 170, 360, 360, 'leaves'),
-      art('cert', 'leaves_bl', 170, 2980, 360, 360, 'leaves'),
-      art('cert', 'leaves_br', 1950, 2980, 360, 360, 'leaves'),
-      art('cert', 'frame_foto', 1050, 230, 380, 380, 'frame_foto'),
-      art('cert', 'deco_judul', 840, 900, 800, 30, 'deco'),
-      art('cert', 'deco_nama', 700, 1280, 1080, 30, 'deco'),
-      art('cert', 'deco_predikat', 650, 1380, 1180, 60, 'deco'),
-      art('cert', 'divider_kolom', 1220, 1650, 40, 130, 'deco'),
-      art('cert', 'sig_lines', 400, 2800, 1680, 40, 'deco'),
-      art('cert', 'deco_footer', 900, 3210, 680, 20, 'deco'),
-      art('cert', 'frame_foto_front', 1050, 230, 380, 380, 'frame_front'),
+      art('bg_base', 'resmi/plate-sertifikat.png', 0, 0, 2480, 3508, 'bg_base'),
+      art('logo_lt', 'resmi/lt-gold.png', 1157, 52, 166, 132, 'logo_lt'),
+      art('piala', 'resmi/piala.png', 1140, 2978, 201, 300, 'deco'),
     ],
     texts: [
-      { key: 'judul', unit: 'judul', value: () => 'SERTIFIKAT', x: 1240, top: 624, align: 'center', family: CINZEL, size: 215, color: MAROON, maxWidth: 1600, minSize: 120 },
-      { key: 'subjudul', unit: 'judul', value: () => 'E-SERTIFIKAT • PIAGAM PENGHARGAAN', x: 1240, top: 838, align: 'center', family: MONTS, weight: 400, size: 54, color: GOLD, maxWidth: 1700, minSize: 32 },
-      { key: 'diberikan', unit: 'judul', value: () => 'Diberikan kepada', x: 1240, top: 988, align: 'center', family: GARAMOND, size: 80, color: INK, maxWidth: 900, minSize: 48 },
-      { key: 'nama_anak', unit: 'nama', value: (i) => i.name || 'Nama Peserta Lomba Foto', x: 1240, top: 1098, align: 'center', family: GARAMOND, size: 180, color: MAROON, maxWidth: 1964, minSize: 56 },
-      { key: 'predikat_juara', unit: 'predikat', value: (i) => (i.predicate || 'JUARA UMUM').toUpperCase(), x: 1240, top: 1358, align: 'center', family: CINZEL, size: 110, color: MAROON, maxWidth: 1150, minSize: 40 },
-      { key: 'prestasi', unit: 'predikat', value: (i) => /^(peserta|sertifikat partisipasi)$/i.test((i.predicate || '').trim()) ? 'atas partisipasinya dalam Lomba Foto Anak Laksha Tuah' : 'atas prestasinya dalam Lomba Foto Anak Laksha Tuah', x: 1240, top: 1498, align: 'center', family: GARAMOND, size: 62, color: INK, maxWidth: 1800, minSize: 36 },
-      { key: 'label_kategori', unit: 'data', value: () => 'KATEGORI', x: 700, top: 1658, align: 'center', family: MONTS, weight: 400, size: 40, color: GOLD, maxWidth: 500, minSize: 26 },
-      { key: 'kategori', unit: 'data', value: (i) => titleCaseCategory(i.kategori) || 'Kids', x: 700, top: 1698, align: 'center', family: GARAMOND, size: 80, color: MAROON, maxWidth: 520, minSize: 40 },
-      { key: 'label_nomor', unit: 'data', value: () => 'NOMOR PESERTA', x: 1780, top: 1658, align: 'center', family: MONTS, weight: 400, size: 40, color: GOLD, maxWidth: 560, minSize: 26 },
-      { key: 'nomor_peserta', unit: 'data', value: (i) => certNomor(i.nomor) || '008', x: 1780, top: 1698, align: 'center', family: CINZEL, size: 72, color: MAROON, maxWidth: 520, minSize: 40 },
-      { key: 'tema_event', unit: 'tema', value: (i) => i.tema || 'Sadar Kamera', x: 1240, top: 1948, align: 'center', family: '"Dancing Script", cursive', weight: 700, size: 180, color: MAROON, maxWidth: 760, minSize: 60, maxLines: 2, lineHeight: 1.0 },
-      { key: 'tanggal', unit: 'tema', value: (i) => i.tanggal || '', x: 1240, top: 2398, align: 'center', family: MONTS, weight: 400, size: 56, color: INK, maxWidth: 900, minSize: 34 },
-      { key: 'ttd_ketua', unit: 'ttd', value: () => 'Ketua Panitia', x: 700, top: 2858, align: 'center', family: MONTS, weight: 400, size: 48, color: INK, maxWidth: 600, minSize: 30 },
-      { key: 'ttd_juri', unit: 'ttd', value: () => 'Juri', x: 1780, top: 2858, align: 'center', family: MONTS, weight: 400, size: 48, color: INK, maxWidth: 400, minSize: 30 },
-      { key: 'footer', unit: 'footer', value: (i) => `Laksha Tuah Photo Contest${i.eventLabel ? ` — ${i.eventLabel}` : ''}`, x: 1240, top: 3278, align: 'center', family: MONTS, size: 40, color: '#7a6a68', maxWidth: 1600, minSize: 26 },
+      ...lockupTexts(1240, 96, 252, 36, 15, 338),
+      txt({ key: 'judul', unit: 'judul', value: () => 'SERTIFIKAT', x: 1240, top: 498, align: 'center', family: PF, size: 206, color: RESMI.maroon, maxWidth: 2140, minSize: 110, spacingPx: 26 }),
+      txt({ key: 'label_sertifikat', unit: 'judul', value: () => 'E-SERTIFIKAT · PIAGAM PENGHARGAAN', x: 1240, top: 632, align: 'center', family: PF, weight: 700, size: 50, color: RESMI.gold, maxWidth: 2000, minSize: 30, spacingPx: 11 }),
+      txt({ key: 'diberikan', unit: 'judul', value: () => 'Diberikan kepada', x: 1240, top: 718, align: 'center', family: GV, size: 92, color: RESMI.maroon, maxWidth: 1100, minSize: 54, strokeWidth: 2 }),
+      txt({ key: 'predikat_juara', unit: 'predikat', value: (i) => (i.predicate || 'JUARA UMUM').toUpperCase(), x: 1240, top: 820, align: 'center', family: PF, size: 150, color: RESMI.maroon, maxWidth: 1900, minSize: 60 }),
+      txt({ key: 'nama_anak', unit: 'nama', value: (i) => i.name || 'Nama Peserta', x: 1240, top: 2366, align: 'center', family: PF, size: 146, color: RESMI.paleGold, maxWidth: 1560, minSize: 62, maxLines: 2, lineHeight: 1.1, splitRatio: 1.9 }),
+      txt({ key: 'prestasi', unit: 'data', value: (i) => /^(peserta|sertifikat partisipasi)$/i.test((i.predicate || '').trim()) ? 'atas partisipasinya dalam Lomba Foto Anak Laksha Tuah' : 'atas prestasinya dalam Lomba Foto Anak Laksha Tuah', x: 1240, top: 2656, align: 'center', family: PF, size: 64, color: RESMI.ink, maxWidth: 2100, minSize: 38 }),
+      txt({ key: 'label_tema', unit: 'tema', value: () => 'TEMA', x: 1240, top: 2774, align: 'center', family: PF, weight: 700, size: 44, color: RESMI.gold, maxWidth: 500, minSize: 44, spacingPx: 20 }),
+      txt({ key: 'tema_event', unit: 'tema', value: (i) => i.tema || '', x: 1240, top: 2894, align: 'center', family: GV, size: 172, color: RESMI.maroon, maxWidth: 980, minSize: 72, strokeWidth: 3 }),
+      txt({ key: 'label_kategori', unit: 'data', value: () => 'KATEGORI', x: 680, top: 3064, align: 'center', family: PF, weight: 700, size: 46, color: RESMI.gold, maxWidth: 700, minSize: 46, spacingPx: 10 }),
+      txt({ key: 'kategori', unit: 'data', value: (i) => titleCaseCategory(i.kategori), x: 680, top: 3168, align: 'center', family: PF, size: 98, color: RESMI.maroon, maxWidth: 760, minSize: 52 }),
+      txt({ key: 'label_nomor', unit: 'data', value: () => 'NOMOR PESERTA', x: 1800, top: 3064, align: 'center', family: PF, weight: 700, size: 46, color: RESMI.gold, maxWidth: 820, minSize: 46, spacingPx: 10 }),
+      txt({ key: 'nomor_peserta', unit: 'data', value: (i) => displayNomor(i.nomor), x: 1800, top: 3168, align: 'center', family: PF, size: 98, color: RESMI.maroon, maxWidth: 760, minSize: 52 }),
+      txt({ key: 'tanggal', unit: 'data', value: (i) => i.tanggal || '', x: 1240, top: 3326, align: 'center', family: PF, size: 68, color: RESMI.maroonDark, maxWidth: 900, minSize: 40 }),
+      txt({ key: 'ttd_ketua', unit: 'ttd', value: () => 'Ketua Panitia', x: 660, top: 3342, align: 'center', family: PF, size: 60, color: RESMI.ink, maxWidth: 700, minSize: 60 }),
+      txt({ key: 'ttd_juri', unit: 'ttd', value: () => 'Juri', x: 1820, top: 3342, align: 'center', family: PF, size: 60, color: RESMI.ink, maxWidth: 400, minSize: 60 }),
+      txt({ key: 'footer', unit: 'footer', value: (i) => `Laksha Tuah Photo Contest${i.eventLabel ? ` — ${i.eventLabel}` : ''}`, x: 1240, top: 3416, align: 'center', family: PF, size: 44, color: '#78605c', maxWidth: 1900, minSize: 30, spacingPx: 3 }),
     ],
-    order: ['bg_base', 'logo_lt', 'border', 'leaves', 'frame_foto', 'deco', 'photo', 'frame_front', 'judul', 'nama', 'predikat', 'data', 'tema', 'ttd', 'footer'],
-    unitLabels: {
-      bg_base: 'Latar', logo_lt: 'Logo LT', border: 'Bingkai ganda', leaves: 'Daun emas',
-      frame_foto: 'Bingkai foto', deco: 'Dekorasi', photo: 'Foto', frame_front: 'Bingkai foto depan',
-      judul: 'Judul', nama: 'Nama peserta', predikat: 'Predikat', data: 'Kategori & nomor',
-      tema: 'Tema & tanggal', ttd: 'Tanda tangan', footer: 'Footer',
-    },
+    order: ORDER, unitLabels: LABELS,
   },
   TROPHY_STICKER_1_LEG: {
-    type: 'TROPHY_STICKER_1_LEG', width: 1200, height: 1600, bg: '#fffdf8',
-    photo: { x: 140, y: 1250, w: 200, h: 200, shape: 'circle' },
+    type: 'TROPHY_STICKER_1_LEG', width: 1200, height: 1600, bg: RESMI.bg,
+    photo: { x: 77, y: 299, w: 1046, h: 913, shape: 'arch' },
     photoRequired: true,
     artwork: [
-      art('sticker1', 'bg_base', 0, 0, 1200, 1600, 'bg_base'),
-      art('sticker1', 'logo_lt', 568, 5, 63, 50, 'logo_lt'),
-      art('sticker1', 'leaves_tl', 0, 0, 340, 300, 'leaves'),
-      art('sticker1', 'leaves_tr', 860, 0, 340, 300, 'leaves'),
-      art('sticker1', 'trophy_1_leg', 220, 180, 760, 750, 'trophy'),
-      art('sticker1', 'pill_predikat', 350, 955, 500, 70, 'pill'),
-      art('sticker1', 'card_data', 80, 1180, 1040, 340, 'card'),
-      art('sticker1', 'deco_bintang', 80, 1150, 1040, 400, 'deco'),
-      art('sticker1', 'frame_foto_front', 140, 1250, 200, 200, 'frame_front'),
+      art('bg_base', 'resmi/plate-stiker1.png', 0, 0, 1200, 1600, 'bg_base'),
+      art('logo_lt', 'resmi/lt-gold.png', 571, 14, 58, 46, 'logo_lt'),
     ],
-    texts: stickerTexts({
-      cx: 504, label: 'STIKER PIALA - 1 KAKI', pillW: 500, predikatSize: 48, predikatTop: 966,
-      temaTop: 1050, temaSize: 76, dataX: 378, dataMaxW: 702,
-      namaTop: 1228, nomorTop: 1298, usiaTop: 1378, domisiliTop: 1428,
-      footerTop: 1550, judulTop: 60, subTop: 126, labelTop: 166,
-    }),
-    order: ['bg_base', 'logo_lt', 'leaves', 'trophy', 'pill', 'card', 'deco', 'photo', 'frame_front', 'judul', 'predikat', 'tema', 'data', 'footer'],
-    unitLabels: {
-      bg_base: 'Latar', logo_lt: 'Logo LT', leaves: 'Daun emas', trophy: 'Piala', pill: 'Plakat predikat',
-      card: 'Kartu data', deco: 'Dekorasi bintang', photo: 'Foto', frame_front: 'Bingkai foto',
-      judul: 'Judul', predikat: 'Predikat', tema: 'Tema', data: 'Data pemenang', footer: 'Footer',
-    },
+    texts: [
+      ...lockupTexts(600, 37, 88, 15, 6, 120),
+      txt({ key: 'stiker_label', unit: 'judul', value: () => 'STIKER PIALA — 1 KAKI', x: 600, top: 152, align: 'center', family: PF, weight: 700, size: 21, color: RESMI.gold, maxWidth: 700, minSize: 21, spacingPx: 5 }),
+      txt({ key: 'predikat_juara', unit: 'predikat', value: (i) => (i.predicate || 'JUARA UMUM').toUpperCase(), x: 600, top: 240, align: 'center', family: PF, size: 66, color: RESMI.maroon, maxWidth: 1050, minSize: 30 }),
+      txt({ key: 'nama_anak', unit: 'nama', value: (i) => i.name || 'Nama Peserta', x: 600, top: 1206, align: 'center', family: PF, size: 68, color: RESMI.paleGold, maxWidth: 820, minSize: 34, maxLines: 2, lineHeight: 1.12, splitRatio: 1.9 }),
+      txt({ key: 'label_tema', unit: 'tema', value: () => 'TEMA', x: 600, top: 1314, align: 'center', family: PF, weight: 700, size: 20, color: RESMI.gold, maxWidth: 300, minSize: 20, spacingPx: 9 }),
+      txt({ key: 'tema_event', unit: 'tema', value: (i) => i.tema || '', x: 600, top: 1370, align: 'center', family: GV, size: 84, color: RESMI.maroon, maxWidth: 460, minSize: 40, strokeWidth: 2 }),
+      txt({ key: 'nomor_peserta', unit: 'data', value: nomorKategori, x: 600, top: 1444, align: 'center', family: PF, size: 42, color: RESMI.maroon, maxWidth: 700, minSize: 26 }),
+      txt({ key: 'usia', unit: 'data', value: usiaDomisili, x: 600, top: 1492, align: 'center', family: PF, size: 31, color: RESMI.ink, maxWidth: 1020, minSize: 20 }),
+      txt({ key: 'footer', unit: 'footer', value: (i) => `LAKSHA TUAH PHOTO CONTEST${eventKe(i.eventLabel) ? ` — ${eventKe(i.eventLabel)}` : ''}`, x: 600, top: 1562, align: 'center', family: PF, weight: 700, size: 19, color: RESMI.gold, maxWidth: 1050, minSize: 14, spacingPx: 4 }),
+    ],
+    order: ORDER, unitLabels: LABELS,
   },
   TROPHY_STICKER_2_LEGS: {
-    type: 'TROPHY_STICKER_2_LEGS', width: 2400, height: 1200, bg: '#fffdf8',
-    photo: { x: 1270, y: 630, w: 260, h: 260, shape: 'circle' },
+    type: 'TROPHY_STICKER_2_LEGS', width: 2400, height: 1200, bg: RESMI.bg,
+    photo: { x: 102, y: 67, w: 846, h: 973, shape: 'arch' },
     photoRequired: true,
     artwork: [
-      art('sticker2', 'bg_base', 0, 0, 2400, 1200, 'bg_base'),
-      art('sticker2', 'logo_lt', 1420, 70, 70, 56, 'logo_lt'),
-      art('sticker2', 'leaves_tl', 0, 0, 340, 300, 'leaves'),
-      art('sticker2', 'leaves_tr', 2060, 0, 340, 300, 'leaves'),
-      art('sticker2', 'leaves_bl', 0, 900, 340, 300, 'leaves'),
-      art('sticker2', 'leaves_br', 2060, 900, 340, 300, 'leaves'),
-      art('sticker2', 'trophy_2_legs', 200, 120, 900, 800, 'trophy'),
-      art('sticker2', 'pill_predikat', 1310, 250, 860, 80, 'pill'),
-      art('sticker2', 'card_data', 1200, 480, 1080, 560, 'card'),
-      art('sticker2', 'deco_pembatas', 1080, 200, 60, 800, 'deco'),
-      art('sticker2', 'frame_foto_front', 1270, 630, 260, 260, 'frame_front'),
+      art('bg_base', 'resmi/plate-stiker2.png', 0, 0, 2400, 1200, 'bg_base'),
+      art('logo_lt', 'resmi/lt-gold.png', 1665, 44, 71, 56, 'logo_lt'),
     ],
-    texts: stickerTexts({
-      cx: 1644, label: 'STIKER PIALA - 2 KAKI', pillW: 860, predikatSize: 52, predikatTop: 265,
-      temaTop: 358, temaSize: 80, dataX: 1578, dataMaxW: 662, labelPemenangTop: 594,
-      namaTop: 638, nomorTop: 718, usiaTop: 798, domisiliTop: 858,
-      footerTop: 1078, judulTop: 68, subTop: 138, labelTop: 183,
-    }),
-    order: ['bg_base', 'logo_lt', 'leaves', 'trophy', 'pill', 'card', 'deco', 'photo', 'frame_front', 'judul', 'predikat', 'tema', 'data', 'footer'],
-    unitLabels: {
-      bg_base: 'Latar', logo_lt: 'Logo LT', leaves: 'Daun emas', trophy: 'Piala', pill: 'Plakat predikat',
-      card: 'Kartu data', deco: 'Pembatas', photo: 'Foto', frame_front: 'Bingkai foto',
-      judul: 'Judul', predikat: 'Predikat', tema: 'Tema', data: 'Data pemenang', footer: 'Footer',
-    },
+    texts: [
+      ...lockupTexts(1700, 46, 140, 18, 7, 182),
+      txt({ key: 'stiker_label', unit: 'judul', value: () => 'STIKER PIALA — 2 KAKI', x: 1700, top: 228, align: 'center', family: PF, weight: 700, size: 25, color: RESMI.gold, maxWidth: 800, minSize: 25, spacingPx: 6 }),
+      txt({ key: 'predikat_juara', unit: 'predikat', value: (i) => (i.predicate || 'JUARA UMUM').toUpperCase(), x: 1700, top: 392, align: 'center', family: PF, size: 140, color: RESMI.maroon, maxWidth: 1260, minSize: 56, spacingPx: 10 }),
+      txt({ key: 'nama_anak', unit: 'nama', value: (i) => i.name || 'Nama Peserta', x: 525, top: 1038, align: 'center', family: PF, size: 66, color: RESMI.paleGold, maxWidth: 730, minSize: 34, maxLines: 2, lineHeight: 1.12, splitRatio: 1.9 }),
+      txt({ key: 'label_tema', unit: 'tema', value: () => 'TEMA', x: 1700, top: 556, align: 'center', family: PF, weight: 700, size: 24, color: RESMI.gold, maxWidth: 300, minSize: 24, spacingPx: 11 }),
+      txt({ key: 'tema_event', unit: 'tema', value: (i) => i.tema || '', x: 1700, top: 648, align: 'center', family: GV, size: 128, color: RESMI.maroon, maxWidth: 720, minSize: 56, strokeWidth: 2 }),
+      txt({ key: 'nomor_peserta', unit: 'data', value: nomorKategori, x: 1700, top: 792, align: 'center', family: PF, size: 62, color: RESMI.maroon, maxWidth: 800, minSize: 34 }),
+      txt({ key: 'usia', unit: 'data', value: usiaDomisili, x: 1700, top: 868, align: 'center', family: PF, size: 44, color: RESMI.ink, maxWidth: 1240, minSize: 26 }),
+      txt({ key: 'footer', unit: 'footer', value: (i) => `LAKSHA TUAH PHOTO CONTEST${eventKe(i.eventLabel) ? ` — ${eventKe(i.eventLabel)}` : ''}`, x: 1700, top: 1072, align: 'center', family: PF, weight: 700, size: 24, color: RESMI.gold, maxWidth: 1250, minSize: 16, spacingPx: 5 }),
+    ],
+    order: ORDER, unitLabels: LABELS,
   },
   TROPHY_STICKER_4_LEGS: {
-    type: 'TROPHY_STICKER_4_LEGS', width: 3600, height: 1200, bg: '#fffdf8',
-    photo: { x: 1970, y: 630, w: 260, h: 260, shape: 'circle' },
+    type: 'TROPHY_STICKER_4_LEGS', width: 3600, height: 1200, bg: RESMI.bg,
+    photo: { x: 157, y: 67, w: 846, h: 973, shape: 'arch' },
     photoRequired: true,
     artwork: [
-      art('sticker4', 'bg_base', 0, 0, 3600, 1200, 'bg_base'),
-      art('sticker4', 'logo_lt', 2055, 70, 70, 56, 'logo_lt'),
-      art('sticker4', 'leaves_tl', 0, 0, 340, 300, 'leaves'),
-      art('sticker4', 'leaves_tr', 3260, 0, 340, 300, 'leaves'),
-      art('sticker4', 'leaves_bl', 0, 900, 340, 300, 'leaves'),
-      art('sticker4', 'leaves_br', 3260, 900, 340, 300, 'leaves'),
-      art('sticker4', 'trophy_4_legs', 400, 110, 1000, 820, 'trophy'),
-      art('sticker4', 'pill_predikat', 2080, 250, 590, 80, 'pill'),
-      art('sticker4', 'card_data', 1750, 480, 1250, 560, 'card'),
-      art('sticker4', 'deco_pembatas', 1400, 200, 300, 800, 'deco'),
-      art('sticker4', 'frame_foto_front', 1970, 630, 260, 260, 'frame_front'),
+      art('bg_base', 'resmi/plate-stiker4.png', 0, 0, 3600, 1200, 'bg_base'),
+      art('logo_lt', 'resmi/lt-gold.png', 2280, 44, 81, 64, 'logo_lt'),
     ],
-    texts: stickerTexts({
-      cx: 2279, label: 'STIKER PIALA - 4 KAKI', pillW: 590, predikatSize: 52, predikatTop: 265,
-      temaTop: 358, temaSize: 80, dataX: 2298, dataMaxW: 662, labelPemenangTop: 594,
-      namaTop: 638, nomorTop: 718, usiaTop: 798, domisiliTop: 858,
-      footerTop: 1078, judulTop: 68, subTop: 138, labelTop: 183,
-    }),
-    order: ['bg_base', 'logo_lt', 'leaves', 'trophy', 'pill', 'card', 'deco', 'photo', 'frame_front', 'judul', 'predikat', 'tema', 'data', 'footer'],
-    unitLabels: {
-      bg_base: 'Latar', logo_lt: 'Logo LT', leaves: 'Daun emas', trophy: 'Piala', pill: 'Plakat predikat',
-      card: 'Kartu data', deco: 'Pembatas', photo: 'Foto', frame_front: 'Bingkai foto',
-      judul: 'Judul', predikat: 'Predikat', tema: 'Tema', data: 'Data pemenang', footer: 'Footer',
-    },
+    texts: [
+      ...lockupTexts(2320, 52, 152, 20, 8, 198),
+      txt({ key: 'stiker_label', unit: 'judul', value: () => 'STIKER PIALA — 4 KAKI', x: 2320, top: 248, align: 'center', family: PF, weight: 700, size: 28, color: RESMI.gold, maxWidth: 900, minSize: 28, spacingPx: 7 }),
+      txt({ key: 'predikat_juara', unit: 'predikat', value: (i) => (i.predicate || 'JUARA UMUM').toUpperCase(), x: 2320, top: 415, align: 'center', family: PF, size: 175, color: RESMI.maroon, maxWidth: 2200, minSize: 64, spacingPx: 14 }),
+      txt({ key: 'nama_anak', unit: 'nama', value: (i) => i.name || 'Nama Peserta', x: 580, top: 1038, align: 'center', family: PF, size: 66, color: RESMI.paleGold, maxWidth: 730, minSize: 34, maxLines: 2, lineHeight: 1.12, splitRatio: 1.9 }),
+      txt({ key: 'label_tema', unit: 'tema', value: () => 'TEMA', x: 2320, top: 596, align: 'center', family: PF, weight: 700, size: 26, color: RESMI.gold, maxWidth: 300, minSize: 26, spacingPx: 12 }),
+      txt({ key: 'tema_event', unit: 'tema', value: (i) => i.tema || '', x: 2320, top: 700, align: 'center', family: GV, size: 165, color: RESMI.maroon, maxWidth: 930, minSize: 64, strokeWidth: 3 }),
+      txt({ key: 'nomor_peserta', unit: 'data', value: nomorKategori, x: 2320, top: 852, align: 'center', family: PF, size: 72, color: RESMI.maroon, maxWidth: 900, minSize: 38 }),
+      txt({ key: 'usia', unit: 'data', value: usiaDomisili, x: 2320, top: 938, align: 'center', family: PF, size: 50, color: RESMI.ink, maxWidth: 2000, minSize: 30 }),
+      txt({ key: 'footer', unit: 'footer', value: (i) => `LAKSHA TUAH PHOTO CONTEST${eventKe(i.eventLabel) ? ` — ${eventKe(i.eventLabel)}` : ''}`, x: 2320, top: 1105, align: 'center', family: PF, weight: 700, size: 27, color: RESMI.gold, maxWidth: 1600, minSize: 18, spacingPx: 6 }),
+    ],
+    order: ORDER, unitLabels: LABELS,
   },
 }
 
@@ -260,8 +253,8 @@ export const awardTextUnits = (type: AwardType): string[] =>
 
 /**
  * Tata teks satu def: mengecil dari size sampai muat maxWidth (lantai
- * minSize); maxLines>1 memecah seimbang di spasi. `measure` di-inject
- * agar logika murni teruji tanpa canvas.
+ * minSize); maxLines>1 memecah 2 baris dengan rasio lebar splitRatio.
+ * `measure` di-inject agar logika murni teruji tanpa canvas.
  */
 export const awardTextLayout = (
   def: AwardTextDef,
@@ -271,16 +264,19 @@ export const awardTextLayout = (
   const clean = (value || '').trim().replace(/\s+/g, ' ')
   const maxLines = def.maxLines ?? 1
   for (let size = def.size; size >= def.minSize; size -= Math.max(2, Math.round(def.size / 24))) {
-    if (measure(clean, size) <= def.maxWidth) return { lines: [clean], fontSize: size }
+    if (maxLines <= 1 || !clean.includes(' ')) {
+      if (measure(clean, size) <= def.maxWidth) return { lines: [clean], fontSize: size }
+    }
     if (maxLines > 1) {
       const words = clean.split(' ')
       if (words.length > 1) {
+        const ratio = def.splitRatio ?? 1
         let best: [string, string] | null = null
         let bestDiff = Infinity
         for (let i = 1; i < words.length; i++) {
           const a = words.slice(0, i).join(' ')
           const b = words.slice(i).join(' ')
-          const diff = Math.abs(measure(a, size) - measure(b, size))
+          const diff = Math.abs(measure(a, size) - ratio * measure(b, size))
           if (diff < bestDiff) { bestDiff = diff; best = [a, b] }
         }
         if (best && measure(best[0], size) <= def.maxWidth && measure(best[1], size) <= def.maxWidth) {
@@ -292,7 +288,7 @@ export const awardTextLayout = (
   return { lines: [clean], fontSize: def.minSize }
 }
 
-const canvasMeasure = (family: string, weight: number) => (text: string, fontSize: number): number => {
+export const canvasMeasureResmi = (family: string, weight: number) => (text: string, fontSize: number): number => {
   try {
     const c = document.createElement('canvas')
     const ctx = c.getContext('2d')
@@ -304,9 +300,141 @@ const canvasMeasure = (family: string, weight: number) => (text: string, fontSiz
   }
 }
 
-const deco = <T extends fabric.Object>(obj: T): T => {
+export const decoObj = <T extends fabric.Object>(obj: T): T => {
   ;(obj as fabric.Object).set({ selectable: false, evented: false })
   return obj
+}
+
+/** Path hati (kurva parametrik generator resmi), pusat cx,cy jari r. */
+export const heartPath = (cx: number, cy: number, r: number): string => {
+  const pts: string[] = []
+  for (let i = 0; i <= 40; i++) {
+    const t = (2 * Math.PI * i) / 40
+    const x = 16 * Math.sin(t) ** 3
+    const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)
+    pts.push(`${i === 0 ? 'M' : 'L'} ${(cx + (x * r) / 16).toFixed(1)} ${(cy - (y * r) / 16).toFixed(1)}`)
+  }
+  return pts.join(' ') + ' Z'
+}
+export const heartObj = (cx: number, cy: number, r: number, fill: string): fabric.Path =>
+  decoObj(new fabric.Path(heartPath(cx, cy, r), { fill }))
+
+/** Sparkle emas 4 titik generator resmi. */
+export const sparkleObj = (cx: number, cy: number, r: number, fill: string = RESMI.gold, opacity = 0.92): fabric.Path => {
+  const p: [number, number][] = [
+    [cx, cy - r], [cx + r * 0.18, cy - r * 0.18], [cx + r, cy], [cx + r * 0.18, cy + r * 0.18],
+    [cx, cy + r], [cx - r * 0.18, cy + r * 0.18], [cx - r, cy], [cx - r * 0.18, cy - r * 0.18],
+  ]
+  return decoObj(new fabric.Path(p.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${x} ${y}`).join(' ') + ' Z', { fill, opacity }))
+}
+
+export const lineObj = (x1: number, y1: number, x2: number, y2: number, stroke: string, width: number, opacity = 1): fabric.Line =>
+  decoObj(new fabric.Line([x1, y1, x2, y2], { stroke, strokeWidth: width, opacity }))
+
+/** Gradasi maroon permukaan plakat/tiket (stop generator resmi). */
+export const maroonGradient = (w: number, h: number, stops: [number, string][]): fabric.Gradient => {
+  // Diagonal generator: t = 0,62·x/w + 0,38·y/h. Vektor gradasi Fabric
+  // dipilih agar proyeksi titik = t persis.
+  const vx = 0.62 / w
+  const vy = 0.38 / h
+  const len2 = vx * vx + vy * vy
+  return new fabric.Gradient({
+    type: 'linear', gradientUnits: 'pixels',
+    coords: { x1: 0, y1: 0, x2: vx / len2, y2: vy / len2 },
+    colorStops: stops.map(([offset, color]) => ({ offset, color })),
+  })
+}
+export const PLAQUE_STOPS: [number, string][] = [
+  [0, '#8a2646'], [0.3, '#7c1d3e'], [0.55, '#681430'], [0.8, '#801e3e'], [1, '#5c102a'],
+]
+export const TICKET_STOPS: [number, string][] = [
+  [0, '#7c1d3e'], [0.3, '#6a0a1a'], [0.55, '#600818'], [0.8, '#700e20'], [1, '#580716'],
+]
+
+/** Titik sudut bertingkat plakat nama (stepped generator resmi). */
+export const steppedPoints = (x: number, y: number, w: number, h: number, step: number): [number, number][] => [
+  [x + step, y], [x + w - step, y], [x + w - step, y + step], [x + w, y + step],
+  [x + w, y + h - step], [x + w - step, y + h - step], [x + w - step, y + h], [x + step, y + h],
+  [x + step, y + h - step], [x, y + h - step], [x, y + step], [x + step, y + step],
+]
+export const pointsPath = (pts: [number, number][]): string =>
+  pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${x} ${y}`).join(' ') + ' Z'
+
+/**
+ * Plakat nama maroon sudut bertingkat trim emas tipis + garis emas
+ * atas/bawah nama + hati sisi (persis poster pemenang).
+ */
+export const plaqueObjs = (o: {
+  x: number; y: number; w: number; h: number; step: number
+  trimInset: number; trimStep: number; trimWidth: number
+  innerInset: number; innerStep: number
+  lineHalf: number; lineInsetY: number; lineWidth: number
+  heartInsetX: number; heartR: number; shadowBlur: number; shadowDy: number
+}): fabric.Object[] => {
+  const plaque = decoObj(new fabric.Path(pointsPath(steppedPoints(o.x, o.y, o.w, o.h, o.step)), {
+    fill: maroonGradient(o.w, o.h, PLAQUE_STOPS),
+    shadow: new fabric.Shadow({ color: 'rgba(96,8,24,.22)', blur: o.shadowBlur, offsetX: 0, offsetY: o.shadowDy }),
+  }))
+  const trim = decoObj(new fabric.Path(
+    pointsPath(steppedPoints(o.x + o.trimInset, o.y + o.trimInset, o.w - o.trimInset * 2, o.h - o.trimInset * 2, o.trimStep)),
+    { fill: 'transparent', stroke: RESMI.gold, strokeWidth: o.trimWidth },
+  ))
+  const inner = decoObj(new fabric.Path(
+    pointsPath(steppedPoints(o.x + o.innerInset, o.y + o.innerInset, o.w - o.innerInset * 2, o.h - o.innerInset * 2, o.innerStep)),
+    { fill: 'transparent', stroke: 'rgba(243,216,148,.75)', strokeWidth: Math.max(1, o.trimWidth / 3) },
+  ))
+  const cx = o.x + o.w / 2
+  const cy = o.y + o.h / 2
+  return [
+    plaque, trim, inner,
+    lineObj(cx - o.lineHalf, o.y + o.lineInsetY, cx + o.lineHalf, o.y + o.lineInsetY, 'rgba(243,216,148,.86)', o.lineWidth),
+    lineObj(cx - o.lineHalf, o.y + o.h - o.lineInsetY, cx + o.lineHalf, o.y + o.h - o.lineInsetY, 'rgba(243,216,148,.86)', o.lineWidth),
+    heartObj(o.x + o.heartInsetX, cy, o.heartR, RESMI.paleGold),
+    heartObj(o.x + o.w - o.heartInsetX, cy, o.heartR, RESMI.paleGold),
+  ]
+}
+
+/** Path arch terisi (setengah lingkaran atas + badan persegi). */
+export const archPath = (x: number, y: number, w: number, h: number): string => {
+  const cy = y + w / 2
+  return `M ${x} ${y + h} L ${x} ${cy} A ${w / 2} ${w / 2} 0 0 1 ${x + w} ${cy} L ${x + w} ${y + h} Z`
+}
+
+/**
+ * Bingkai arch resmi: lapisan emas luar, maroon, pale-gold dalam
+ * (grow generator), foto mengisi kotak inset di dalamnya.
+ */
+export const archFrameObjs = (photo: { x: number; y: number; w: number; h: number }, inset: number, grows: [number, string][]): fabric.Object[] => {
+  const ax = photo.x - inset
+  const ay = photo.y - inset
+  const aw = photo.w + inset * 2
+  const ah = photo.h + inset
+  return grows.map(([grow, fill]) => decoObj(new fabric.Path(
+    archPath(ax - grow, ay - grow, aw + grow * 2, ah + grow), { fill },
+  )))
+}
+
+/** Loader artwork resmi dari situs (templates/ + file resmi/...). */
+export const loadResmiArtworkDefs = async (
+  defs: AwardArtworkDef[],
+  loadImage: (source: string) => Promise<fabric.Image>,
+): Promise<Record<string, fabric.Image>> => {
+  let base = './'
+  try {
+    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
+    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
+  } catch { /* bukan Vite */ }
+  const out: Record<string, fabric.Image> = {}
+  await Promise.all(defs.map(async (def) => {
+    const res = await fetch(`${base}templates/${def.file}`)
+    if (!res.ok) throw new Error(`Artwork ${def.file} tidak dapat dimuat (${res.status}).`)
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    let bin = ''
+    const CHUNK = 0x8000
+    for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+    out[def.key] = await loadImage(`data:image/png;base64,${btoa(bin)}`)
+  }))
+  return out
 }
 
 const awardFont = (key: string, fallback: string, layerFonts?: Record<string, string>): string => {
@@ -314,11 +442,40 @@ const awardFont = (key: string, fallback: string, layerFonts?: Record<string, st
   return override ? fontStackForFamily(override) : fallback
 }
 
+/** Objek teks resmi dari def (tengah vertikal, letterspaced, script tebal). */
+export const makeResmiText = (
+  def: AwardTextDef, value: string, layerFonts?: Record<string, string>,
+): fabric.Text => {
+  const family = awardFont(def.key, def.family, layerFonts)
+  const baseMeasure = canvasMeasureResmi(family, def.weight ?? 400)
+  const spacing = def.spacingPx ?? 0
+  const measure = (t: string, s: number): number =>
+    baseMeasure(t, s) + (spacing * s / def.size) * Math.max(0, t.length - 1)
+  const layout = awardTextLayout(def, value, measure)
+  const t = new fabric.Text(layout.lines.join('\n'), {
+    left: def.x, top: def.top,
+    originX: def.align === 'center' ? 'center' : 'left',
+    originY: 'center',
+    textAlign: def.align,
+    fontFamily: family, fontSize: layout.fontSize, fontWeight: def.weight ?? 400,
+    fill: def.color, lineHeight: def.lineHeight ?? 1.16,
+    charSpacing: spacing ? Math.round((spacing * layout.fontSize / def.size / layout.fontSize) * 1000) : 0,
+    ...(def.strokeWidth ? { stroke: def.color, strokeWidth: def.strokeWidth * layout.fontSize / def.size } : {}),
+    selectable: false, evented: false,
+  })
+  ;(t as ProtoObject).__kind = def.key
+  return t
+}
+
 export interface ProtoAwardHandle {
   canvas: fabric.Canvas
   def: AwardDef
   bgRect: fabric.Rect
   artwork: Record<string, fabric.Image>
+  /** Bentuk vektor per unit (arch/plakat/flourish/hati). */
+  shapeObjs: Record<string, fabric.Object[]>
+  /** Huruf predikat melengkung (sertifikat + stiker 1 kaki). */
+  arcTexts: fabric.Text[]
   photo: fabric.Image | null
   photoId: string | null
   texts: Record<string, fabric.Text>
@@ -328,25 +485,108 @@ export interface ProtoAwardHandle {
   dispose: () => void
 }
 
-const makeText = (def: AwardTextDef, input: AwardInput): fabric.Text => {
-  const family = awardFont(def.key, def.family, input.layerFonts)
-  const value = def.value(input)
-  const layout = awardTextLayout(def, value, canvasMeasure(family, def.weight ?? 400))
-  // Blok multi-baris tema sertifikat: pusatkan vertikal di kotak master
-  // (2 baris × size) supaya tema 1 kata tidak menggantung di atas.
-  const blockH = (def.maxLines ?? 1) * def.size * (def.lineHeight ?? 1.16)
-  const textH = layout.lines.length * layout.fontSize * (def.lineHeight ?? 1.16)
-  const top = (def.maxLines ?? 1) > 1 ? def.top + Math.max(0, (blockH - textH) / 2) : def.top
-  const t = new fabric.Text(layout.lines.join('\n'), {
-    left: def.x, top,
-    originX: def.align === 'center' ? 'center' : 'left',
-    textAlign: def.align,
-    fontFamily: family, fontSize: layout.fontSize, fontWeight: def.weight ?? 400,
-    fill: def.color, lineHeight: def.lineHeight ?? 1.16,
-    selectable: false, evented: false,
+const ARCH_DEF: Partial<Record<AwardType, { cx: number; cy: number; radius: number; size: number; gap: number; spaceW: number; maxAngle: number }>> = {
+  E_CERTIFICATE: { cx: 1240, cy: 1788, radius: 968, size: 150, gap: 62, spaceW: 90, maxAngle: 1.78 },
+  TROPHY_STICKER_1_LEG: { cx: 600, cy: 822, radius: 580, size: 66, gap: 26, spaceW: 40, maxAngle: 1.5 },
+}
+
+/** Huruf predikat melengkung mengikuti arch (generator resmi). */
+export const buildArcTexts = (type: AwardType, predicate: string, layerFonts?: Record<string, string>): fabric.Text[] => {
+  const arc = ARCH_DEF[type]
+  if (!arc) return []
+  const text = (predicate || 'JUARA UMUM').trim().toUpperCase() || 'JUARA UMUM'
+  const family = awardFont('predikat_juara', PF, layerFonts)
+  const measure = canvasMeasureResmi(family, 400)
+  const widthsAt = (size: number): number[] =>
+    [...text].map((ch) => (ch === ' ' ? arc.spaceW * size / arc.size : measure(ch, size)))
+  let size = arc.size
+  const totalAt = (s: number): number =>
+    (widthsAt(s).reduce((a, b) => a + b, 0) + arc.gap * (s / arc.size) * (text.length - 1)) / arc.radius
+  while (size > 28 && totalAt(size) > arc.maxAngle) size -= Math.max(2, Math.round(arc.size / 24))
+  const widths = widthsAt(size)
+  const gap = arc.gap * size / arc.size
+  let ang = -Math.PI / 2 - totalAt(size) / 2
+  const out: fabric.Text[] = []
+  ;[...text].forEach((ch, i) => {
+    const wch = widths[i]
+    const mid = ang + (wch / 2) / arc.radius
+    if (ch !== ' ') {
+      const t = new fabric.Text(ch, {
+        left: arc.cx + arc.radius * Math.cos(mid),
+        top: arc.cy + arc.radius * Math.sin(mid),
+        originX: 'center', originY: 'center',
+        angle: (mid * 180) / Math.PI + 90,
+        fontFamily: family, fontSize: size, fontWeight: 400,
+        fill: RESMI.maroon, selectable: false, evented: false,
+      })
+      ;(t as ProtoObject).__kind = 'predikat_juara'
+      out.push(t)
+    }
+    ang += (wch + gap) / arc.radius
   })
-  ;(t as ProtoObject).__kind = def.key
-  return t
+  return out
+}
+
+/** Bentuk vektor per tipe (arch, plakat, flourish, hati tema/nomor). */
+const buildShapes = (type: AwardType): Record<string, fabric.Object[]> => {
+  const def = AWARD_DEFS[type]
+  if (type === 'E_CERTIFICATE') {
+    return {
+      frame_foto: archFrameObjs(def.photo, 14, [[30, RESMI.gold], [16, RESMI.maroon], [0, RESMI.paleGold]]),
+      frame_front: plaqueObjs({
+        x: 250, y: 2180, w: 1980, h: 372, step: 54, trimInset: 8, trimStep: 48, trimWidth: 6,
+        innerInset: 30, innerStep: 36, lineHalf: 560, lineInsetY: 42, lineWidth: 3,
+        heartInsetX: 132, heartR: 36, shadowBlur: 24, shadowDy: 28,
+      }),
+      deco: [
+        lineObj(1240, 3020, 1240, 3214, RESMI.gold, 3, 0.75),
+        decoObj(new fabric.Path(pointsPath([[1240, 3104], [1252, 3116], [1240, 3128], [1228, 3116]]), { fill: RESMI.gold })),
+        lineObj(360, 3268, 960, 3268, RESMI.maroon, 4),
+        lineObj(1520, 3268, 2120, 3268, RESMI.maroon, 4),
+        sparkleObj(1064, 3064, 20), sparkleObj(1416, 3128, 16),
+        heartObj(720, 2894, 26, RESMI.gold), heartObj(1760, 2894, 26, RESMI.gold),
+      ],
+    }
+  }
+  if (type === 'TROPHY_STICKER_1_LEG') {
+    return {
+      frame_foto: archFrameObjs(def.photo, 7, [[15, RESMI.gold], [8, RESMI.maroon], [0, RESMI.paleGold]]),
+      frame_front: plaqueObjs({
+        x: 88, y: 1120, w: 1024, h: 172, step: 28, trimInset: 5, trimStep: 26, trimWidth: 4,
+        innerInset: 16, innerStep: 20, lineHalf: 275, lineInsetY: 24, lineWidth: 2,
+        heartInsetX: 66, heartR: 18, shadowBlur: 12, shadowDy: 14,
+      }),
+      deco: [
+        heartObj(355, 1370, 12, RESMI.gold), heartObj(845, 1370, 12, RESMI.gold),
+        heartObj(740, 1444, 10, RESMI.maroon),
+      ],
+    }
+  }
+  const rcx = type === 'TROPHY_STICKER_2_LEGS' ? 1700 : 2320
+  const plaqueX = type === 'TROPHY_STICKER_2_LEGS' ? 65 : 120
+  const s = type === 'TROPHY_STICKER_2_LEGS'
+    ? { fy: 482, lineHalf: 290, sparkX: 322, temaHeartX: 375, temaY: 648, nomorHeartX: 205, nomorY: 792, fy2: 1002 }
+    : { fy: 522, lineHalf: 365, sparkX: 400, temaHeartX: 478, temaY: 700, nomorHeartX: 238, nomorY: 852, fy2: 1038 }
+  return {
+    frame_foto: archFrameObjs(def.photo, 7, [[15, RESMI.gold], [8, RESMI.maroon], [0, RESMI.paleGold]]),
+    frame_front: plaqueObjs({
+      x: plaqueX, y: 948, w: 920, h: 180, step: 28, trimInset: 5, trimStep: 26, trimWidth: 4,
+      innerInset: 16, innerStep: 20, lineHalf: 275, lineInsetY: 24, lineWidth: 2,
+      heartInsetX: 66, heartR: 18, shadowBlur: 12, shadowDy: 14,
+    }),
+    deco: [
+      lineObj(rcx - s.lineHalf, s.fy, rcx - 42, s.fy, RESMI.gold, 3),
+      lineObj(rcx + 42, s.fy, rcx + s.lineHalf, s.fy, RESMI.gold, 3),
+      heartObj(rcx, s.fy, 15, RESMI.maroon),
+      sparkleObj(rcx - s.sparkX, s.fy, 11), sparkleObj(rcx + s.sparkX, s.fy, 11),
+      heartObj(rcx - s.temaHeartX, s.temaY, 14, RESMI.gold),
+      heartObj(rcx + s.temaHeartX, s.temaY, 14, RESMI.gold),
+      heartObj(rcx + s.nomorHeartX, s.nomorY, 12, RESMI.maroon),
+      lineObj(rcx - 230, s.fy2, rcx - 36, s.fy2, RESMI.gold, 2, 0.78),
+      lineObj(rcx + 36, s.fy2, rcx + 230, s.fy2, RESMI.gold, 2, 0.78),
+      heartObj(rcx, s.fy2, 11, RESMI.gold),
+    ],
+  }
 }
 
 export const buildProtoAward = (
@@ -358,7 +598,7 @@ export const buildProtoAward = (
 ): ProtoAwardHandle => {
   const def = AWARD_DEFS[type]
   canvas.backgroundColor = def.bg
-  const bgRect = deco(new fabric.Rect({ left: 0, top: 0, width: def.width, height: def.height, fill: def.bg }))
+  const bgRect = decoObj(new fabric.Rect({ left: 0, top: 0, width: def.width, height: def.height, fill: def.bg }))
   ;(bgRect as ProtoObject).__kind = 'bg'
   canvas.add(bgRect)
   if (artwork.bg_base) bgRect.visible = false
@@ -376,13 +616,32 @@ export const buildProtoAward = (
     artworkObjs[a.key] = img
     canvas.add(img)
   }
+  const shapeObjs = buildShapes(type)
+  for (const objs of Object.values(shapeObjs)) canvas.add(...objs)
+  const arcTexts = buildArcTexts(type, input.predicate, input.layerFonts)
+  canvas.add(...arcTexts)
   const texts: Record<string, fabric.Text> = {}
   for (const t of def.texts) {
-    texts[t.key] = makeText(t, input)
+    if (t.key === 'predikat_juara' && arcTexts.length) continue
+    texts[t.key] = makeResmiText(t, t.value(input), input.layerFonts)
     canvas.add(texts[t.key])
   }
+  if (arcTexts.length) texts.predikat_juara = arcTexts[0]
+  // Wordmark lockup: "Laksha " emas + "Tuah" maroon rapat satu sumbu.
+  const laksha = texts.judul_laksha
+  const tuah = texts.judul_tuah
+  if (laksha && tuah) {
+    const cx = def.texts.find((t) => t.key === 'judul_laksha')?.x ?? def.width / 2
+    const gap = (laksha.fontSize ?? 40) * 0.28
+    const w1 = (laksha.width ?? 0) + gap
+    const w2 = tuah.width ?? 0
+    laksha.set({ left: cx - (w1 + w2) / 2, originX: 'left' })
+    tuah.set({ left: cx - (w1 + w2) / 2 + w1, originX: 'left' })
+    laksha.setCoords(); tuah.setCoords()
+  }
   const handle: ProtoAwardHandle = {
-    canvas, def, bgRect, artwork: artworkObjs, photo: null, photoId: null,
+    canvas, def, bgRect, artwork: artworkObjs, shapeObjs, arcTexts,
+    photo: null, photoId: null,
     texts, layerOrder: [...def.order],
     hiddenUnits: new Set(doc?.hiddenUnits ?? []),
     input, dispose: () => { canvas.dispose() },
@@ -398,9 +657,14 @@ export const buildProtoAward = (
 export const awardUnitObjs = (h: ProtoAwardHandle, key: string): fabric.Object[] => {
   if (key === 'bg_base') return h.artwork.bg_base ? [h.artwork.bg_base] : [h.bgRect]
   if (key === 'photo') return h.photo ? [h.photo] : []
+  if (key === 'predikat' && h.arcTexts.length) return h.arcTexts
   const arts = h.def.artwork.filter((a) => a.unit === key).flatMap((a) => (h.artwork[a.key] ? [h.artwork[a.key]] : []))
-  const texts = h.def.texts.filter((t) => t.unit === key).map((t) => h.texts[t.key])
-  return [...arts, ...texts]
+  const shapes = h.shapeObjs[key] ?? []
+  const texts = h.def.texts
+    .filter((t) => t.unit === key && !(key === 'predikat' && h.arcTexts.length))
+    .map((t) => h.texts[t.key])
+    .filter(Boolean)
+  return [...arts, ...shapes, ...texts]
 }
 
 export const applyAwardLayerOrder = (h: ProtoAwardHandle): void => {
@@ -419,31 +683,34 @@ export const applyAwardLayerOrder = (h: ProtoAwardHandle): void => {
 export const setAwardText = (h: ProtoAwardHandle, key: string, value: string): void => {
   const def = h.def.texts.find((t) => t.key === key)
   if (!def) return
-  const old = h.texts[key]
   const nextInput = key === 'nama_anak' ? { ...h.input, name: value }
     : key === 'predikat_juara' ? { ...h.input, predicate: value }
     : h.input
   h.input = nextInput
-  const obj = makeText(def, nextInput)
-  h.canvas.remove(old)
-  h.texts[key] = obj
-  h.canvas.add(obj)
+  if (key === 'predikat_juara' && ARCH_DEF[h.def.type]) {
+    for (const t of h.arcTexts) h.canvas.remove(t)
+    h.arcTexts = buildArcTexts(h.def.type, value, nextInput.layerFonts)
+    h.texts.predikat_juara = h.arcTexts[0]
+    h.canvas.add(...h.arcTexts)
+  } else {
+    const old = h.texts[key]
+    const obj = makeResmiText(def, def.value(nextInput), nextInput.layerFonts)
+    if (old) h.canvas.remove(old)
+    h.texts[key] = obj
+    h.canvas.add(obj)
+  }
   applyAwardLayerOrder(h)
 }
 
-// ---- Foto (lingkaran stiker / rounded-rect sertifikat) ----
+// ---- Foto arch (clip arch, free-transform di dalam frame) ----
 
 export const AWARD_MAX_ZOOM_PCT = 350
 
 export const makeAwardClip = (def: AwardDef): fabric.Object => {
   const p = def.photo
-  if (p.shape === 'circle') {
-    return new fabric.Circle({ left: p.x, top: p.y, radius: p.w / 2, absolutePositioned: true })
-  }
-  return new fabric.Rect({
-    left: p.x, top: p.y, width: p.w, height: p.h,
-    rx: p.radius ?? 0, ry: p.radius ?? 0, absolutePositioned: true,
-  })
+  const clip = new fabric.Path(archPath(p.x, p.y, p.w, p.h), { absolutePositioned: true })
+  clip.set({ left: p.x, top: p.y, width: p.w, height: p.h })
+  return clip
 }
 
 export const styleAwardPhoto = (h: ProtoAwardHandle, img: fabric.Image): fabric.Image => {

@@ -711,7 +711,7 @@ const buildDesignPsdBytes = async (
     ])
     const input = frameInputFromRow(templateForEdit, row, {
       edit,
-      eventLabel: `Event Ke-${templateForEdit.eventId}`,
+      eventLabel: `Event Ke-${event?.eventNumber ?? templateForEdit.eventId}`,
       prizes: state.prizes.filter((p) => p.eventId === design.eventId),
       event: event ?? null,
     })

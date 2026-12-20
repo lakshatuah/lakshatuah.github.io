@@ -348,6 +348,13 @@ export const fetchPhotoDataUrlTimed = (photoId: string, timeoutMs: number = PHOT
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       if (inflight.get(photoId) === underlying) inflight.delete(photoId)
+      // Bila request masih menunggu jendela batch, kirim batch itu
+      // sekarang: retry sesudah timeout harus antre di batch BARU,
+      // bukan ikut waiter lama yang menggantung di antrean yang sama.
+      if (batchQueue.has(photoId)) {
+        if (batchTimer !== undefined) clearTimeout(batchTimer)
+        void flushPhotoBatch()
+      }
       resolve(null)
     }, timeoutMs)
   })

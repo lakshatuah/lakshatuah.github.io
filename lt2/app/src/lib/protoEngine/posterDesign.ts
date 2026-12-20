@@ -1,17 +1,24 @@
 /**
- * Definisi desain Poster Pemenang mesin prototipe (Fase 2, ENGINE-REPLACE
- * §C): kanvas 1080×1350 (sama master lama), foto dalam bingkai ARCH
- * (hanya poster pemenang — Frame Peserta tetap rounded-rectangle), teks
- * predikat melengkung per huruf (arc Cinzel, definisi + metrik tinta dari
- * arcdef master lama, ditanam di kode), plakat nama maroon, artwork raster
- * hasil ekstraksi master (public/templates/proto/poster-*.png).
+ * Definisi desain Poster Pemenang RESMI: poster pemenang asli user +
+ * floral sudut baru (disahkan 2026-12-20; bahasa desain §1/§4 —
+ * poster ini sumber bahasa Laksha dan TIDAK didesain ulang).
+ * Kanvas 1080×1350: lockup LT kecil atas tengah, predikat serif maroon
+ * melengkung mengikuti arch, foto arch maroon garis emas besar dominan,
+ * plakat nama maroon lebar menimpa tepi bawah arch, floral burgundy-
+ * blush hidup empat sudut seimbang di plate latar resmi
+ * (public/templates/resmi/bg-poster-1080x1350.png), putih bersih.
+ * Nomor peserta TIDAK tampil (keputusan lama; hanya data tersembunyi).
  *
- * Geometri terukur dari master-winner-single-frame.psd (36 layer):
- * foto_clip_arch/foto 140,195 800×834 (arch: pusat 540,595 r=400),
- * frame_arch 118,173 844×858, plaque_nama 94,1029 891×240,
- * logo_lt 498,6 84×56, arcdef center [540,595] radius 462 span 122
- * fontSize 80 Cinzel #7c1d3e, nama_anak EB Garamond 82 #f2c94c,
- * judul Laksha/Tuah EB Garamond 36, subjudul Montserrat-Bold 12.
+ * Geometri terukur master asli: foto arch 140,195 800×834 (pusat
+ * 540,595 r=400), bingkai arch 118,173 844×858, plakat 94,1029
+ * 891×240, arc predikat center [540,595] radius 462 span 122 Cinzel 80
+ * #7c1d3e, nama EB Garamond 82 #f2c94c.
+ *
+ * Artwork raster kini hanya plate floral + logo LT asli dari
+ * templates/resmi/; bingkai arch + plakat adalah vektor (Path) supaya
+ * tajam dan ikut unit layer frame_arch/plaque_nama. Unit leaves/deco
+ * lama dipertahankan kosong (floral/sparkle menyatu di plate) demi
+ * kompatibilitas urutan/dokumen editor.
  */
 import { fabric } from 'fabric'
 import type { PhotoFit } from '../../types'
@@ -26,8 +33,10 @@ export const POSTER_PHOTO = { x: 140, y: 195, w: 800, h: 834 }
 export const POSTER_ARCH = { cx: 540, cy: 595, r: 400 }
 export const POSTER_BG = '#fffdf8'
 export const POSTER_MAX_ZOOM_PCT = 350
+/** Maroon poster pemenang (sampel piksel asli). */
+export const POSTER_MAROON = '#7c1d3e'
+export const POSTER_GOLD = '#c9972b'
 
-/** Definisi arc predikat — persis arcdef_predikat_juara master lama. */
 export const POSTER_ARC_DEF: ArcDef = {
   key: 'predikat_juara', center: [540, 595], radius: 462, span: 122,
   fontSize: 80, font: 'Cinzel', psdFont: 'Cinzel-Regular', weight: 400,
@@ -40,8 +49,7 @@ export interface PosterArcLetter extends ArcLetter { fontSize: number }
 /**
  * Huruf arc untuk satu predikat. Busur sama seperti master (span 122°);
  * predikat lebih panjang dari "BEST OF THE BEST" (bobot 14,65) font-nya
- * mengecil sebanding supaya huruf tidak saling menabrak — master lama
- * membiarkannya bertumpuk. Metrik tinta diskala mengikuti font.
+ * mengecil sebanding supaya huruf tidak saling menabrak.
  */
 export const posterArcLetters = (predicate: string): PosterArcLetter[] => {
   const clean = (predicate || '').trim().toUpperCase() || 'PEMENANG'
@@ -77,32 +85,36 @@ export const posterArchPath = (): string => {
 
 export const makePosterArchClip = (): fabric.Path => {
   const p = new fabric.Path(posterArchPath(), { absolutePositioned: true })
-  // Stub test + objectRects membaca left/top/width/height clip.
   p.set({ left: POSTER_PHOTO.x, top: POSTER_PHOTO.y, width: POSTER_PHOTO.w, height: POSTER_PHOTO.h })
   return p
 }
 
-/** Artwork raster ekstraksi master (urutan bawah → atas mengikuti master). */
+/** Path garis arch terbuka (bingkai) dengan offset keluar `o` px. */
+const archStrokePath = (o: number): string => {
+  const x = POSTER_PHOTO.x - o
+  const w = POSTER_PHOTO.w + o * 2
+  const r = POSTER_ARCH.r + o
+  const bottom = POSTER_PHOTO.y + POSTER_PHOTO.h
+  return `M ${x} ${bottom} L ${x} ${POSTER_ARCH.cy} A ${r} ${r} 0 0 1 ${x + w} ${POSTER_ARCH.cy} L ${x + w} ${bottom}`
+}
+
+/**
+ * Artwork raster resmi poster (public/templates/resmi/). Loader
+ * render.ts mengambil dari templates/ + file ini.
+ */
 export interface PosterArtworkDef { key: string; file: string; left: number; top: number; width: number; height: number }
 export const POSTER_ARTWORK: PosterArtworkDef[] = [
-  { key: 'bg_base', file: 'poster-bg_base.png', left: 0, top: 0, width: 1080, height: 1350 },
-  { key: 'leaves_tl', file: 'poster-leaves_tl.png', left: 0, top: 0, width: 340, height: 300 },
-  { key: 'leaves_tr', file: 'poster-leaves_tr.png', left: 740, top: 0, width: 340, height: 300 },
-  { key: 'leaves_bl', file: 'poster-leaves_bl.png', left: 0, top: 1050, width: 340, height: 300 },
-  { key: 'leaves_br', file: 'poster-leaves_br.png', left: 740, top: 1050, width: 340, height: 300 },
-  { key: 'deco_stars', file: 'poster-deco_stars.png', left: 40, top: 60, width: 1000, height: 420 },
-  { key: 'deco_chevron', file: 'poster-deco_chevron.png', left: 60, top: 640, width: 960, height: 280 },
-  { key: 'frame_arch', file: 'poster-frame_arch.png', left: 118, top: 173, width: 844, height: 858 },
-  { key: 'logo_lt', file: 'poster-logo_lt.png', left: 498, top: 6, width: 84, height: 56 },
-  { key: 'plaque_nama', file: 'poster-plaque_nama.png', left: 94, top: 1029, width: 891, height: 240 },
+  { key: 'bg_base', file: 'resmi/bg-poster-1080x1350.png', left: 0, top: 0, width: 1080, height: 1350 },
+  { key: 'logo_lt', file: 'resmi/logo-lt.png', left: 508, top: 2, width: 63, height: 50 },
 ]
-/** Unit layer poster (bawah → atas) — cermin urutan master. */
+/** Unit layer poster (bawah → atas). leaves/deco kosong: floral +
+ * sparkle menyatu di plate bg_base resmi. */
 export const POSTER_DEFAULT_ORDER = [
   'bg_base', 'leaves', 'deco', 'photo', 'frame_arch', 'logo_lt', 'plaque_nama',
   'arc', 'judul', 'nama', 'data',
 ]
 export const POSTER_UNIT_LABELS: Record<string, string> = {
-  bg_base: 'Latar', leaves: 'Daun emas', deco: 'Dekorasi bintang',
+  bg_base: 'Latar floral', leaves: 'Daun emas', deco: 'Dekorasi bintang',
   photo: 'Foto', frame_arch: 'Bingkai arch', logo_lt: 'Logo LT',
   plaque_nama: 'Plakat nama', arc: 'Predikat melengkung', judul: 'Judul',
   nama: 'Nama pemenang', data: 'Data tersembunyi',
@@ -135,6 +147,10 @@ export interface ProtoPosterHandle {
   canvas: fabric.Canvas
   bgRect: fabric.Rect
   artwork: Record<string, fabric.Image>
+  /** Bingkai arch vektor (garis emas–maroon–emas). */
+  archObjs: fabric.Object[]
+  /** Plakat nama vektor + garis emas + hati. */
+  plaqueObjs: fabric.Object[]
   photo: fabric.Image | null
   photoId: string | null
   arcTexts: fabric.Text[]
@@ -150,11 +166,9 @@ export interface ProtoPosterHandle {
 }
 
 /**
- * Objek Fabric satu huruf arc. computeArcLetters memberi (tx,ty) = origin
- * baseline PSD; Fabric menempatkan teks dari kiri-atas kotak (tinta huruf
- * Cinzel 80px mulai ~6px dari kiri, ~15px dari atas kotak — terukur di
- * harness napi). Origin Fabric digeser agar kotak tinta jatuh persis di
- * posisi master; tanpa geser ini huruf turun ~64px menabrak bingkai arch.
+ * Objek Fabric satu huruf arc. computeArcLetters memberi (tx,ty) =
+ * origin baseline PSD; Fabric menempatkan teks dari kiri-atas kotak.
+ * Origin digeser agar kotak tinta jatuh persis di posisi master.
  */
 export const arcTextObject = (l: PosterArcLetter, family: string): fabric.Text => {
   const scale = l.fontSize / 80
@@ -183,8 +197,7 @@ const posterFont = (unit: string, fallback: string, layerFonts?: Record<string, 
 
 /**
  * Tata nama di plakat: maks 2 baris, font mengecil dari 82 sampai tiap
- * baris muat lebar plakat (700px, bebas hati di tepi). `measure` di-inject supaya logika
- * murni bisa diuji tanpa canvas; default perkiraan EB Garamond.
+ * baris muat lebar plakat (700px, bebas hati di tepi).
  */
 export const posterNameLayout = (
   name: string,
@@ -192,9 +205,8 @@ export const posterNameLayout = (
 ): { lines: string[]; fontSize: number } => {
   const clean = (name || 'Nama Pemenang').trim().replace(/\s+/g, ' ')
   const maxW = 700
-  for (let size = 82; size >= 34; size -= 4) {
+  for (let size = 84; size >= 34; size -= 4) {
     if (measure(clean, size) <= maxW) return { lines: [clean], fontSize: size }
-    // Coba pecah 2 baris di spasi terdekat tengah.
     const words = clean.split(' ')
     if (words.length > 1) {
       let best: [string, string] | null = null
@@ -202,7 +214,9 @@ export const posterNameLayout = (
       for (let i = 1; i < words.length; i++) {
         const a = words.slice(0, i).join(' ')
         const b = words.slice(i).join(' ')
-        const diff = Math.abs(measure(a, size) - measure(b, size))
+        const wa = measure(a, size)
+        const wb = measure(b, size)
+        const diff = Math.abs(wa / Math.max(wb, 1) - 1.55)
         if (diff < bestDiff) { bestDiff = diff; best = [a, b] }
       }
       if (best && measure(best[0], size) <= maxW && measure(best[1], size) <= maxW) {
@@ -228,17 +242,61 @@ const canvasMeasure = (family: string) => (text: string, fontSize: number): numb
 
 const hiddenText = (text: string, left: number, top: number, fontFamily: string, fontSize: number, fontWeight = 400): fabric.Text => {
   const t = new fabric.Text(text || '-', {
-    left, top, fontFamily, fontSize, fontWeight, fill: '#7c1d3e',
+    left, top, fontFamily, fontSize, fontWeight, fill: POSTER_MAROON,
     selectable: false, evented: false, visible: false,
   })
   ;(t as ProtoObject).__hiddenByMenu = true
   return t
 }
 
+/** Bingkai arch: garis emas luar, pita maroon, garis emas dalam. */
+const buildArchObjs = (): fabric.Object[] => [
+  deco(new fabric.Path(archStrokePath(23), {
+    fill: 'transparent', stroke: POSTER_GOLD, strokeWidth: 6,
+  })),
+  deco(new fabric.Path(archStrokePath(12), {
+    fill: 'transparent', stroke: POSTER_MAROON, strokeWidth: 20,
+  })),
+  deco(new fabric.Path(archStrokePath(0), {
+    fill: 'transparent', stroke: POSTER_GOLD, strokeWidth: 4,
+  })),
+]
+
+/** Plakat nama sudut bertingkat trim emas + garis + hati (94,1029 891×240). */
+const buildPlaqueObjs = (): fabric.Object[] => {
+  const x = 94, y = 1029, w = 891, h = 240, n = 28
+  const pts: [number, number][] = [
+    [x + n, y], [x + w - n, y], [x + w, y + n], [x + w, y + h - n],
+    [x + w - n, y + h], [x + n, y + h], [x, y + h - n], [x, y + n],
+  ]
+  const d = pts.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px} ${py}`).join(' ') + ' Z'
+  const plaque = deco(new fabric.Path(d, {
+    fill: POSTER_MAROON, stroke: POSTER_GOLD, strokeWidth: 7,
+    shadow: new fabric.Shadow({ color: 'rgba(86,5,20,.25)', blur: 16, offsetX: 0, offsetY: 6 }),
+  }))
+  const line = (ly: number) => deco(new fabric.Rect({
+    left: 300, top: ly, width: 480, height: 2.5, fill: POSTER_GOLD, opacity: 0.9,
+  }))
+  const heart = (cx: number) => deco(new fabric.Text('♥', {
+    left: cx, top: y + h / 2, originX: 'center', originY: 'center',
+    fontSize: 36, fill: '#f2c94c',
+  }))
+  const innerPts: [number, number][] = [
+    [x + n + 8, y + 11], [x + w - n - 8, y + 11], [x + w - 11, y + n + 8],
+    [x + w - 11, y + h - n - 8], [x + w - n - 8, y + h - 11], [x + n + 8, y + h - 11],
+    [x + 11, y + h - n - 8], [x + 11, y + n + 8],
+  ]
+  const innerD = innerPts.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px} ${py}`).join(' ') + ' Z'
+  const inner = deco(new fabric.Path(innerD, {
+    fill: 'transparent', stroke: 'rgba(94,20,46,.85)', strokeWidth: 2,
+  }))
+  return [plaque, inner, line(y + 28), line(y + h - 30), heart(x + 56), heart(x + w - 56)]
+}
+
 /**
  * Bangun objek poster di kanvas. Artwork raster dipasang bila diberikan
- * (createProtoPoster memuatnya dari situs); tanpa artwork, latar krem +
- * teks + foto tetap terbentuk (dipakai test).
+ * (createProtoPoster memuatnya dari situs); tanpa artwork, latar putih
+ * + arch/plakat vektor + teks + foto tetap terbentuk (dipakai test).
  */
 export const buildProtoPoster = (
   canvas: fabric.Canvas,
@@ -250,9 +308,6 @@ export const buildProtoPoster = (
   const bgRect = deco(new fabric.Rect({ left: 0, top: 0, width: POSTER_W, height: POSTER_H, fill: POSTER_BG }))
   ;(bgRect as ProtoObject).__kind = 'bg'
   canvas.add(bgRect)
-
-  // bgRect hanya cadangan bila artwork bg_base tidak termuat — bila ada,
-  // sembunyikan agar tidak menutupi objek lain setelah reorder layer.
   if (artwork.bg_base) bgRect.visible = false
   const artworkObjs: Record<string, fabric.Image> = {}
   for (const def of POSTER_ARTWORK) {
@@ -269,23 +324,28 @@ export const buildProtoPoster = (
     canvas.add(img)
   }
 
-  // Judul di atas logo (posisi master: Laksha 437,52 / Tuah 560,52 / sub 456,82).
+  const archObjs = buildArchObjs()
+  const plaqueObjs = buildPlaqueObjs()
+  canvas.add(...archObjs, ...plaqueObjs)
+
+  // Lockup kecil atas tengah: logo di atas wordmark.
   const judulFamily = posterFont('judul', '"EB Garamond", serif', input.layerFonts)
   const judulLaksha = deco(new fabric.Text('Laksha', {
-    left: 437, top: 52, fontFamily: judulFamily, fontSize: 36, fill: '#a87b1f',
+    left: 452, top: 54, fontFamily: judulFamily, fontSize: 33, fill: '#a87b1f',
   }))
   const judulTuah = deco(new fabric.Text('Tuah', {
-    left: 560, top: 52, fontFamily: judulFamily, fontSize: 36, fill: '#7c1d3e',
+    left: 562, top: 54, fontFamily: judulFamily, fontSize: 33, fill: POSTER_MAROON,
   }))
+  const lockupW = (judulLaksha.width ?? 104) + 10 + (judulTuah.width ?? 66)
+  judulLaksha.set('left', 540 - lockupW / 2)
+  judulTuah.set('left', 540 - lockupW / 2 + (judulLaksha.width ?? 104) + 10)
   const subjudul = deco(new fabric.Text('P H O T O   C O N T E S T', {
-    left: 540, top: 90, originX: 'center',
+    left: 540, top: 88, originX: 'center',
     fontFamily: posterFont('subjudul', 'Montserrat, sans-serif', input.layerFonts),
     fontWeight: 700, fontSize: 12, fill: '#221a42',
   }))
 
-  // Predikat melengkung per huruf: posisi/rotasi dari computeArcLetters.
-  // Objek fabric.Text per huruf, origin kiri-atas di (tx,ty) — sama dengan
-  // transform layer arc_* master (jangkar = origin teks).
+  // Predikat melengkung per huruf mengikuti arch.
   const arcFamily = posterFont('predikat_juara', 'Cinzel, serif', input.layerFonts)
   const arcTexts = posterArcLetters(input.predicate).map((l) => arcTextObject(l, arcFamily))
 
@@ -293,14 +353,15 @@ export const buildProtoPoster = (
   const nameFamily = posterFont('nama_anak', '"EB Garamond", serif', input.layerFonts)
   const layout = posterNameLayout(input.name, canvasMeasure(nameFamily))
   const nameText = new fabric.Textbox(layout.lines.join('\n'), {
-    left: 540, top: layout.lines.length > 1 ? 1073 : 1105, width: 700,
+    left: 540, top: layout.lines.length > 1 ? 1058 : 1100, width: 700,
     originX: 'center', textAlign: 'center', padding: 0,
     fontFamily: nameFamily, fontSize: layout.fontSize, fill: '#f2c94c',
-    lineHeight: 1.15, lockScalingFlip: true, lockRotation: true,
+    lineHeight: 1.08, lockScalingFlip: true, lockRotation: true,
   })
   ;(nameText as ProtoObject).__kind = 'nama'
 
-  // Data tersembunyi paritas master (hidden di PSD + editor).
+  // Data tersembunyi paritas master (hidden di PSD + editor). Tema
+  // ikut tersimpan di sini — poster resmi tidak menampilkan tema.
   const hiddenTexts: Record<string, fabric.Text> = {
     arcdef_predikat_juara: hiddenText(JSON.stringify(POSTER_ARC_DEF), 20, 20, 'Montserrat, sans-serif', 16),
     predikat_juara: hiddenText((input.predicate || '').toUpperCase(), 858, 1322, '"EB Garamond", serif', 24),
@@ -312,7 +373,8 @@ export const buildProtoPoster = (
   }
 
   const handle: ProtoPosterHandle = {
-    canvas, bgRect, artwork: artworkObjs, photo: null, photoId: null,
+    canvas, bgRect, artwork: artworkObjs, archObjs, plaqueObjs,
+    photo: null, photoId: null,
     arcTexts, judulLaksha, judulTuah, subjudul, nameText, hiddenTexts,
     layerOrder: [...POSTER_DEFAULT_ORDER],
     hiddenUnits: new Set(doc?.hiddenUnits ?? []),
@@ -332,12 +394,12 @@ export const buildProtoPoster = (
 export const posterUnitObjs = (h: ProtoPosterHandle, key: string): fabric.Object[] => {
   switch (key) {
     case 'bg_base': return h.artwork.bg_base ? [h.artwork.bg_base] : [h.bgRect]
-    case 'leaves': return ['leaves_tl', 'leaves_tr', 'leaves_bl', 'leaves_br'].flatMap((k) => (h.artwork[k] ? [h.artwork[k]] : []))
-    case 'deco': return ['deco_stars', 'deco_chevron'].flatMap((k) => (h.artwork[k] ? [h.artwork[k]] : []))
+    case 'leaves': return []
+    case 'deco': return []
     case 'photo': return h.photo ? [h.photo] : []
-    case 'frame_arch': return h.artwork.frame_arch ? [h.artwork.frame_arch] : []
+    case 'frame_arch': return h.archObjs
     case 'logo_lt': return h.artwork.logo_lt ? [h.artwork.logo_lt] : []
-    case 'plaque_nama': return h.artwork.plaque_nama ? [h.artwork.plaque_nama] : []
+    case 'plaque_nama': return h.plaqueObjs
     case 'arc': return h.arcTexts
     case 'judul': return [h.judulLaksha, h.judulTuah, h.subjudul]
     case 'nama': return [h.nameText]
@@ -469,7 +531,7 @@ export const setPosterName = (h: ProtoPosterHandle, name: string): void => {
   const layout = posterNameLayout(name, canvasMeasure(family))
   h.nameText.set({
     text: layout.lines.join('\n'), fontSize: layout.fontSize,
-    top: layout.lines.length > 1 ? 1073 : 1105,
+    top: layout.lines.length > 1 ? 1058 : 1100,
   })
   h.nameText.initDimensions()
   h.canvas.requestRenderAll()

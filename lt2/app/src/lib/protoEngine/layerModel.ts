@@ -10,7 +10,7 @@
 import { fabric } from 'fabric'
 import {
   FRAME_DEFAULT_ORDER, FRAME_PHOTO, applyDecor, applyFrameVariant, applyFrameVisibility, applyPhotoFilters,
-  clampFramePhoto, frameObjs, protoShadow, setFramePhoto, syncCanvasBg, type FilterState, type FrameVariantKey,
+  clampFramePhoto, fitFramePhoto, frameObjs, protoShadow, setFramePhoto, syncCanvasBg, type FilterState, type FrameVariantKey,
   type ProtoFrameHandle, type ProtoObject,
 } from './frameDesign'
 
@@ -72,7 +72,14 @@ export interface ProtoExtraState {
   customName?: string
 }
 
+/** Versi desain frame saat dokumen ditangkap. v14 = desain resmi
+ *  2026-12-20. Dokumen tanpa versi ini adalah dokumen desain lama
+ *  (Maroon/Pink) — restore-nya tidak boleh menimpa geometri v14. */
+export const FRAME_DESIGN_VERSION = 14
+
 export interface ProtoFrameDoc {
+  /** Versi desain (lihat FRAME_DESIGN_VERSION); kosong = dokumen lama. */
+  designVersion?: number
   variant: FrameVariantKey
   decor: { stars: boolean; inner: boolean }
   filters: FilterState
@@ -166,26 +173,26 @@ export const layerLabel = (h: ProtoFrameHandle, o: fabric.Object): string => {
   if (o === h.photo) return 'Foto'
   if (o === h.nameText) return 'Nama peserta'
   if (o === h.subText) return 'Nomor peserta'
-  if (o === h.title) return 'Judul'
-  if (o === h.titleSub) return 'Subjudul'
-  if (o === h.bandText) return 'Teks pita'
-  if (o === h.band) return 'Pita bawah'
+  if (o === h.title) return 'Judul Tuah'
+  if (o === h.titleSub) return 'PHOTO CONTEST'
+  if (o === h.bandText) return 'Teks pita Baby & Kids'
+  if (o === h.band) return 'Plakat nama'
   if (o === h.bgRect) return 'Latar'
-  // Panel info (sebelum fallback "Teks: …" generik).
+  // Kolom kanan terbuka v14 (sebelum fallback "Teks: …" generik).
   if (o === h.temaValue) return 'Tema lomba'
-  if (o === h.temaHeader) return 'Tema lomba (judul)'
-  if (o === h.hadiahList) return 'Hadiah pemenang'
-  if (o === h.hadiahHeader) return 'Hadiah pemenang (judul)'
+  if (o === h.temaHeader) return 'Event & usia'
+  if (o === h.hadiahList) return 'Hadiah utama'
+  if (o === h.hadiahHeader) return 'Best of the Best'
   if (o === h.biayaValue) return 'Biaya daftar'
-  if (o === h.biayaHeader) return 'Biaya daftar (judul)'
-  if (o === h.igValue) return 'Info IG'
-  if (o === h.igHeader) return 'Info IG (judul)'
-  // Kartu data/nomor (§B7).
-  if (o === h.dataUsia) return 'Usia'
-  if (o === h.dataDomisili) return 'Domisili'
-  if (o === h.dataHeader) return 'Judul data peserta'
-  if (o === h.dataNameLabel) return 'Label nama'
-  if (o === h.nomorHeader) return 'Judul nomor peserta'
+  if (o === h.biayaHeader) return 'Biaya daftar (label)'
+  if (o === h.igValue) return 'Info DM Instagram'
+  if (o === h.igHeader) return 'Piala + Piagam'
+  // Plakat nama + biodata v14.
+  if (o === h.dataUsia) return 'Biodata peserta'
+  if (o === h.dataDomisili) return 'Biodata (cadangan)'
+  if (o === h.dataHeader) return 'Hati plakat kiri'
+  if (o === h.dataNameLabel) return 'Hati plakat kanan'
+  if (o === h.nomorHeader) return 'Kategori peserta'
   const p = o as ProtoObject
   if (p.__kind === 'text') return `Teks: ${((o as fabric.Text).text || '').slice(0, 24)}`
   return p.__label || 'Stiker'
@@ -600,6 +607,7 @@ export const canMergeDown = (h: ProtoFrameHandle, o: fabric.Object | null | unde
 
 /** Snapshot dokumen (port capture prototipe). */
 export const captureFrameDoc = (h: ProtoFrameHandle): ProtoFrameDoc => ({
+  designVersion: FRAME_DESIGN_VERSION,
   variant: h.variantKey,
   decor: { stars: h.decor.stars, inner: h.decor.inner },
   filters: { ...h.filterState },
@@ -711,6 +719,58 @@ const applyFrameState = (h: ProtoFrameHandle, f: ProtoFrameDoc['frame'], vector:
 export const restoreFrameDoc = async (
   h: ProtoFrameHandle, snap: ProtoFrameDoc, deps: RestoreFrameDocDeps = {},
 ): Promise<void> => {
+  // Dokumen desain LAMA (sebelum v14 resmi): geometri/teks desainnya
+  // TIDAK diterapkan — itu akan menimpa plakat/kolom v14 dengan posisi
+  // Maroon/Pink lama dan merusak render. Yang dipertahankan hanya yang
+  // aman lintas desain: filter foto, nama layer kustom, ekstra
+  // pengguna (stiker/teks bebas, kanvas sama-sama 1254×1254), kunci
+  // unit, dan pilihan foto (dimuat ulang + cover-fit segar ke kotak
+  // v14, bukan transform lama).
+  if (snap.designVersion !== FRAME_DESIGN_VERSION) {
+    if (snap.names) h.customNames = { ...snap.names }
+    if (snap.filters) { h.filterState = { ...snap.filters }; applyPhotoFilters(h) }
+    for (const o of h.userStack.slice()) {
+      if (o !== h.photo && o !== h.nameText && o !== h.subText) h.canvas.remove(o)
+    }
+    const stack: fabric.Object[] = []
+    for (const entry of snap.stack ?? []) {
+      if (entry === 'photo') { if (h.photo) stack.push(h.photo) }
+      else if (entry === 'name') stack.push(h.nameText)
+      else if (entry === 'sub') stack.push(h.subText)
+      else {
+        if (entry.extra.kind === 'image' && !h.importedImages[entry.extra.imageId ?? '']) continue
+        const o = createExtra(h, entry.extra)
+        h.canvas.add(o)
+        stack.push(o)
+      }
+    }
+    if (!stack.includes(h.nameText)) stack.push(h.nameText)
+    if (!stack.includes(h.subText)) stack.push(h.subText)
+    h.userStack = stack
+    if (snap.photo?.id && snap.photo.id !== h.photoId && deps.loadPhoto) {
+      const img = await deps.loadPhoto(snap.photo.id)
+      if (img) {
+        setFramePhoto(h, img, snap.photo.id)
+        syncUserStack(h)
+        // Cover-fit segar ke kotak foto v14 (transform lama dibuang).
+        fitFramePhoto(h)
+        applyPhotoFilters(h)
+      }
+    }
+    const locked = new Set(snap.locked ?? [])
+    for (const k of h.layerOrder) {
+      const on = locked.has(k)
+      for (const o of unitObjs(h, k)) {
+        o.set({ lockMovementX: on, lockMovementY: on, lockScalingX: on, lockScalingY: on, lockRotation: on })
+      }
+    }
+    sanitizeOrder(h)
+    reorderStack(h)
+    h.canvas.discardActiveObject()
+    h.canvas.requestRenderAll()
+    syncCanvasBg(h)
+    return
+  }
   if (snap.clipFlags) {
     ;(h.nameText as ProtoObject).__maskFrame = !!snap.clipFlags.name.mask
     ;(h.nameText as ProtoObject).__clipBelow = !!snap.clipFlags.name.clip

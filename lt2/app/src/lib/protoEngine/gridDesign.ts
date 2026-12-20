@@ -1,25 +1,28 @@
 /**
- * Desain mesin prototipe Fase 3 Tahap B: Grid 20 Golden Ticket +
- * Grid 20 Voucher (1080×1350, 4×5 sel foto). Geometri, artwork, dan
- * teks dicerminkan dari master PSD lama (audit ag-psd 2026-12-11,
- * tools/fase3-grid20/INVENTARIS.md). Artwork raster diekstrak ke
- * public/templates/proto/grid-{golden,voucher}-*.png; grid_frames di
- * bawah foto, grid_badges (nomor 1–20 + hairline) di atas foto —
- * z-order master, memperbaiki badge yang tertutup foto di mesin lama.
+ * Desain RESMI Grid 20 Golden Ticket + Grid 20 Voucher (set resmi
+ * 2026-12-20 #3–4, bahasa desain §5): konsep tiket — tiket raksasa
+ * maroon tua trim emas tipis perforasi + takik sobekan + stub LT
+ * pale-gold, grid 4×5 kartu mini stub nomor maroon, floral mungil
+ * dua sudut, putih bersih. Voucher KEMBARAN PERSIS Golden Ticket,
+ * hanya teks voucher. Geometri persis generator resmi
+ * kerja/buat-03-v6.py + buat-04-v3.py (tiket miring -1°).
  *
- * Perbedaan sadar dari master/mesin lama:
- * - sel kosong menampilkan kartu + badge saja, BUKAN foto contoh master.
- * - foto persegi siku-siku seperti master (tanpa rim/radius tambahan
- *   warisan drawPsdPhoto mesin lama).
- * - subjudul menyebut event nyata ("EVENT KE-{n}"), tidak membeku
- *   "EVENT KE-1" untuk semua event.
+ * Artwork raster hanya plate latar floral + logo LT tint dari
+ * public/templates/resmi/ (plate-grid-1080x1350.png, lt-gold.png,
+ * lt-pale-gold.png); tiket/kartu/stub vektor Fabric. Loader
+ * render.ts mengambil dari templates/ + file ini.
+ *
+ * Token data asli: tema, event, judul predikat, 20 foto, 20 nomor
+ * peserta (nomors; kosong = urutan #001–#020). Contoh "Bintang
+ * Kecil" hanya pratinjau, tidak di-hardcode.
  */
 import { fabric } from 'fabric'
 import type { PhotoFit, TemplateType } from '../../types'
 import type { ProtoObject } from './frameDesign'
-import { fontStackForFamily } from './fonts'
 import {
-  awardTextLayout, type AwardArtworkDef, type AwardTextDef,
+  RESMI, PF, GV, decoObj, heartObj, sparkleObj, maroonGradient,
+  TICKET_STOPS, makeResmiText, displayNomor,
+  type AwardArtworkDef, type AwardTextDef,
 } from './awardDesign'
 
 export type GridType = 'GRID_20_GOLDEN_TICKET' | 'GRID_20_VOUCHER'
@@ -30,10 +33,12 @@ export interface GridInput {
   /** Foto per sel (maks 20); string kosong = sel kosong. */
   photoDataUrls?: string[]
   photoIds?: (string | null)[]
+  /** Nomor peserta per sel (maks 20); kosong = urutan #001–#020. */
+  nomors?: string[]
   /** Judul grid — nilai predikat_juara baris ("20 GOLDEN TICKET" / "20 JUARA TAMBAHAN"). */
   title: string
   tema?: string
-  /** Label event subjudul, mis. "Event Ke-3". */
+  /** Label event, mis. "Event Ke-5". */
   eventLabel?: string
   layerFonts?: Record<string, string>
   photoFits?: PhotoFit[]
@@ -51,6 +56,9 @@ export interface ProtoGridDoc {
 
 export interface GridCell { x: number; y: number; w: number; h: number }
 
+/** Def teks grid: sama AwardTextDef, value menerima GridInput. */
+export type GridTextDef = Omit<AwardTextDef, 'value'> & { value: (input: GridInput) => string }
+
 export interface GridDef {
   type: GridType
   width: number
@@ -59,27 +67,19 @@ export interface GridDef {
   defaultTitle: string
   cells: GridCell[]
   artwork: AwardArtworkDef[]
-  texts: AwardTextDef[]
+  texts: GridTextDef[]
   /** Unit layer bawah → atas (editor + PSD). */
   order: string[]
   unitLabels: Record<string, string>
 }
 
-const MAROON = '#7c1d3e'
-const INK = '#221b42'
-const CINZEL = 'Cinzel, serif'
-const GARAMOND = '"EB Garamond", serif'
-const MONTS = 'Montserrat, sans-serif'
-
-const art = (prefix: string, key: string, left: number, top: number, width: number, height: number, unit: string): AwardArtworkDef =>
-  ({ key, file: `${prefix}-${key}.png`, left, top, width, height, unit })
-
-const cellsFor = (y0: number, stepY: number, h: number): GridCell[] =>
-  Array.from({ length: 20 }, (_, i) => ({
-    x: [70, 315, 560, 805][i % 4],
-    y: y0 + Math.floor(i / 4) * stepY,
-    w: 205, h,
-  }))
+/** Kartu mini resmi: 232×154, foto 218×106 di inset 7, stub bawah. */
+export const GRID_CARD = { w: 232, h: 154, mx: 54, gapX: 18, gapY: 15, top: 472 }
+const cardX = (i: number): number => GRID_CARD.mx + (i % 4) * (GRID_CARD.w + GRID_CARD.gapX)
+const cardY = (i: number): number => GRID_CARD.top + Math.floor(i / 4) * (GRID_CARD.h + GRID_CARD.gapY)
+const cells: GridCell[] = Array.from({ length: 20 }, (_, i) => ({
+  x: cardX(i) + 7, y: cardY(i) + 7, w: 218, h: 106,
+}))
 
 export const gridCellRect = (type: GridType, index: number): GridCell =>
   GRID_DEFS[type].cells[Math.max(0, Math.min(19, index))]
@@ -88,64 +88,66 @@ export const gridCellRect = (type: GridType, index: number): GridCell =>
 export const gridPhotoLayerName = (index: number): string =>
   index === 0 ? 'foto' : `foto_${index + 1}`
 
-const subjudul = (jenis: string) => (i: GridInput): string => {
-  const label = (i.eventLabel ?? '').trim()
-  const n = /(\d+)\s*$/.exec(label)?.[1]
-  return `PEMENANG ${jenis} — EVENT KE-${n ?? '1'}`
+const eventNum = (i: GridInput): string =>
+  /(\d+)\s*$/.exec((i.eventLabel ?? '').trim())?.[1] ?? ''
+
+type T = GridTextDef
+const txt = (t: T): T => t
+
+const gridTexts = (voucher: boolean): T[] => [
+  txt({ key: 'judul_laksha', unit: 'judul', value: () => 'Laksha ', x: 540, top: 66, align: 'center', family: PF, size: 44, color: RESMI.gold, maxWidth: 260, minSize: 44 }),
+  txt({ key: 'judul_tuah', unit: 'judul', value: () => 'Tuah', x: 540, top: 66, align: 'center', family: PF, size: 44, color: RESMI.maroonTicket, maxWidth: 160, minSize: 44 }),
+  txt({ key: 'photo_contest', unit: 'judul', value: () => 'PHOTO CONTEST', x: 540, top: 112, align: 'center', family: PF, weight: 700, size: 15, color: RESMI.maroonTicket, maxWidth: 320, minSize: 15, spacingPx: 7 }),
+  txt({
+    key: 'subjudul_grid', unit: 'subjudul',
+    value: (i) => `PEMENANG ${voucher ? 'VOUCHER' : 'GOLDEN TICKET'}${eventNum(i) ? ` · EVENT KE-${eventNum(i)}` : ''}`,
+    x: 445, top: 200, align: 'center', family: PF, weight: 700, size: 24, color: RESMI.paleGold,
+    maxWidth: 700, minSize: 16, spacingPx: 3, shadowDy: 2,
+  }),
+  txt({
+    key: 'judul_grid', unit: 'judul',
+    value: (i) => i.title || (voucher ? '20 JUARA TAMBAHAN' : '20 GOLDEN TICKET'),
+    x: 445, top: 270, align: 'center', family: PF, size: voucher ? 62 : 68,
+    color: RESMI.paleGold, maxWidth: 700, minSize: 34, spacingPx: 2, shadowDy: 2,
+  }),
+  txt({
+    key: 'tema_event', unit: 'tema',
+    value: (i) => (voucher ? 'Voucher' : i.tema || ''),
+    x: 445, top: voucher ? 350 : 356, align: 'center', family: GV, size: voucher ? 92 : 76,
+    color: RESMI.paleGold, maxWidth: voucher ? 420 : 460, minSize: 40, strokeWidth: 2, shadowDy: 2,
+  }),
+  ...(voucher ? [txt({
+    key: 'label_tema', unit: 'tema',
+    value: (i) => (i.tema ? `TEMA ${i.tema.toUpperCase()}` : ''),
+    x: 445, top: 402, align: 'center' as const, family: PF, weight: 700, size: 16,
+    color: RESMI.paleGold, maxWidth: 520, minSize: 12, spacingPx: 4, shadowDy: 2,
+  })] : []),
+  txt({ key: 'stub_event', unit: 'subjudul', value: () => 'EVENT', x: 911, top: 354, align: 'center', family: PF, weight: 700, size: 27, color: RESMI.paleGold, maxWidth: 170, minSize: 27, spacingPx: 5, shadowDy: 2 }),
+  txt({ key: 'stub_event_n', unit: 'subjudul', value: (i) => (eventNum(i) ? `KE-${eventNum(i)}` : ''), x: 911, top: 390, align: 'center', family: PF, weight: 700, size: 34, color: RESMI.paleGold, maxWidth: 170, minSize: 34, spacingPx: 2, shadowDy: 2 }),
+]
+
+const gridArtwork: AwardArtworkDef[] = [
+  { key: 'bg_base', file: 'resmi/plate-grid-1080x1350.png', left: 0, top: 0, width: 1080, height: 1350, unit: 'bg_base' },
+  { key: 'logo_lt', file: 'resmi/lt-gold.png', left: 380, top: 36, width: 73, height: 58, unit: 'logo_lt' },
+  { key: 'logo_stub', file: 'resmi/lt-pale-gold.png', left: 851, top: 184, width: 121, height: 96, unit: 'subjudul' },
+]
+const ORDER = ['bg_base', 'logo_lt', 'tiket', 'grid_frames', 'photo', 'grid_badges', 'judul', 'tema', 'subjudul']
+const LABELS: Record<string, string> = {
+  bg_base: 'Latar floral', logo_lt: 'Logo LT', tiket: 'Tiket raksasa',
+  grid_frames: 'Kartu sel', photo: 'Foto pemenang', grid_badges: 'Stub nomor',
+  judul: 'Judul', tema: 'Tema', subjudul: 'Subjudul',
 }
 
 export const GRID_DEFS: Record<GridType, GridDef> = {
   GRID_20_GOLDEN_TICKET: {
-    type: 'GRID_20_GOLDEN_TICKET', width: 1080, height: 1350, bg: '#fffdf8', defaultTitle: '20 GOLDEN TICKET',
-    cells: cellsFor(280, 214, 178),
-    artwork: [
-      art('grid-golden', 'bg_base', 0, 0, 1080, 1350, 'bg_base'),
-      art('grid-golden', 'logo_lt', 508, 6, 63, 50, 'logo_lt'),
-      art('grid-golden', 'leaves_tl', 0, 0, 340, 300, 'leaves'),
-      art('grid-golden', 'leaves_tr', 740, 0, 340, 300, 'leaves'),
-      art('grid-golden', 'deco_stars', 20, 60, 1040, 1290, 'deco_stars'),
-      art('grid-golden', 'grid_frames', 60, 270, 960, 1054, 'grid_frames'),
-      art('grid-golden', 'deco_judul', 340, 122, 400, 20, 'deco'),
-      art('grid-golden', 'grid_badges', 60, 270, 960, 1054, 'grid_badges'),
-    ],
-    texts: [
-      { key: 'judul_grid', unit: 'judul', value: (i: GridInput) => i.title || '20 GOLDEN TICKET', x: 540, top: 62, align: 'center', family: CINZEL, size: 64, color: MAROON, maxWidth: 880, minSize: 34 },
-      { key: 'tema_event', unit: 'tema', value: (i: GridInput) => i.tema || 'Sadar Kamera', x: 540, top: 148, align: 'center', family: GARAMOND, size: 64, color: MAROON, maxWidth: 820, minSize: 34 },
-      { key: 'subjudul_grid', unit: 'subjudul', value: subjudul('GOLDEN TICKET'), x: 540, top: 222, align: 'center', family: MONTS, weight: 700, size: 22, color: INK, maxWidth: 900, minSize: 14 },
-    ] as unknown as AwardTextDef[],
-    order: ['bg_base', 'logo_lt', 'leaves', 'deco_stars', 'grid_frames', 'deco', 'photo', 'grid_badges', 'judul', 'tema', 'subjudul'],
-    unitLabels: {
-      bg_base: 'Latar', logo_lt: 'Logo LT', leaves: 'Daun emas', deco_stars: 'Bintang emas',
-      grid_frames: 'Kartu sel', deco: 'Dekorasi judul', photo: 'Foto pemenang',
-      grid_badges: 'Badge nomor', judul: 'Judul', tema: 'Tema', subjudul: 'Subjudul',
-    },
+    type: 'GRID_20_GOLDEN_TICKET', width: 1080, height: 1350, bg: RESMI.bg,
+    defaultTitle: '20 GOLDEN TICKET', cells, artwork: gridArtwork,
+    texts: gridTexts(false), order: ORDER, unitLabels: LABELS,
   },
   GRID_20_VOUCHER: {
-    type: 'GRID_20_VOUCHER', width: 1080, height: 1350, bg: '#fffdf8', defaultTitle: '20 JUARA TAMBAHAN',
-    cells: cellsFor(310, 206, 170),
-    artwork: [
-      art('grid-voucher', 'bg_base', 0, 0, 1080, 1350, 'bg_base'),
-      art('grid-voucher', 'logo_lt', 508, 6, 63, 50, 'logo_lt'),
-      art('grid-voucher', 'leaves_tl', 0, 0, 340, 300, 'leaves'),
-      art('grid-voucher', 'leaves_tr', 740, 0, 340, 300, 'leaves'),
-      art('grid-voucher', 'deco_stars', 20, 60, 1040, 1290, 'deco_stars'),
-      art('grid-voucher', 'grid_frames', 60, 300, 960, 1014, 'grid_frames'),
-      art('grid-voucher', 'pill_voucher', 420, 120, 240, 40, 'pill'),
-      art('grid-voucher', 'deco_sub', 340, 276, 400, 16, 'deco'),
-      art('grid-voucher', 'grid_badges', 60, 300, 960, 1014, 'grid_badges'),
-    ],
-    texts: [
-      { key: 'judul_grid', unit: 'judul', value: (i: GridInput) => i.title || '20 JUARA TAMBAHAN', x: 540, top: 62, align: 'center', family: CINZEL, size: 64, color: MAROON, maxWidth: 880, minSize: 34 },
-      { key: 'label_voucher', unit: 'judul', value: () => 'VOUCHER', x: 540, top: 129, align: 'center', family: CINZEL, size: 30, color: '#ffffff', maxWidth: 220, minSize: 18 },
-      { key: 'tema_event', unit: 'tema', value: (i: GridInput) => i.tema || 'Sadar Kamera', x: 540, top: 188, align: 'center', family: GARAMOND, size: 64, color: MAROON, maxWidth: 820, minSize: 34 },
-      { key: 'subjudul_grid', unit: 'subjudul', value: subjudul('VOUCHER'), x: 540, top: 256, align: 'center', family: MONTS, weight: 700, size: 22, color: INK, maxWidth: 900, minSize: 14 },
-    ] as unknown as AwardTextDef[],
-    order: ['bg_base', 'logo_lt', 'leaves', 'deco_stars', 'grid_frames', 'pill', 'deco', 'photo', 'grid_badges', 'judul', 'tema', 'subjudul'],
-    unitLabels: {
-      bg_base: 'Latar', logo_lt: 'Logo LT', leaves: 'Daun emas', deco_stars: 'Bintang emas',
-      grid_frames: 'Kartu sel', pill: 'Pill voucher', deco: 'Dekorasi subjudul', photo: 'Foto pemenang',
-      grid_badges: 'Badge nomor', judul: 'Judul', tema: 'Tema', subjudul: 'Subjudul',
-    },
+    type: 'GRID_20_VOUCHER', width: 1080, height: 1350, bg: RESMI.bg,
+    defaultTitle: '20 JUARA TAMBAHAN', cells, artwork: gridArtwork,
+    texts: gridTexts(true), order: ORDER, unitLabels: LABELS,
   },
 }
 
@@ -153,21 +155,79 @@ export const GRID_DEFS: Record<GridType, GridDef> = {
 export const gridTextUnits = (type: GridType): string[] =>
   [...new Set(GRID_DEFS[type].texts.map((t) => t.key))]
 
-const canvasMeasure = (family: string, weight: number) => (text: string, fontSize: number): number => {
-  try {
-    const c = document.createElement('canvas')
-    const ctx = c.getContext('2d')
-    if (!ctx) return text.length * fontSize * 0.46
-    ctx.font = `${weight} ${fontSize}px ${family}`
-    return ctx.measureText(text).width
-  } catch {
-    return text.length * fontSize * 0.46
-  }
+/** Tiket raksasa resmi: 944×288 di (68,142), stub mulai x=810, miring -1°. */
+export const TICKET = { x: 68, y: 142, w: 944, h: 288, stubX: 810, cx: 540, cy: 286, angle: -1 }
+
+/** Putar objek mengelilingi pusat tiket (kemiringan resmi -1°). */
+const rotateTicket = <O extends fabric.Object>(obj: O): O => {
+  const c = obj.getCenterPoint()
+  const rad = (TICKET.angle * Math.PI) / 180
+  const dx = c.x - TICKET.cx
+  const dy = c.y - TICKET.cy
+  const tx = TICKET.cx + dx * Math.cos(rad) - dy * Math.sin(rad)
+  const ty = TICKET.cy + dx * Math.sin(rad) + dy * Math.cos(rad)
+  ;(obj as fabric.Object).set({ angle: TICKET.angle, left: (obj.left ?? 0) + (tx - c.x), top: (obj.top ?? 0) + (ty - c.y) })
+  obj.setCoords()
+  return obj
 }
 
-const deco = <T extends fabric.Object>(obj: T): T => {
-  ;(obj as fabric.Object).set({ selectable: false, evented: false })
-  return obj
+/** Path tiket: rounded-rect + takik sobekan stub/sisi (generator). */
+const ticketPath = (): string => {
+  const { x, y, w, h, stubX } = TICKET
+  const r = 24
+  return [
+    `M ${x + r} ${y}`, `L ${stubX - 17} ${y}`, `A 17 17 0 0 0 ${stubX + 17} ${y}`,
+    `L ${x + w - r} ${y}`, `A ${r} ${r} 0 0 1 ${x + w} ${y + r}`,
+    `L ${x + w} ${y + h / 2 - 15}`, `A 15 15 0 0 0 ${x + w} ${y + h / 2 + 15}`,
+    `L ${x + w} ${y + h - r}`, `A ${r} ${r} 0 0 1 ${x + w - r} ${y + h}`,
+    `L ${stubX + 17} ${y + h}`, `A 17 17 0 0 0 ${stubX - 17} ${y + h}`,
+    `L ${x + r} ${y + h}`, `A ${r} ${r} 0 0 1 ${x} ${y + h - r}`,
+    `L ${x} ${y + h / 2 + 15}`, `A 15 15 0 0 0 ${x} ${y + h / 2 - 15}`,
+    `L ${x} ${y + r}`, `A ${r} ${r} 0 0 1 ${x + r} ${y}`, 'Z',
+  ].join(' ')
+}
+
+const buildTicketShapes = (voucher: boolean): fabric.Object[] => {
+  const { x, y, w, h, stubX } = TICKET
+  const body = decoObj(new fabric.Path(ticketPath(), {
+    fill: maroonGradient(w, h, TICKET_STOPS),
+    shadow: new fabric.Shadow({ color: 'rgba(96,8,24,.20)', blur: 14, offsetX: 4, offsetY: 16 }),
+  }))
+  const trim = (inset: number, stroke: string, width: number, opacity = 1): fabric.Rect =>
+    decoObj(new fabric.Rect({
+      left: x + inset, top: y + inset, width: w - inset * 2, height: h - inset * 2,
+      rx: 22 - inset / 2, ry: 22 - inset / 2, fill: 'transparent', stroke, strokeWidth: width, opacity,
+    }))
+  const perf = decoObj(new fabric.Line([stubX, y + 26, stubX, y + h - 20], {
+    stroke: 'rgba(243,216,148,.82)', strokeWidth: 3, strokeDashArray: [11, 11],
+  }))
+  const temaCy = voucher ? 350 : 356
+  const temaHeartX = voucher ? 185 : 252
+  return [
+    body, trim(3, RESMI.gold, 3), trim(16, 'rgba(243,216,148,.86)', 2), trim(23, RESMI.gold, 1, 0.59),
+    perf,
+    sparkleObj(x + 64, y + 64, 14, RESMI.paleGold, 0.94),
+    sparkleObj(stubX - 58, y + 240, 12, RESMI.paleGold, 0.9),
+    heartObj(445 - temaHeartX, temaCy, 13, RESMI.paleGold),
+    heartObj(445 + temaHeartX, temaCy, 13, RESMI.paleGold),
+    heartObj(911, y + 168, 15, RESMI.paleGold),
+  ].map((o) => rotateTicket(o))
+}
+
+/** Path stub kartu mini: maroon bawah + takik sisi di garis perforasi. */
+const stubPath = (x: number, y: number): string => {
+  const w = GRID_CARD.w
+  const top = y + 118
+  const py = y + 120
+  const bottom = y + GRID_CARD.h
+  const r = 17
+  return [
+    `M ${x} ${top}`, `L ${x + w} ${top}`, `L ${x + w} ${py - 9}`,
+    `A 9 9 0 0 0 ${x + w} ${py + 9}`,
+    `L ${x + w} ${bottom - r}`, `A ${r} ${r} 0 0 1 ${x + w - r} ${bottom}`,
+    `L ${x + r} ${bottom}`, `A ${r} ${r} 0 0 1 ${x} ${bottom - r}`,
+    `L ${x} ${py + 9}`, `A 9 9 0 0 0 ${x} ${py - 9}`, 'Z',
+  ].join(' ')
 }
 
 export interface ProtoGridHandle {
@@ -175,6 +235,8 @@ export interface ProtoGridHandle {
   def: GridDef
   bgRect: fabric.Rect
   artwork: Record<string, fabric.Image>
+  /** Bentuk vektor per unit (tiket/kartu/stub/bayangan teks). */
+  shapeObjs: Record<string, fabric.Object[]>
   /** Foto per sel (null = sel kosong). */
   photos: (fabric.Image | null)[]
   photoIds: (string | null)[]
@@ -185,21 +247,24 @@ export interface ProtoGridHandle {
   dispose: () => void
 }
 
-const makeText = (def: AwardTextDef, input: GridInput): fabric.Text => {
-  const override = input.layerFonts?.[def.key]
-  const family = override ? fontStackForFamily(override) : def.family
-  const value = (def.value as unknown as (i: GridInput) => string)(input)
-  const layout = awardTextLayout(def, value, canvasMeasure(family, def.weight ?? 400))
-  const t = new fabric.Text(layout.lines.join('\n'), {
-    left: def.x, top: def.top,
-    originX: def.align === 'center' ? 'center' : 'left',
-    textAlign: def.align,
-    fontFamily: family, fontSize: layout.fontSize, fontWeight: def.weight ?? 400,
-    fill: def.color, lineHeight: def.lineHeight ?? 1.16,
-    selectable: false, evented: false,
-  })
-  ;(t as ProtoObject).__kind = def.key
-  return t
+const TICKET_TEXT_KEYS = new Set(['subjudul_grid', 'judul_grid', 'tema_event', 'label_tema', 'stub_event', 'stub_event_n'])
+
+const makeGridText = (def: GridTextDef, input: GridInput): { main: fabric.Text; shadow: fabric.Text | null } => {
+  const value = def.value(input)
+  const main = makeResmiText(def as unknown as AwardTextDef, value, input.layerFonts)
+  let shadow: fabric.Text | null = null
+  if (def.shadowDy && value.trim()) {
+    shadow = makeResmiText(
+      { ...def, top: def.top + def.shadowDy, color: 'rgba(52,3,12,.75)', strokeWidth: def.strokeWidth } as unknown as AwardTextDef,
+      value, input.layerFonts,
+    )
+    ;(shadow as ProtoObject).__kind = `${def.key}_bayangan`
+  }
+  if (TICKET_TEXT_KEYS.has(def.key)) {
+    rotateTicket(main)
+    if (shadow) rotateTicket(shadow)
+  }
+  return { main, shadow }
 }
 
 export const buildProtoGrid = (
@@ -210,8 +275,9 @@ export const buildProtoGrid = (
   doc?: ProtoGridDoc,
 ): ProtoGridHandle => {
   const def = GRID_DEFS[type]
+  const voucher = type === 'GRID_20_VOUCHER'
   canvas.backgroundColor = def.bg
-  const bgRect = deco(new fabric.Rect({ left: 0, top: 0, width: def.width, height: def.height, fill: def.bg }))
+  const bgRect = decoObj(new fabric.Rect({ left: 0, top: 0, width: def.width, height: def.height, fill: def.bg }))
   ;(bgRect as ProtoObject).__kind = 'bg'
   canvas.add(bgRect)
   if (artwork.bg_base) bgRect.visible = false
@@ -229,13 +295,87 @@ export const buildProtoGrid = (
     artworkObjs[a.key] = img
     canvas.add(img)
   }
+  if (artworkObjs.logo_stub) rotateTicket(artworkObjs.logo_stub)
+
+  // Kartu mini: alas krem di bawah foto; stub+bingkai+nomor di atas foto.
+  const cardObjs: fabric.Object[] = []
+  const badgeObjs: fabric.Object[] = []
+  for (let i = 0; i < 20; i++) {
+    const x = cardX(i)
+    const y = cardY(i)
+    const card = decoObj(new fabric.Rect({
+      left: x, top: y, width: GRID_CARD.w, height: GRID_CARD.h, rx: 17, ry: 17,
+      fill: RESMI.bg,
+      shadow: new fabric.Shadow({ color: 'rgba(96,8,24,.16)', blur: 7, offsetX: 2, offsetY: 7 }),
+    }))
+    ;(card as ProtoObject).__kind = `kartu_${i + 1}`
+    cardObjs.push(card)
+    const stub = decoObj(new fabric.Path(stubPath(x, y), {
+      fill: maroonGradient(GRID_CARD.w, 36, TICKET_STOPS),
+    }))
+    ;(stub as ProtoObject).__kind = `stub_${i + 1}`
+    const outline = decoObj(new fabric.Rect({
+      left: x + 2, top: y + 2, width: GRID_CARD.w - 4, height: GRID_CARD.h - 4, rx: 16, ry: 16,
+      fill: 'transparent', stroke: RESMI.maroonTicket, strokeWidth: 3,
+    }))
+    const frame = decoObj(new fabric.Rect({
+      left: x + 6, top: y + 6, width: 220, height: 108, rx: 12, ry: 12,
+      fill: 'transparent', stroke: RESMI.maroonTicket, strokeWidth: 3,
+    }))
+    const frameInner = decoObj(new fabric.Rect({
+      left: x + 10, top: y + 10, width: 212, height: 100, rx: 9, ry: 9,
+      fill: 'transparent', stroke: 'rgba(243,216,148,.78)', strokeWidth: 1,
+    }))
+    const perf = decoObj(new fabric.Line([x + 14, y + 120, x + GRID_CARD.w - 12, y + 120], {
+      stroke: 'rgba(243,216,148,.86)', strokeWidth: 2, strokeDashArray: [8, 8],
+    }))
+    const nomor = displayNomor(input.nomors?.[i]) || `#${String(i + 1).padStart(3, '0')}`
+    const numText = new fabric.Text(nomor, {
+      left: x + GRID_CARD.w / 2, top: y + 139, originX: 'center', originY: 'center',
+      fontFamily: awardFontFor(input, 'nomor_peserta'), fontSize: 31, fontWeight: 400,
+      fill: RESMI.paleGold, selectable: false, evented: false,
+    })
+    ;(numText as ProtoObject).__kind = `nomor_${i + 1}`
+    badgeObjs.push(stub, outline, frame, frameInner, perf, numText,
+      heartObj(x + 34, y + 139, 9, RESMI.paleGold),
+      heartObj(x + GRID_CARD.w - 34, y + 139, 9, RESMI.paleGold))
+  }
+
+  const shapeObjs: Record<string, fabric.Object[]> = {
+    tiket: buildTicketShapes(voucher),
+    grid_frames: cardObjs,
+    grid_badges: badgeObjs,
+    judul: [], tema: [], subjudul: [],
+  }
+  for (const objs of Object.values(shapeObjs)) canvas.add(...objs)
+
   const texts: Record<string, fabric.Text> = {}
   for (const t of def.texts) {
-    texts[t.key] = makeText(t, input)
-    canvas.add(texts[t.key])
+    const { main, shadow } = makeGridText(t, input)
+    texts[t.key] = main
+    if (shadow) {
+      shapeObjs[t.unit].push(shadow)
+      canvas.add(shadow)
+    }
+    canvas.add(main)
   }
+  // Lockup horizontal: logo LT + Laksha Tuah rapat, tengah 540.
+  const laksha = texts.judul_laksha
+  const tuah = texts.judul_tuah
+  if (laksha && tuah) {
+    const w1 = (laksha.width ?? 0) + 44 * 0.28
+    const w2 = tuah.width ?? 0
+    const logoW = 73
+    const total = logoW + 16 + w1 + w2
+    const x0 = 540 - total / 2
+    if (artworkObjs.logo_lt) artworkObjs.logo_lt.set({ left: x0 })
+    laksha.set({ left: x0 + logoW + 16, originX: 'left' })
+    tuah.set({ left: x0 + logoW + 16 + w1, originX: 'left' })
+    laksha.setCoords(); tuah.setCoords()
+  }
+
   const handle: ProtoGridHandle = {
-    canvas, def, bgRect, artwork: artworkObjs,
+    canvas, def, bgRect, artwork: artworkObjs, shapeObjs,
     photos: Array.from({ length: 20 }, () => null),
     photoIds: Array.from({ length: 20 }, (_, i) => input.photoIds?.[i] ?? null),
     texts, layerOrder: [...def.order],
@@ -250,12 +390,16 @@ export const buildProtoGrid = (
   return handle
 }
 
+const awardFontFor = (input: GridInput, key: string): string =>
+  input.layerFonts?.[key] ? `'${input.layerFonts[key]}', serif` : PF
+
 export const gridUnitObjs = (h: ProtoGridHandle, key: string): fabric.Object[] => {
   if (key === 'bg_base') return h.artwork.bg_base ? [h.artwork.bg_base] : [h.bgRect]
   if (key === 'photo') return h.photos.filter((p): p is fabric.Image => !!p)
   const arts = h.def.artwork.filter((a) => a.unit === key).flatMap((a) => (h.artwork[a.key] ? [h.artwork[a.key]] : []))
-  const texts = h.def.texts.filter((t) => t.unit === key).map((t) => h.texts[t.key])
-  return [...arts, ...texts]
+  const shapes = h.shapeObjs[key] ?? []
+  const texts = h.def.texts.filter((t) => t.unit === key).map((t) => h.texts[t.key]).filter(Boolean)
+  return [...arts, ...shapes, ...texts]
 }
 
 export const applyGridLayerOrder = (h: ProtoGridHandle): void => {
@@ -272,28 +416,38 @@ export const applyGridLayerOrder = (h: ProtoGridHandle): void => {
 
 /** Ganti nilai teks live di editor (judul/tema): bangun ulang objeknya. */
 export const setGridText = (h: ProtoGridHandle, key: string, value: string): void => {
-  const def = h.def.texts.find((t) => t.key === key)
-  if (!def) return
   const nextInput = key === 'judul_grid' ? { ...h.input, title: value }
     : key === 'tema_event' ? { ...h.input, tema: value }
     : h.input
   h.input = nextInput
-  const old = h.texts[key]
-  const obj = makeText(def, nextInput)
-  h.canvas.remove(old)
-  h.texts[key] = obj
-  h.canvas.add(obj)
+  const keys = key === 'tema_event' ? ['tema_event', 'label_tema'] : [key]
+  for (const k of keys) {
+    const def = h.def.texts.find((t) => t.key === k)
+    if (!def) continue
+    const old = h.texts[k]
+    if (old) h.canvas.remove(old)
+    const shadows = (h.shapeObjs[def.unit] ?? []).filter((o) => (o as ProtoObject).__kind === `${k}_bayangan`)
+    for (const s of shadows) h.canvas.remove(s)
+    h.shapeObjs[def.unit] = (h.shapeObjs[def.unit] ?? []).filter((o) => !shadows.includes(o))
+    const { main, shadow } = makeGridText(def, nextInput)
+    h.texts[k] = main
+    if (shadow) {
+      h.shapeObjs[def.unit].push(shadow)
+      h.canvas.add(shadow)
+    }
+    h.canvas.add(main)
+  }
   applyGridLayerOrder(h)
 }
 
-// ---- Foto per sel (persegi siku-siku seperti master) ----
+// ---- Foto per sel (clip rounded-rect kartu mini, free-transform) ----
 
 export const GRID_MAX_ZOOM_PCT = 350
 
 export const makeGridClip = (cell: GridCell): fabric.Object =>
   new fabric.Rect({
     left: cell.x, top: cell.y, width: cell.w, height: cell.h,
-    absolutePositioned: true,
+    rx: 11, ry: 11, absolutePositioned: true,
   })
 
 export const styleGridPhoto = (h: ProtoGridHandle, index: number, img: fabric.Image): fabric.Image => {

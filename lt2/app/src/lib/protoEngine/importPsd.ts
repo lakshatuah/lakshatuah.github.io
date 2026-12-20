@@ -267,7 +267,7 @@ export const importPsdToFrame = async (
       importOrder.push('frame')
       continue
     }
-    if (name === 'Pita bawah') {
+    if (name === 'Pita bawah' || name === 'Plakat nama') {
       const bc = l.canvas ? solidColorOf(l.canvas) : null
       if (bc) h.band.set('fill', bc)
       h.band.visible = !l.hidden
@@ -279,24 +279,25 @@ export const importPsdToFrame = async (
       let target: fabric.Textbox | null = null
       if (name === 'Judul') target = h.title as unknown as fabric.Textbox
       else if (name === 'Subjudul') target = h.titleSub as unknown as fabric.Textbox
-      else if (name === 'Teks pita') target = h.bandText as unknown as fabric.Textbox
+      else if (name === 'Teks pita' || name === 'Teks pita Baby & Kids') target = h.bandText as unknown as fabric.Textbox
       else if (name === 'Nama peserta') target = h.nameText
       else if (name === 'Nomor peserta' || name === 'Keterangan') target = h.subText
       // Kartu data/nomor (§B7); 'Keterangan' = nama lama layer nomor.
-      else if (name === 'Usia') target = h.dataUsia
-      else if (name === 'Domisili') target = h.dataDomisili
-      else if (name === 'Judul data peserta') target = h.dataHeader
-      else if (name === 'Label nama') target = h.dataNameLabel
-      else if (name === 'Judul nomor peserta') target = h.nomorHeader
-      // Panel info (nama layer dari psdWriter layerLabel).
+      else if (name === 'Usia' || name === 'Biodata peserta') target = h.dataUsia
+      else if (name === 'Domisili' || name === 'Biodata (cadangan)') target = h.dataDomisili
+      else if (name === 'Judul data peserta' || name === 'Hati plakat kiri') target = h.dataHeader
+      else if (name === 'Label nama' || name === 'Hati plakat kanan') target = h.dataNameLabel
+      else if (name === 'Judul nomor peserta' || name === 'Kategori peserta') target = h.nomorHeader
+      // Panel info resmi v14 (nama layer dari psdWriter layerLabel);
+      // nama lama dipertahankan sebagai alias impor PSD lama.
       else if (name === 'Tema lomba') target = h.temaValue
-      else if (name === 'Tema lomba (judul)') target = h.temaHeader
-      else if (name === 'Hadiah pemenang') target = h.hadiahList
-      else if (name === 'Hadiah pemenang (judul)') target = h.hadiahHeader
+      else if (name === 'Tema lomba (judul)' || name === 'Event & usia') target = h.temaHeader
+      else if (name === 'Hadiah pemenang' || name === 'Hadiah utama') target = h.hadiahList
+      else if (name === 'Hadiah pemenang (judul)' || name === 'Best of the Best') target = h.hadiahHeader
       else if (name === 'Biaya daftar') target = h.biayaValue
-      else if (name === 'Biaya daftar (judul)') target = h.biayaHeader
-      else if (name === 'Info IG') target = h.igValue
-      else if (name === 'Info IG (judul)') target = h.igHeader
+      else if (name === 'Biaya daftar (judul)' || name === 'Biaya daftar (label)') target = h.biayaHeader
+      else if (name === 'Info IG' || name === 'Info DM Instagram') target = h.igValue
+      else if (name === 'Info IG (judul)' || name === 'Piala + Piagam') target = h.igHeader
       if (target) {
         applyTextTo(target, p)
         target.visible = !l.hidden

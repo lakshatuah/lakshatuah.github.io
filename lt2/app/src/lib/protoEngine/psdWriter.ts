@@ -341,8 +341,8 @@ export const buildProtoPsd = (h: ProtoFrameHandle, opts: BuildProtoPsdOpts = {})
       let tx: fabric.Object | null = null
       if (key === 'title') { nm = layerName(h, 'title', 'Judul'); tx = h.title }
       else if (key === 'titleSub') { nm = layerName(h, 'titleSub', 'Subjudul'); tx = h.titleSub }
-      else if (key === 'band') { nm = layerName(h, 'band', 'Pita bawah') }
-      else if (key === 'bandText') { nm = layerName(h, 'bandText', 'Teks pita'); tx = h.bandText }
+      else if (key === 'band') { nm = layerName(h, 'band', 'Plakat nama') }
+      else if (key === 'bandText') { nm = layerName(h, 'bandText', 'Teks pita Baby & Kids'); tx = h.bandText }
       else { nm = layerLabel(h, o); tx = isTextObj(o) ? o : null }
       pushLayer(nm, [o], tx)
     }
@@ -537,23 +537,14 @@ export const buildPosterPsd = (h: ProtoPosterHandle, opts: BuildProtoPsdOpts = {
 }
 
 
-/** Path bentuk foto award (lingkaran stiker / rounded-rect sertifikat). */
+/** Path bentuk foto award resmi: arch (setengah lingkaran atas +
+ *  badan persegi, geometri sama dengan clip Fabric awardDesign). */
 const awardPhotoPath = (
   ctx: NonNullable<ReturnType<CanvasLike['getContext']>>,
-  shape: 'circle' | 'roundedRect', x: number, y: number, w: number, h: number, radius = 0,
+  shape: 'arch', x: number, y: number, w: number, h: number, _radius = 0,
 ): void => {
-  ctx.beginPath()
-  if (shape === 'circle') {
-    ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2)
-  } else {
-    const r = Math.min(radius, w / 2, h / 2)
-    ctx.moveTo(x + r, y)
-    ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r)
-    ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r)
-    ctx.lineTo(x + r, y + h); ctx.arcTo(x, y + h, x, y + h - r, r)
-    ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r)
-  }
-  ctx.closePath()
+  void shape
+  archPath(ctx, x, y, w, h)
 }
 
 export const makeAwardMask = (h: ProtoAwardHandle, createCanvas: CreateCanvas): Layer['mask'] => {
@@ -677,14 +668,18 @@ export const buildAwardPsd = (h: ProtoAwardHandle, opts: BuildProtoPsdOpts = {})
   }, {}) as ArrayBuffer
 }
 
-/** Mask persegi sel grid (foto siku-siku seperti master). */
+/** Mask sel grid resmi: rounded-rect r11 (sama dengan clip Fabric
+ *  makeGridClip gridDesign). Hitam = sembunyi, putih = tampil. */
 export const makeGridMask = (h: ProtoGridHandle, index: number, createCanvas: CreateCanvas): Layer['mask'] => {
   const cell = h.def.cells[index]
   const maskCanvas = createCanvas(cell.w, cell.h)
   const mctx = maskCanvas.getContext('2d')
   if (mctx) {
-    ;(mctx as unknown as { fillStyle: string }).fillStyle = '#ffffff'
+    ;(mctx as unknown as { fillStyle: string }).fillStyle = '#000000'
     mctx.fillRect(0, 0, cell.w, cell.h)
+    ;(mctx as unknown as { fillStyle: string }).fillStyle = '#ffffff'
+    roundRectPath(mctx, 0, 0, cell.w, cell.h, 11)
+    mctx.fill()
   }
   return {
     canvas: maskCanvas as unknown as HTMLCanvasElement,
@@ -694,9 +689,9 @@ export const makeGridMask = (h: ProtoGridHandle, index: number, createCanvas: Cr
 }
 
 /**
- * Bangun PSD Grid 20 mesin prototipe (Fase 3 Tahap B): children mengikuti
- * layerOrder (cermin master), teks hidup + Txt2, tiap foto sel utuh
- * bernama master (foto, foto_2..foto_20) + mask persegi sel + clipping
+ * Bangun PSD Grid 20 mesin prototipe (desain resmi): children mengikuti
+ * layerOrder, teks hidup + Txt2, tiap foto sel utuh
+ * bernama foto, foto_2..foto_20 + mask rounded-rect r11 sel + clipping
  * ke foto_N_clip tepat di bawahnya. Sel kosong tanpa layer foto.
  * JANGAN klaim editable di Photopea/Procraft dari read-back.
  */
@@ -764,7 +759,8 @@ export const buildGridPsd = (h: ProtoGridHandle, opts: BuildProtoPsdOpts = {}): 
         const bctx = baseCanvas.getContext('2d')
         if (bctx) {
           ;(bctx as unknown as { fillStyle: string }).fillStyle = h.def.bg
-          bctx.fillRect(0, 0, cell.w, cell.h)
+          roundRectPath(bctx, 0, 0, cell.w, cell.h, 11)
+          bctx.fill()
         }
         layers.push({
           name: `${gridPhotoLayerName(index)}_clip`, left: cell.x, top: cell.y,
@@ -854,7 +850,11 @@ export const buildBannerPsd = (h: ProtoBannerHandle, opts: BuildProtoPsdOpts = {
     }
     for (const o of bannerUnitObjs(h, key)) {
       const name = (o as ProtoObject).__kind ?? key
-      const isText = h.def.texts.some((t) => t.key === name)
+      // h.textDefs = def teks yang BENAR-BENAR dibangun (daftar
+      // syarat/kriteria dinamis dari data event bisa beda dari
+      // def.texts statis) — teks dinamis itu harus ikut jadi layer
+      // teks hidup + Txt2, bukan raster polos.
+      const isText = h.textDefs.some((t) => t.key === name)
       // Teks kosong (mis. tanggal pengumuman belum ada) tidak ditulis.
       pushLayer(name, [o], isText ? o : null, unitHidden)
     }

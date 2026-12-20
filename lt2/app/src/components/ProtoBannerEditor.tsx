@@ -12,9 +12,9 @@ import {
 import { useStore } from '../store/store'
 import { Button, Input, Modal, useToast } from './ui'
 import { resolveEditDefaults, saveEditedDesign } from '../lib/designEdit'
-import { effectiveTemplate, TEMPLATE_LABELS } from '../lib/assetGenerator'
-import { bytesToDataUrl, enabledCategoriesOf, eventIg, getEvent, rupiah, totalPrizeCash } from '../lib/utils'
-import { formatTanggalSertifikat } from '../lib/protoEngine/generateAward'
+import { buildRowsDetailed, effectiveTemplate, TEMPLATE_LABELS } from '../lib/assetGenerator'
+import { bannerInputFromRow } from '../lib/protoEngine/generateBanner'
+import { bytesToDataUrl, getEvent } from '../lib/utils'
 import type { DesignEdit, GeneratedDesign } from '../types'
 import {
   BANNER_DEFS, applyBannerLayerOrder, bannerUnitObjs, isBannerType, setBannerTema,
@@ -98,21 +98,19 @@ export function ProtoBannerEditor({ design, onClose, onSaved }: ProtoBannerEdito
     let cancelled = false
     void (async () => {
       try {
+        // Input dari baris bersama (bannerInputFromRow) — token editor
+        // sama persis dengan generate: syarat/kriteria/hadiah/biaya/
+        // predikat/tanggal/IG dari data event asli.
         const prizes = state.prizes.filter((p) => p.eventId === design.eventId)
-        const totalCash = prizes.length ? totalPrizeCash(prizes, enabledCategoriesOf(event)) : 0
-        const harga = (trophyType: string) =>
-          event?.packages.find((p) => p.trophyType === trophyType && p.isActive !== false)?.price
-        const harga1 = harga('1_LEG')
-        const harga2 = harga('2_LEGS')
+        const { rows } = buildRowsDetailed(state, design.eventId, bannerType)
+        const row = rows[0] ?? {
+          key: bannerType, title: TEMPLATE_LABELS[bannerType],
+          values: { tema_event: event?.theme ?? '' }, photos: [],
+        }
+        const input = bannerInputFromRow(bannerType, row, { event: event ?? null, prizes }, template ?? undefined)
         const h = await createProtoBanner(el, bannerType, {
-          tema: initialEdit.textOverrides?.tema_event ?? event?.theme ?? '',
-          eventLabel: event ? `Event Ke-${event.eventNumber}` : undefined,
-          tanggal: formatTanggalSertifikat(event?.announcementDate),
-          ...(totalCash > 0 ? { hadiahNilai: rupiah(totalCash) } : {}),
-          ...(harga1 ? { harga1: rupiah(harga1) } : {}),
-          ...(harga2 ? { harga2: rupiah(harga2) } : {}),
-          ig: eventIg(event),
-          layerFonts: template?.layoutConfig?.layerFonts,
+          ...input,
+          tema: initialEdit.textOverrides?.tema_event ?? input.tema,
         }, { doc: initialEdit.protoBannerDoc })
         if (cancelled) { h.dispose(); return }
         handleRef.current = h

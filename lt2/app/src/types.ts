@@ -137,10 +137,9 @@ export interface LayoutConfig {
    *  Kelola Desain di Template Designer (mis. 'pink' → 'Pink Ceria').
    *  Tanpa override, nama bawaan dari registry yang dipakai. */
   designLabels?: Record<string, string>
-  /** Varian yang DISEMBUNYIKAN dari pemilih desain (fitur Kelola Desain).
-   *  Desain bawaan yang "dihapus" hanya disembunyikan — file master
-   *  tetap di bundle. Desain aktif yang disembunyikan otomatis fallback
-   *  ke desain default; minimal satu desain harus tetap terlihat. */
+  /** Desain upload yang DISEMBUNYIKAN dari pemilih (Kelola Desain).
+   *  Desain bawaan resmi tidak pernah bisa disembunyikan; desain upload
+   *  aktif yang disembunyikan otomatis fallback ke desain resmi. */
   hiddenDesigns?: string[]
   /** Desain hasil upload master PSD (Template Designer → "Upload Master
    *  PSD") untuk template ini. Didefinisikan di baris template event
@@ -149,9 +148,8 @@ export interface LayoutConfig {
    *  `lt2/app/public/templates/`, mapping layer, dan mesin yang
    *  memakainya (`master` — selalu jalur mesin lama, karena mesin baru
    *  dibangun dari kode dan tidak membaca master PSD).
-   *  Kelola Desain: rename/sembunyikan/pulihkan seperti desain bawaan,
-   *  plus HAPUS (file dihapus dari repo bila tidak dipakai template
-   *  lain; file master bawaan TIDAK pernah dihapus fisik). */
+   *  Kelola Desain: rename/sembunyikan/pulihkan, plus HAPUS (file
+   *  dihapus dari repo bila tidak dipakai template lain). */
   customDesigns?: CustomDesign[]
 }
 

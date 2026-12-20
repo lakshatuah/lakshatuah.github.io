@@ -8,7 +8,7 @@ import { GeneratedResults } from '../../components/GeneratedResults'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
 import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { buildRowsDetailed, downloadAllZip, downloadTypeZip, effectiveTemplate, generateType, templateHasMaster, TEMPLATE_LABELS } from '../../lib/assetGenerator'
-import { designLabelForTemplate, designsForType, isBundledAssetKey } from '../../assets/masterPsd'
+import { designForTemplate, designLabelForTemplate } from '../../assets/masterPsd'
 import { getEvent } from '../../lib/utils'
 import { isAwardType } from '../../lib/protoEngine/awardDesign'
 import { isGridType } from '../../lib/protoEngine/gridDesign'
@@ -53,10 +53,9 @@ export function AsetSemua() {
     && (filterType === 'ALL' || d.templateType === filterType),
   )
 
-  // Baris template efektif: baris tersimpan bila ada, bila belum ada tapi
-  // jenisnya punya master bawaan (Route A) dipakai baris sintetis — event
-  // lama yang dibuat sebelum jenis itu didaftarkan tetap bisa generate
-  // tanpa Owner memasang dulu di Template Designer.
+  // Baris template efektif: baris tersimpan bila ada; bila belum ada
+  // dipakai baris sintetis desain resmi — event lama tetap bisa
+  // generate tanpa Owner memasang dulu di Template Designer.
   const types = useMemo(() => TYPES.map((type) => {
     const template = effectiveTemplate(event, type)
     // Alasan baris dilewati ikut dihitung supaya kartu bisa menjelaskan
@@ -68,7 +67,7 @@ export function AsetSemua() {
 
   const runType = async (type: TemplateType) => {
     const template = effectiveTemplate(event, type)
-    // Route A: master bawaan di situs sudah cukup — tidak wajib upload dulu.
+    // Desain resmi selalu bisa generate — tidak wajib upload dulu.
     if (!template || !templateHasMaster(template)) { toast(`${TEMPLATE_LABELS[type]}: template belum tersedia.`, 'error'); return }
     // A1: foto di-resolve dulu (mode GAS: rawPhotoUrl kosong).
     const resolvedRegs = await resolveRegistrationPhotos(state.registrations.filter((r) => r.eventId === eventId))
@@ -200,7 +199,7 @@ export function AsetSemua() {
             <div key={item.type} className="flex flex-col gap-2 rounded-xl border border-slate-100 p-3 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-slate-800">{TEMPLATE_LABELS[item.type]}</p>
-                <p className="text-[11px] text-slate-400">{item.rows} aset · {item.template ? (item.template.photopea?.assetKey ? (isBundledAssetKey(item.template.photopea.assetKey) ? 'master bawaan' : 'master siap') : 'master bawaan') : 'master belum tersedia'}{designsForType(item.type, item.template?.layoutConfig).length > 1 && item.template ? ` · Desain: ${designLabelForTemplate(item.template)}` : ''}</p>
+                <p className="text-[11px] text-slate-400">{item.rows} aset · {item.template ? (designForTemplate(item.template)?.custom ? 'master upload siap' : 'desain resmi') : 'template belum tersedia'}{item.template ? ` · Desain: ${designLabelForTemplate(item.template)}` : ''}</p>
                 {item.skipped.length > 0 && (
                   <p className="mt-0.5 text-[11px] leading-snug text-amber-700">
                     Dilewati: {item.skipped.map((s) => s.reason).join(' ')}

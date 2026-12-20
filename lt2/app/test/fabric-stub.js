@@ -107,6 +107,27 @@ class TextboxStub extends TextStub {
     this.padding = opts.padding || 0
     this.initDimensions()
   }
+  initDimensions() {
+    // Tiru wrap kata Fabric secukupnya: lebar karakter 0,46 × fontSize
+    // (faktor estimasi stub yang sama) + charSpacing per karakter.
+    // Tanpa ini fitTextToOneLine tidak pernah melihat teks meluber.
+    const charW = (this.fontSize || 16) * 0.46 + ((this.charSpacing || 0) / 1000) * (this.fontSize || 16)
+    const maxW = Math.max(1, (this.width || 440) - (this.padding || 0) * 2)
+    const lines = []
+    for (const para of String(this.text || '').split('\n')) {
+      const words = para.split(/\s+/).filter(Boolean)
+      if (!words.length) { lines.push(''); continue }
+      let cur = ''
+      for (const word of words) {
+        const next = cur ? `${cur} ${word}` : word
+        if (cur && next.length * charW > maxW) { lines.push(cur); cur = word } else cur = next
+      }
+      if (cur) lines.push(cur)
+    }
+    this.textLines = lines.length ? lines : ['']
+    this.height = (this.fontSize || 16) * (this.lineHeight || 1.16) * this.textLines.length
+    return this
+  }
 }
 
 class ImageStub extends BaseStub {
@@ -126,6 +147,10 @@ class ImageStub extends BaseStub {
 // fromURL: data URL SVG diurai width/height-nya (foto contoh test 600x750);
 // format lain → 600x750 (ukuran foto uji standar).
 ImageStub.fromURL = function (url, callback) {
+  if (String(url).includes('BROKEN')) {
+    if (typeof callback === 'function') callback(null)
+    return null
+  }
   let w = 600, h = 750
   try {
     const text = decodeURIComponent(String(url).split(',').slice(1).join(','))
@@ -139,6 +164,25 @@ ImageStub.fromURL = function (url, callback) {
 
 class ShadowStub {
   constructor(opts = {}) { Object.assign(this, opts) }
+}
+
+// Gradient desain resmi (plakat maroon): stub menyimpan definisinya.
+class GradientStub {
+  constructor(opts = {}) { Object.assign(this, opts); this.type = 'linear' }
+}
+
+class LineStub extends BaseStub {
+  constructor(points = [], opts = {}) {
+    super(opts)
+    this.type = 'line'
+    this.points = points
+    if (points.length >= 4) {
+      this.left = Math.min(points[0], points[2])
+      this.top = Math.min(points[1], points[3])
+      this.width = Math.abs(points[2] - points[0])
+      this.height = Math.abs(points[3] - points[1])
+    }
+  }
 }
 
 class PointStub {
@@ -158,9 +202,76 @@ class PolygonStub extends BaseStub {
   constructor(points = [], opts = {}) {
     super(opts)
     this.points = points
+    if (points.length) {
+      const xs = points.map((p) => p.x || 0)
+      const ys = points.map((p) => p.y || 0)
+      if (!this.width) this.width = Math.max(...xs) - Math.min(...xs)
+      if (!this.height) this.height = Math.max(...ys) - Math.min(...ys)
+    }
   }
 }
-class PathStub extends BaseStub {}
+class PathStub extends BaseStub {
+  constructor(path = '', opts = {}) {
+    super(opts)
+    this.type = 'path'
+    this.path = path
+    // Batas dari koordinat absolut path (M/L/H/V/A/C/Q): cukup untuk
+    // rasterisasi stub writer PSD — plakat nama tidak boleh hilang
+    // hanya karena stub tidak tahu ukuran path-nya.
+    const pts = []
+    const tokens = String(path).match(/[MLHVACQZmlhvacaqz]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || []
+    let i = 0
+    let cmd = ''
+    let cx = 0
+    let cy = 0
+    const num = () => Number(tokens[i++])
+    while (i < tokens.length) {
+      if (/^[A-Za-z]$/.test(tokens[i])) cmd = tokens[i++]
+      if (!cmd || cmd === 'Z' || cmd === 'z') continue
+      const rel = cmd === cmd.toLowerCase()
+      const C = cmd.toUpperCase()
+      if (C === 'M' || C === 'L') {
+        let x = num(); let y = num()
+        if (rel) { x += cx; y += cy }
+        cx = x; cy = y; pts.push([x, y])
+        if (C === 'M') cmd = rel ? 'l' : 'L'
+      } else if (C === 'H') {
+        let x = num(); if (rel) x += cx
+        cx = x; pts.push([cx, cy])
+      } else if (C === 'V') {
+        let y = num(); if (rel) y += cy
+        cy = y; pts.push([cx, cy])
+      } else if (C === 'A') {
+        num(); num(); num(); num(); num()
+        let x = num(); let y = num()
+        if (rel) { x += cx; y += cy }
+        cx = x; cy = y; pts.push([x, y])
+      } else if (C === 'C') {
+        for (let k = 0; k < 3; k++) {
+          let x = num(); let y = num()
+          if (rel) { x += cx; y += cy }
+          pts.push([x, y])
+          if (k === 2) { cx = x; cy = y }
+        }
+      } else if (C === 'Q') {
+        for (let k = 0; k < 2; k++) {
+          let x = num(); let y = num()
+          if (rel) { x += cx; y += cy }
+          pts.push([x, y])
+          if (k === 1) { cx = x; cy = y }
+        }
+      } else break
+    }
+    if (pts.length) {
+      const xs = pts.map((p) => p[0])
+      const ys = pts.map((p) => p[1])
+      if (!opts.left) this.left = Math.min(...xs)
+      if (!opts.top) this.top = Math.min(...ys)
+      if (!this.width) this.width = Math.max(...xs) - Math.min(...xs)
+      if (!this.height) this.height = Math.max(...ys) - Math.min(...ys)
+    }
+  }
+}
 
 // Filter stub: konstruktor menerima opsi, tanpa efek raster.
 class FilterStub {
@@ -175,6 +286,7 @@ const filters = {
 }
 
 let lastCanvas = null
+let allCanvases = []
 
 // Rect (x,y,w,h) satu objek dalam koordinat kanvas 2x, dipotong clipPath.
 // w/h dihitung dalam unit kanvas dulu, baru dikali mult — jangan kalikan
@@ -212,6 +324,7 @@ class CanvasStub {
     this.__active = null
     this.__zoom = 1
     lastCanvas = this
+    allCanvases.push(this)
   }
   setWidth(w) { this.width = w; return this }
   setHeight(h) { this.height = h; return this }
@@ -224,8 +337,8 @@ class CanvasStub {
   getHeight() { return this.height }
   setZoom(z) { this.__zoom = z; return this }
   getZoom() { return this.__zoom }
-  add(obj) { this.__objects.push(obj); return this }
-  remove(obj) { this.__objects = this.__objects.filter((o) => o !== obj); return this }
+  add(...objs) { this.__objects.push(...objs.filter(Boolean)); return this }
+  remove(...objs) { this.__objects = this.__objects.filter((o) => !objs.includes(o)); return this }
   getObjects() { return this.__objects.slice() }
   clear() { this.__objects = []; return this }
   moveTo(obj, index) {
@@ -246,7 +359,7 @@ class CanvasStub {
   discardActiveObject() { this.__active = null; return this }
   requestRenderAll() { return this }
   renderAll() { return this }
-  dispose() { this.__objects = []; this.__handlers = {}; return this }
+  dispose() { this.__disposed = true; this.__handlers = {}; return this }
   getElement() { return this.el }
   toDataURL() { return 'data:image/png;base64,AAAA' }
   // Simulasi raster: kanvas 2D tiruan yang getImageData-nya menghitung
@@ -255,6 +368,9 @@ class CanvasStub {
     const canvas = this
     const width = Math.round((this.width || 0) * mult)
     const height = Math.round((this.height || 0) * mult)
+    this.__lastExportWidth = width
+    this.__lastExportHeight = height
+    this.__lastExportMult = mult
     const rects = this.__objects
       .filter((o) => o.visible !== false)
       .map((o) => objectRects(o, mult))
@@ -306,9 +422,13 @@ export const fabric = {
   Polygon: PolygonStub,
   Path: PathStub,
   Shadow: ShadowStub,
+  Gradient: GradientStub,
+  Line: LineStub,
   Point: PointStub,
   version: '5.3.0-stub',
 }
 /** Kanvas terakhir yang dibuat (untuk test: memicu event gestur secara manual). */
 export const __lastCanvas = () => lastCanvas
 export const __resetLastCanvas = () => { lastCanvas = null }
+export const __canvases = () => allCanvases.slice()
+export const __resetCanvases = () => { allCanvases = []; lastCanvas = null }

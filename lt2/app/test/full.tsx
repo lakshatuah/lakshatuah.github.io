@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { readPsd, initializeCanvas } from 'ag-psd'
+import { readPsd, writePsd, initializeCanvas } from 'ag-psd'
 import { renderToString } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { ReactElement } from 'react'
@@ -46,7 +46,7 @@ import { applyGasHydration, applyServerPhotoIds, buildPackageIdMap, buildReverse
 import { clearPhotoCache, fetchPhotoDataUrl, fetchPhotoDataUrlTimed, fetchTestimonialMediaDataUrl, PHOTO_LOAD_TIMEOUT_MS, PHOTO_MAX_CONCURRENT, PHOTO_CACHE_TTL_MS, planPhotoCacheEviction, resetPhotoMemoryCache, setPhotoCacheBackendForTest } from '../src/lib/gasPhoto'
 import { scheduleHeavyChunkPrefetch, shouldPrefetchHeavyChunks } from '../src/lib/prefetch'
 import { buildParticipantCaption, getCaptionCatalog, getSopPosters } from '../src/lib/publication'
-import { renderTemplate, renderGrid20, downloadZip, generateTemplateGuide, withDpi, readPngDpi, splitZipParts, renderTemplateDetailed, renderGrid20Detailed, isGenericFallbackTemplate, GENERIC_FALLBACK_LABEL, boxToPx, clearBundledMasterBytesCache } from '../src/lib/canvasEngine'
+import { renderTemplate, renderGrid20, downloadZip, generateTemplateGuide, withDpi, readPngDpi, splitZipParts, renderTemplateDetailed, renderGrid20Detailed, isGenericFallbackTemplate, GENERIC_FALLBACK_LABEL, boxToPx } from '../src/lib/canvasEngine'
 import { saveArtwork, resolveArtwork, saveGeneratedDesignMeta, loadGeneratedDesignMeta, removeGeneratedDesignMeta, cleanupOrphanArtwork, listArtworkKeys, LOCAL_ONLY_GENERATED_LABEL } from '../src/lib/assetStore'
 import { recordAssetEvent, readAssetAuditLog, clearAssetAuditLog } from '../src/lib/assetAudit'
 import { buildFinance, catalogUsage, costItemTotal, effectiveCostItemTotal, prizeCatalogCost } from '../src/lib/finance'
@@ -74,7 +74,7 @@ import { archiveKindAllowed, archiveSettingKey, ARCHIVE_KIND_LABELS } from '../s
 import * as fabricModule from 'fabric'
 import { buildProtoFrame, applyFrameVariant, setFramePhoto, fitFramePhoto, minZoomPctFor, setPhotoZoomPct, photoZoomPct, fitTextToOneLine } from '../src/lib/protoEngine/frameDesign'
 import { buildProtoPsd } from '../src/lib/protoEngine/psdWriter'
-import { loadPhotoImage, createProtoFrame, minZoomForPhoto, previewExportScale, photoFitToTransform } from '../src/lib/protoEngine/render'
+import { loadPhotoImage, createProtoFrame, minZoomForPhoto, previewExportScale, photoFitToTransform, clearArtworkCache } from '../src/lib/protoEngine/render'
 import { importPsdToFrame } from '../src/lib/protoEngine/importPsd'
 import { formatPrizeLines, infoDisplayValue, makeFrameInfo } from '../src/lib/protoEngine/frameInfo'
 import { frameInputFromRow } from '../src/lib/protoEngine/generateFrame'
@@ -93,7 +93,7 @@ import { bannerInputFromRow } from '../src/lib/protoEngine/generateBanner'
 import { layerLabel, moveUnit, canMoveUnit, sanitizeOrder, mergeOrder, reorderStack, unitObjs } from '../src/lib/protoEngine/layerModel'
 import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
 import { BUILTIN_FONT_FILES, detectStyleFromFileName, detectVariableFont, detectWeightFromFileName, fontFamilyError, fontFileNameFor, fontPagesUrl, fontStackFor, countFontFamilies, fontUsageByFamily, formatFontBytes, genericFallbackForFamily, normalizeFamilyName, registryFamilies, resolveRegistryFamily, suggestFamilyName, validateFontFile } from '../src/lib/fonts'
-import { BUNDLED_MASTER_FILES, MASTER_PSD_DEFAULT_LAYERS, bundledAssetKey, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
 import { makeDefaultPreset, DEFAULT_ENABLED_CATEGORIES } from '../src/lib/defaultPreset'
 import { normalizePaymentMethodType, paymentMethodTypeLabel } from '../src/lib/paymentMethod'
 import { costItemToGasRow, mapGasCostItemToLocal, mapGasPaymentMethodToLocal } from '../src/lib/gasMap'
@@ -148,6 +148,19 @@ const memory = new Map<string, string>()
   setItem: (k: string, v: string) => memory.set(k, String(v)),
   removeItem: (k: string) => memory.delete(k),
   clear: () => memory.clear(),
+}
+
+// Fetch default test: artwork resmi dari public/templates/resmi/
+// dilayani dari berkas repo (Node tidak bisa fetch URL relatif).
+// Test yang butuh perilaku lain menimpa fetch lalu memulihkannya ke sini.
+;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
+  const u = String(url)
+  const resmi = u.match(/templates\/(resmi\/[a-z0-9-]+\.png)/)
+  if (resmi) {
+    const bytes = readFileSync(`public/templates/${resmi[1]}`)
+    return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+  }
+  return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0), json: async () => ({ ok: false }) }
 }
 
 let passed = 0
@@ -1381,7 +1394,7 @@ test('live-edit: saveEditedDesign mengganti desain lama (varian sama, edit tersi
     assert.notEqual(after[0].id, old.id, 'desain pengganti harus id baru')
     assert.deepEqual(after[0].edit?.photoFit, { dx: 0.2, dy: 0, zoom: 1.5 })
     assert.equal(after[0].edit?.designId, 'pink')
-    assert.equal(after[0].designId, 'pink', 'varian desain pengganti harus Pink')
+    assert.equal(after[0].designId, 'resmi', 'designId lama Pink harus ternormalisasi ke desain resmi')
     assert.equal(await resolveArtwork(oldPngKey), undefined, 'blob PNG lama harus terhapus')
     assert.ok(readAssetAuditLog().some((e) => e.action === 'EDIT_DESAIN'), 'jejak audit EDIT_DESAIN harus tercatat')
   })
@@ -1510,7 +1523,7 @@ test('live-edit: editor menampilkan kanvas prototipe dan Simpan mengganti desain
     }
   })
 })
-test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan Maroon aktif)', async () => {
+test('live-edit: editor desain resmi — tanpa picker varian, dibuka ulang tetap resmi + zoom tersimpan', async () => {
   await withMasterFetch(async () => {
     resetDemoWithMasters()
     const cinta = store.state.registrations.find((r) => r.childFullName === 'Cinta Aulia')!
@@ -1547,16 +1560,12 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
         )
       })
       const canvas = await waitEditorPreview(r, 15000)
-      assert.equal(bandFillOf(canvas), '#6d1220', 'pita awal harus Maroon')
-      // Ganti varian Maroon → Pink di tab Frame.
+      assert.equal(bandFillOf(canvas), '#6A0A1A', 'plakat nama harus maroon resmi')
+      // Satu desain resmi: tidak ada picker varian Maroon/Pink lagi.
       await clickEditorTab(r, 'Frame')
-      const pinkBtn = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).trim() === 'Pink')
-      assert.ok(pinkBtn, 'tombol varian Pink harus ada')
-      await act(async () => {
-        pinkBtn.props.onClick()
-        await new Promise((resolve) => setTimeout(resolve, 300))
-      })
-      assert.equal(bandFillOf(canvas), '#d96b8f', 'pita harus jadi Pink setelah ganti varian')
+      const variantBtns = r.root.findAllByType('button').filter((b: any) => ['Pink', 'Maroon'].includes(flatText(b.props.children).trim()))
+      assert.equal(variantBtns.length, 0, 'picker varian Maroon/Pink harus sudah dibuang')
+      assert.equal(bandFillOf(canvas), '#6A0A1A', 'plakat tetap maroon resmi')
       // Zoom 200% di tab Foto.
       await clickEditorTab(r, 'Foto')
       const zoomInput = r.root.findAllByType('input').find((i: any) => i.props['aria-label'] === 'Zoom foto')
@@ -1566,7 +1575,7 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
         await new Promise((resolve) => setTimeout(resolve, 300))
       })
       assert.equal(zoomOf(r), 200, 'zoom harus 200% setelah slider digeser')
-      // Simpan → desain pengganti harus Pink.
+      // Simpan → desain pengganti tetap desain resmi.
       const saveBtn = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan'))
       assert.ok(saveBtn, 'tombol Simpan harus ada')
       await act(async () => {
@@ -1575,11 +1584,11 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
       })
       const saved = (innerStore!.state.generatedDesigns ?? []).filter((d) => d.templateType === 'PARTICIPANT_FRAME' && d.registrationId === cinta.id && d.variant === design.variant)
       assert.equal(saved.length, 1, 'varian yang sama harus tinggal satu desain')
-      assert.equal(saved[0].designId, 'pink', 'hasil simpan pertama harus Pink')
+      assert.equal(saved[0].designId, 'resmi', 'hasil simpan pertama harus desain resmi')
       assert.equal(saved[0].edit?.photoFit?.zoom, 2, 'zoom 200% harus tersimpan')
       assert.ok(saved[0].edit?.protoDoc, 'dokumen layer harus tersimpan')
       await waitSavedPsd(saved[0].id)
-      // Buka ULANG editor pada desain Pink tersimpan.
+      // Buka ULANG editor pada desain resmi tersimpan.
       memory.set('laksha-tuah-studio-v1', JSON.stringify(innerStore!.state))
       const reopened = (innerStore!.state.generatedDesigns ?? []).find((d) => d.id === saved[0].id)!
       act(() => { r.unmount() })
@@ -1592,10 +1601,10 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
         )
       })
       const canvas2 = await waitEditorPreview(r, 15000)
-      assert.equal(bandFillOf(canvas2), '#d96b8f', 'dibuka ulang: pita harus tetap Pink (bukan Maroon aktif)')
+      assert.equal(bandFillOf(canvas2), '#6A0A1A', 'dibuka ulang: plakat tetap maroon resmi')
       await clickEditorTab(r, 'Foto')
       assert.equal(zoomOf(r), 200, 'dibuka ulang: zoom harus tetap 200%')
-      // Simpan ulang tanpa perubahan TIDAK boleh mengembalikan ke Maroon.
+      // Simpan ulang tanpa perubahan tetap desain resmi.
       const saveBtn2 = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan'))
       assert.ok(saveBtn2, 'tombol Simpan harus ada saat dibuka ulang')
       await act(async () => {
@@ -1604,7 +1613,7 @@ test('live-edit: editor dibuka ulang pada desain Pink memakai varian Pink (bukan
       })
       const afterResave = (innerStore!.state.generatedDesigns ?? []).filter((d) => d.templateType === 'PARTICIPANT_FRAME' && d.registrationId === cinta.id && d.variant === design.variant)
       assert.equal(afterResave.length, 1, 'varian yang sama harus tinggal satu desain setelah simpan ulang')
-      assert.equal(afterResave[0].designId, 'pink', 'simpan ulang tanpa perubahan harus tetap Pink (bukan kembali ke Maroon)')
+      assert.equal(afterResave[0].designId, 'resmi', 'simpan ulang tanpa perubahan harus tetap resmi')
       await waitSavedPsd(afterResave[0].id)
     } finally {
       if (r) act(() => { r.unmount() })
@@ -1673,20 +1682,29 @@ test('fabric-fusion: editor menampilkan kanvas prototipe dan slider zoom memakai
       const photo = canvas.getObjects().find((o: any) => o.__kind === 'photo')
       assert.ok(photo, 'foto harus ada di kanvas')
       await clickEditorTab(r, 'Foto')
-      // Foto stub 600x750 di kotak Pink 525x657 (kanvas 1254×1254) → lantai
-      // 100%: aspek foto (0,8) praktis sama dengan aspek kotak (525/657 =
-      // 0,799), jadi foto sudah terlihat utuh tepat saat menutupi kotak.
+      // Foto stub 600x750 di kotak resmi 622x906: lantai = contain/cover
+      // = min(622/600, 906/750) / max(622/600, 906/750) ≈ 86%. Zoom awal
+      // cover-fit 100%, jadi minus masih aktif sampai lantai 86%.
+      const expectedMin = Math.round((Math.min(622 / 600, 906 / 750) / Math.max(622 / 600, 906 / 750)) * 100)
+      assert.equal(expectedMin, 86)
       const deadline = Date.now() + 15000
       for (;;) {
         const z = zoomSlider()
-        if (z && z.props.min === 100) break
-        if (Date.now() > deadline) throw new Error(`slider zoom tidak kunjung memakai lantai 100 (min=${z?.props.min})`)
+        if (z && z.props.min === expectedMin) break
+        if (Date.now() > deadline) throw new Error(`slider zoom tidak kunjung memakai lantai ${expectedMin} (min=${z?.props.min})`)
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)) })
       }
       const minusBtn = () => r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === 'Perkecil foto')
       assert.ok(minusBtn(), 'tombol Perkecil foto harus ada')
-      assert.equal(zoomSlider().props.value, 100, 'zoom awal harus 100% (lantai)')
-      assert.equal(minusBtn().props.disabled, true, 'minus harus nonaktif di lantai 100%')
+      assert.equal(zoomSlider().props.value, 100, 'zoom awal cover-fit harus 100%')
+      assert.equal(minusBtn().props.disabled, false, 'minus aktif di atas lantai 86%')
+      // Turunkan ke lantai: minus nonaktif + catatan tampil.
+      await act(async () => {
+        zoomSlider().props.onChange({ target: { value: String(expectedMin) } })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+      })
+      assert.equal(zoomSlider().props.value, expectedMin, 'zoom harus mentok di lantai resmi')
+      assert.equal(minusBtn().props.disabled, true, 'minus harus nonaktif di lantai')
       assert.ok(rootText(r.root).includes('Sudah paling kecil'), 'catatan "Sudah paling kecil" harus tampil di lantai')
     } finally {
       if (r) act(() => { r.unmount() })
@@ -1695,28 +1713,25 @@ test('fabric-fusion: editor menampilkan kanvas prototipe dan slider zoom memakai
   })
 })
 
-test('proto-engine: lantai zoom foto di kotak Pink 525x657 — foto lanskap bisa mengecil sampai utuh', async () => {
-  // Kotak Pink 525×657 (kanvas 1254×1254): foto lanskap 1200×750,
-  // contain/cover = 0,4375/0,876 ≈ 0,499 → lantai ±50%.
+test('proto-engine: lantai zoom foto di kotak resmi 622x906 — foto lanskap bisa mengecil sampai utuh', async () => {
   const svg = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750"><rect width="1200" height="750" fill="#7C1D3E"/></svg>')}`
   const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
-  const h = buildProtoFrame(canvas, { name: 'Yaya Putri', sub: '#001 • BABY', variant: 'maroon' })
+  const h = buildProtoFrame(canvas, { name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY', artwork: false })
   const img = await loadPhotoImage(svg)
-  assert.equal(img.width, 1200, 'stub harus membaca lebar SVG lanskap')
-  assert.equal(img.height, 750, 'stub harus membaca tinggi SVG lanskap')
+  assert.equal(img.width, 1200)
+  assert.equal(img.height, 750)
   setFramePhoto(h, img, 'photo-lanskap')
   fitFramePhoto(h)
-  assert.equal(Math.round(minZoomForPhoto(1200, 750) * 100), 50, 'lantai slider foto lanskap harus 50%')
-  assert.equal(minZoomPctFor(h), 49, 'lantai clamp foto lanskap harus 49% (floor)')
+  const expected = Math.round((Math.min(622 / 1200, 906 / 750) / Math.max(622 / 1200, 906 / 750)) * 100)
+  assert.equal(Math.round(minZoomForPhoto(1200, 750) * 100), expected, 'lantai slider foto lanskap = contain/cover kotak resmi')
   assert.equal(photoZoomPct(h), 100, 'zoom awal cover-fit harus 100%')
-  setPhotoZoomPct(h, 30)
-  // Lantai efektif = skala contain persis (49,94%) — photoZoomPct
-  // membulatkannya ke 50, sedangkan minZoomPctFor memakai floor (49).
-  assert.equal(photoZoomPct(h), 50, 'zoom di bawah lantai harus mentok di lantai (±50%)')
+  setPhotoZoomPct(h, 10)
+  assert.equal(photoZoomPct(h), expected, 'zoom di bawah lantai mentok di lantai')
   setPhotoZoomPct(h, 150)
   assert.equal(photoZoomPct(h), 150, 'zoom 150% harus jalan')
   h.dispose()
 })
+
 test('fabric-fusion: gestur scaling foto mengubah zoom editor', async () => {
   await withMasterFetch(async () => {
     const { r, waitPreview, waitFabricCanvas, zoomSlider } = await mountFabricEditorForCinta()
@@ -1801,16 +1816,17 @@ test('fabric-fusion: Simpan dari editor prototipe menghasilkan PSD mesin baru (T
       const psdBuf = Buffer.from(dataUrlToBase64(psdDataUrl!), 'base64')
       const savedBytes = psdBuf.buffer.slice(psdBuf.byteOffset, psdBuf.byteOffset + psdBuf.byteLength) as ArrayBuffer
       const psd = readPsd(savedBytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
-      // Mesin baru: 23 layer bawah→atas, Foto_clip tepat di bawah Foto.
+      // Desain resmi v14: layer bawah→atas, Foto_clip tepat di bawah
+      // Foto, plakat nama menimpa bawah foto.
       assert.deepEqual(
         psd.children.map((l: any) => l.name),
-        ['Latar', 'Frame & dekorasi', 'Foto_clip', 'Foto', 'Tema lomba', 'Tema lomba (judul)', 'Hadiah pemenang', 'Hadiah pemenang (judul)', 'Biaya daftar', 'Biaya daftar (judul)', 'Info IG', 'Info IG (judul)', 'Nama peserta', 'Label nama', 'Usia', 'Domisili', 'Judul data peserta', 'Nomor peserta', 'Judul nomor peserta', 'Judul', 'Subjudul', 'Pita bawah', 'Teks pita'],
-        'urutan layer PSD editor harus urutan mesin prototipe',
+        ['Latar', 'Frame & dekorasi', 'Foto_clip', 'Foto', 'Plakat nama', 'Nama peserta', 'Hati plakat kanan', 'Biodata peserta', 'Biodata (cadangan)', 'Hati plakat kiri', 'Nomor peserta', 'Kategori peserta', 'Judul', 'Subjudul', 'Teks pita Baby & Kids', 'Tema lomba', 'Event & usia', 'Hadiah utama', 'Best of the Best', 'Info DM Instagram', 'Piala + Piagam', 'Biaya daftar', 'Biaya daftar (label)'],
+        'urutan layer PSD editor harus urutan desain resmi v14',
       )
       const nama = psd.children.find((l: any) => l.name === 'Nama peserta')
       assert.ok(nama?.text, 'layer Nama peserta harus layer teks')
       assert.equal(nama.text.text, 'Cinta (edit)', 'teks nama di PSD harus override')
-      assert.equal(nama.text.style.font.name, 'Montserrat-Bold', 'font nama harus Montserrat Bold (mesin baru, baris data Pink)')
+      assert.ok(nama.text.style.font.name.includes('Playfair'), 'font nama plakat resmi Playfair Display')
       assert.ok(nama.engineData, 'layer teks harus punya Txt2 (editable)')
       const foto = psd.children.find((l: any) => l.name === 'Foto')
       assert.equal(foto?.clipping, true, 'Foto harus clipping ke Foto_clip')
@@ -1857,32 +1873,27 @@ test('fabric-fusion: editor yang di-mount dengan design=null lalu dibuka tidak c
     }
   })
 })
-test('proto-engine: writer PSD — Txt2 semua teks, urutan = layerOrder, Foto clipping+mask, foto utuh, Pink', async () => {
-  // Foto LANSEKAP (1200×750): cover-fit ke kotak Pink 525×657 meluber
-  // ke kiri/kanan — layer foto harus jauh LEBIH LEBAR dari kotak (bukti
-  // foto ditulis utuh, bukan dipotong kotak). Foto stub 600×750 tidak
-  // lagi membedakan keduanya (aspeknya ≈ aspek kotak 0,799).
+test('proto-engine: writer PSD resmi — Txt2 semua teks, urutan layerOrder, plakat nama, Foto clipping+mask utuh', async () => {
   const photoUrl = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750"><rect width="1200" height="750" fill="#7C1D3E"/><text x="600" y="400" font-family="Arial" font-size="48" fill="#fff" text-anchor="middle">Yaya</text></svg>')}`
-  const build = async (variant: 'maroon' | 'pink') => {
-    const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
-    const h = buildProtoFrame(canvas, { name: 'Yaya Putri', sub: '#001 • BABY', variant })
-    const img = await loadPhotoImage(photoUrl)
-    setFramePhoto(h, img, 'photo-1')
-    fitFramePhoto(h)
-    reorderStack(h)
-    const bytes = await buildProtoPsd(h)
-    const psd = readPsd(bytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
-    return { psd, bytes }
-  }
-  const { psd } = await build('maroon')
-  assert.equal(psd.width, 1254, 'PSD harus 1254 lebar (sama dengan template Pink)')
-  assert.equal(psd.height, 1254, 'PSD harus 1254 tinggi (persegi)')
+  const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
+  const h = buildProtoFrame(canvas, {
+    name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY',
+    eventLabel: 'Event Ke-5', artwork: false,
+    info: makeFrameInfo('Bebas', makePrizes(1), '20rbu', null, '2 th', 'Jakarta'),
+  })
+  const img = await loadPhotoImage(photoUrl)
+  setFramePhoto(h, img, 'photo-1')
+  fitFramePhoto(h)
+  reorderStack(h)
+  const bytes = await buildProtoPsd(h)
+  const psd = readPsd(bytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
+  assert.equal(psd.width, 1254)
+  assert.equal(psd.height, 1254)
   assert.deepEqual(
     psd.children.map((l: any) => l.name),
-    ['Latar', 'Frame & dekorasi', 'Foto_clip', 'Foto', 'Tema lomba', 'Tema lomba (judul)', 'Hadiah pemenang', 'Hadiah pemenang (judul)', 'Biaya daftar', 'Biaya daftar (judul)', 'Info IG', 'Info IG (judul)', 'Nama peserta', 'Label nama', 'Usia', 'Domisili', 'Judul data peserta', 'Nomor peserta', 'Judul nomor peserta', 'Judul', 'Subjudul', 'Pita bawah', 'Teks pita'],
-    'children bawah→atas harus urutan layerOrder mesin prototipe',
+    ['Latar', 'Frame & dekorasi', 'Foto_clip', 'Foto', 'Plakat nama', 'Nama peserta', 'Hati plakat kanan', 'Biodata peserta', 'Biodata (cadangan)', 'Hati plakat kiri', 'Nomor peserta', 'Kategori peserta', 'Judul', 'Subjudul', 'Teks pita Baby & Kids', 'Tema lomba', 'Event & usia', 'Hadiah utama', 'Best of the Best', 'Info DM Instagram', 'Piala + Piagam', 'Biaya daftar', 'Biaya daftar (label)'],
+    'children bawah→atas harus urutan layerOrder resmi v14',
   )
-  // Semua teks: Txt2 + index = posisi di children (5 teks lama + 13 teks panel info/kartu Pink).
   const texts = psd.children.filter((l: any) => l.text)
   assert.equal(texts.length, 18, 'harus ada 18 layer teks')
   for (const [i, l] of psd.children.entries()) {
@@ -1892,98 +1903,79 @@ test('proto-engine: writer PSD — Txt2 semua teks, urutan = layerOrder, Foto cl
     assert.equal(l.text.shapeType, 'box', `layer ${l.name} harus box text`)
   }
   const nama = psd.children.find((l: any) => l.name === 'Nama peserta')
-  assert.equal(nama.text.text, 'Yaya Putri')
-  assert.equal(nama.text.style.font.name, 'Montserrat-Bold')
-  const nomor = psd.children.find((l: any) => l.name === 'Nomor peserta')
-  assert.equal(nomor.text.text, '#001 • BABY', 'nomor kartu Pink "#001 • BABY"')
-  const usia = psd.children.find((l: any) => l.name === 'Usia')
-  assert.equal(usia.text.text, 'Usia : -', 'tanpa info: usia "-" (bukan karangan)')
+  assert.equal(nama.text.text, 'Yaya\nPutri', 'nama plakat resmi dua baris besar')
+  const rounded = (c: { r: number; g: number; b: number }) => ({ r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b) })
+  assert.deepEqual(rounded(nama.text.style.fillColor), { r: 243, g: 216, b: 148 }, 'nama plakat pale-gold resmi #F3D894')
+  assert.equal(psd.children.find((l: any) => l.name === 'Nomor peserta').text.text, '#001')
+  assert.equal(psd.children.find((l: any) => l.name === 'Kategori peserta').text.text, 'BABY ♥')
+  assert.ok(psd.children.find((l: any) => l.name === 'Biodata peserta').text.text.includes('Jakarta'))
+  assert.equal(psd.children.find((l: any) => l.name === 'Event & usia').text.text, 'Event Ke-5 · Usia 0–13 Tahun')
   const fotoIdx = psd.children.findIndex((l: any) => l.name === 'Foto')
   const clipIdx = psd.children.findIndex((l: any) => l.name === 'Foto_clip')
   assert.equal(clipIdx, fotoIdx - 1, 'Foto_clip harus tepat di bawah Foto')
   const foto = psd.children[fotoIdx]
   assert.equal(foto.clipping, true, 'Foto harus clipping ke Foto_clip')
   assert.ok(foto.mask, 'Foto harus punya mask')
-  // Foto UTUH: dimensi layer foto ≈1051×657, bukan kotak frame 525×657.
-  const { bytes } = await build('maroon')
   const psdFull = readPsd(bytes, { skipCompositeImageData: true, skipThumbnail: true })
   const fotoFull = psdFull.children.find((l: any) => l.name === 'Foto')
-  // Cover-fit foto lanskap 1200x750 ke kotak Pink 525x657 → skala
-  // max(525/1200, 657/750) = 0,876 → 1051x657 unit (@1x).
-  const coverScale = Math.max(525 / 1200, 657 / 750)
-  assert.ok(Math.abs(fotoFull.canvas.width - Math.round(1200 * coverScale)) <= 2, `lebar layer foto harus ≈1051 (foto utuh, toleransi 2): dapat ${fotoFull.canvas.width}`)
-  assert.ok(Math.abs(fotoFull.canvas.height - Math.round(750 * coverScale)) <= 2, `tinggi layer foto harus ≈657 (foto utuh, bukan kotak 525x657): dapat ${fotoFull.canvas.height}`)
-  // Varian Pink: nama + pita berwarna pink.
-  const pink = await build('pink')
-  const namaPink = pink.psd.children.find((l: any) => l.name === 'Nama peserta')
-  const rounded = (c: { r: number; g: number; b: number }) => ({ r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b) })
-  assert.deepEqual(rounded(namaPink.text.style.fillColor), { r: 168, g: 58, b: 94 }, 'nama varian Pink harus #a83a5e')
-  const bandPink = pink.psd.children.find((l: any) => l.name === 'Pita bawah')
-  assert.ok(bandPink, 'layer Pita bawah harus ada di varian Pink')
+  const coverScale = Math.max(622 / 1200, 906 / 750)
+  const fotoCenterX = 81 + 622 / 2
+  const visibleFotoWidth = Math.min(1254, fotoCenterX + (1200 * coverScale) / 2) - Math.max(0, fotoCenterX - (1200 * coverScale) / 2)
+  assert.ok(fotoFull.canvas.width > 622, 'layer foto tidak terpotong kotak frame 622')
+  assert.ok(Math.abs(fotoFull.canvas.width - Math.round(visibleFotoWidth)) <= 2, `lebar layer foto terlihat di kanvas ≈${Math.round(visibleFotoWidth)}: dapat ${fotoFull.canvas.width}`)
+  assert.ok(Math.abs(fotoFull.canvas.height - Math.round(750 * coverScale)) <= 2, `tinggi layer foto utuh ≈906: dapat ${fotoFull.canvas.height}`)
+  h.dispose()
 })
 
-test('proto-engine: fresh-build (createProtoFrame) — nama/nomor di atas kartu info, pita tema di bawah subjudul (regresi Pink)', async () => {
-  // Regresi 2026-12-10: jalur fresh-build tidak pernah reorderStack, jadi
-  // kartu info (ditambah SETELAH name/sub di buildProtoFrame) menutupi
-  // "Yaya Putri" + "#001 • BABY" di PNG, dan pita TEMA LOMBA (y 216)
-  // menabrak subjudul (berakhir y ~225). Keduanya terlihat di render PNG.
+test('proto-engine: fresh-build (createProtoFrame) — artwork resmi termuat sebelum build, plakat di atas foto', async () => {
   const photoUrl = svgPhoto('#7C1D3E', 'Yaya')
   const el = document.createElement('canvas')
   const h = await createProtoFrame(el as any, {
     photoDataUrl: photoUrl, photoId: 'foto-contoh', name: 'Yaya Putri',
-    sub: '#001 • BABY', variant: 'maroon',
+    sub: '#001', nomor: '#001', kategori: 'BABY', eventLabel: 'Event Ke-5',
     info: makeFrameInfo('Bebas', makePrizes(1), '20rbu', null, '2 th', 'Jakarta'),
   })
   const objs = h.canvas.getObjects()
   const z = (o: any) => objs.indexOf(o)
-  assert.ok(z(h.nameText) > z(h.dataCard), 'nama peserta harus di ATAS kartu data (kalau tidak, tertutup di PNG)')
-  assert.ok(z(h.subText) > z(h.nomorCard), 'nomor peserta harus di ATAS kartu nomor (kalau tidak, tertutup di PNG)')
-  assert.ok(z(h.temaValue) > z(h.hadiahCard), 'tema harus di atas kartu hadiah')
-  assert.equal(h.temaRibbon.top, 240, 'pita TEMA LOMBA turun ke y 240 agar tidak menabrak subjudul')
-  assert.ok(h.titleSub.top + h.titleSub.height <= h.temaRibbon.top, 'subjudul harus selesai sebelum pita tema dimulai')
-  assert.equal(h.temaValue.top, 278, 'nilai tema mengikuti pita ke y 278')
+  assert.ok(Object.keys(h.artwork).length >= 3, 'artwork resmi (plate floral, logo, piala) harus sudah termuat saat build selesai — tanpa pop-in')
+  assert.ok(z(h.band) > z(h.photo), 'plakat nama harus menimpa bawah foto')
+  assert.ok(z(h.nameText) > z(h.band), 'nama harus di atas plakat')
+  assert.equal(h.subText.text, '#001')
+  assert.equal(h.nomorHeader.text, 'BABY ♥')
+  assert.equal(h.temaHeader.text, 'Event Ke-5 · Usia 0–13 Tahun')
   h.dispose()
 })
 
-test('proto-engine: kerapian §B9 — kartu hadiah memuat isi, ritme kolom kanan seragam, baris data satu pola', () => {
+test('proto-engine: geometri v14 — foto besar, plakat melekat, kolom kanan terbuka tanpa panel', () => {
   const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
   const info = makeFrameInfo('Bebas', makePrizes(1), '20rbu', null, '2 th', 'Jakarta')
   const h = buildProtoFrame(canvas, {
-    name: 'Yaya Putri', sub: '#001 • BABY', variant: 'maroon', info,
+    name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY',
+    eventLabel: 'Event Ke-5', info, artwork: false,
   })
-  // Cacat 1: "+1 hadiah lainnya" dulu jatuh di luar kartu (kartu 389
-  // tetap, isi 11 baris). Tinggi kartu kini dihitung dari isi + padding
-  // seragam 18 atas/bawah (rumus baris Fabric: fontSize × lineHeight ×
-  // 1.13, baris terakhir tanpa pengali lineHeight).
-  const lineH = 22 * 1.65 * 1.13
-  const textH = (11 - 1) * lineH + lineH / 1.65
-  assert.equal(h.hadiahCard.height, 18 + Math.ceil(textH) + 18, 'tinggi kartu hadiah = isi + padding seragam')
-  assert.equal(h.hadiahList.top - h.hadiahCard.top, 18, 'padding atas kartu hadiah 18')
-  assert.equal(h.hadiahList.fontSize, 22, 'font hadiah 22 supaya blok teks mengisi lebar kartu')
-  // Cacat 3: celah tema→hadiah dulu ~130px; kini pita/kartu mengalir
-  // dengan celah antar-blok seragam 35px (sama dengan celah
-  // antar-kartu lama).
-  assert.equal(h.hadiahRibbon.top, 386, 'pita hadiah y 386 (celah 35 dari glif tema)')
-  assert.equal(h.nomorRibbon.top - (h.hadiahCard.top + h.hadiahCard.height), 35, 'celah kartu hadiah → pita nomor 35')
-  assert.equal(h.dataRibbon.top - (h.nomorCard.top + h.nomorCard.height), 35, 'celah kartu nomor → pita data 35')
-  // Cacat 2: baris data SATU pola — semua "Label : Nilai" rata kiri,
-  // indent sama; nilai Nama 13px setelah label (dulu 33px).
-  assert.equal(h.dataUsia.textAlign, 'left', 'Usia rata kiri seperti Nama')
-  assert.equal(h.dataDomisili.textAlign, 'left', 'Domisili rata kiri seperti Nama')
-  assert.equal(h.dataUsia.left, h.dataNameLabel.left, 'indent Usia = indent Nama')
-  assert.equal(h.dataDomisili.left, h.dataNameLabel.left, 'indent Domisili = indent Nama')
-  assert.equal(h.nameText.left - h.dataNameLabel.left, 87, 'nilai Nama mulai 87px setelah awal label')
-  // Baris pertama kartu data berjarak sama dari pita seperti kartu
-  // hadiah (dulu pita DATA hampir menyentuh "Nama :" — celah 2px).
-  assert.equal(h.dataNameLabel.top - h.dataCard.top, h.hadiahList.top - h.hadiahCard.top, 'jarak atas dalam kartu data = kartu hadiah')
-  // Cacat 4: pita simetris di tengah kartunya (toleransi 1px: pusat pita
-  // x 928 vs pusat kartu x 928,5).
-  const cx = (o: any) => o.left + o.width / 2
-  for (const [ribbon, card] of [[h.hadiahRibbon, h.hadiahCard], [h.nomorRibbon, h.nomorCard], [h.dataRibbon, h.dataCard]] as const) {
-    assert.ok(Math.abs(cx(ribbon) - cx(card)) <= 1, 'pita di tengah kartu')
-  }
-  // Cacat 6: nomor di tengah kartu nomor (dulu glif 3px terlalu bawah).
-  assert.ok(Math.abs((h.subText.top + h.subText.height / 2) - (h.nomorCard.top + h.nomorCard.height / 2)) <= 3, 'nomor di tengah kartu nomor')
+  // Foto anak focal point besar di kiri.
+  assert.equal(h.outerStroke.left, 72)
+  assert.equal(h.outerStroke.top, 72)
+  assert.equal(h.outerStroke.width, 640)
+  assert.equal(h.outerStroke.height, 924)
+  assert.equal(h.photoStroke.left, 81)
+  assert.equal(h.photoStroke.top, 81)
+  assert.equal(h.photoStroke.width, 622)
+  assert.equal(h.photoStroke.height, 906)
+  // Plakat nama melekat menimpa tepi bawah frame foto (900 < 72+924).
+  assert.ok((h.band.top ?? 0) < 72 + 924, 'plakat harus menimpa bawah frame foto')
+  assert.ok((h.nameText.top ?? 0) >= 900 && (h.nameText.top ?? 0) < 1126, 'nama di dalam plakat')
+  assert.equal(h.nameText.textAlign, 'center')
+  assert.equal(h.nameText.fill, '#F3D894', 'nama pale-gold resmi')
+  // Kolom kanan terbuka: tema/hadiah/biaya tanpa kartu panel.
+  assert.equal(h.temaValue.text, 'Bebas')
+  assert.equal(h.temaValue.left, 760)
+  assert.equal(h.temaValue.width, 438)
+  assert.equal(h.hadiahHeader.text, 'Best of the Best')
+  assert.equal(h.hadiahList.text, 'Rp200.000')
+  assert.equal(h.igHeader.text, '+ Piala + Piagam')
+  assert.equal(h.biayaValue.text, '20 Ribu')
+  assert.equal(h.bandText.text, 'Baby & Kids ♥')
   h.dispose()
 })
 
@@ -2051,68 +2043,55 @@ test('proto-engine: panel info — frameInputFromRow memakai data asli (tema/had
   assert.equal(input.info?.prizeLines.length, 11, '5 hadiah × 2 baris + baris sisa')
 })
 
-test('proto-engine: panel info — buildProtoFrame menaruh teks info + kartu data/nomor Pink + label layer + varian', () => {
+test('proto-engine: buildProtoFrame v14 menaruh teks resmi + label layer v14', () => {
   const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
   const info = makeFrameInfo('Bebas', makePrizes(1), '20rbu', null, '2 th', 'Jakarta')
   const h = buildProtoFrame(canvas, {
-    name: 'Yaya Putri', sub: '#001 • BABY', variant: 'maroon', info,
+    name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY',
+    eventLabel: 'Event Ke-5', info, artwork: false,
   })
-  assert.equal(h.temaValue.text, 'Bebas', 'nilai tema dari info')
-  assert.equal(h.temaHeader.text, 'TEMA LOMBA')
-  assert.equal(h.hadiahList.text.split('\n').length, 11, 'daftar hadiah 5×2 baris + baris sisa')
-  assert.ok(h.hadiahList.text.startsWith('BEST OF THE BEST\n200.000 + Piala 4 Kaki + Piagam'), 'baris hadiah pertama benar (judul + detail)')
-  assert.equal(h.biayaValue.text, '20rbu')
-  assert.equal(h.igValue.text, 'DM INSTAGRAM\n@lakshaphotocontest', 'IG 2 baris ala Pink')
-  assert.equal(h.temaValue.textAlign, 'center', 'tema script tengah (ala Pink)')
-  assert.equal(h.hadiahList.textAlign, 'left', 'daftar hadiah rata kiri')
-  assert.equal(h.biayaValue.textAlign, 'center', 'biaya tengah')
-  assert.equal(h.igValue.textAlign, 'center', 'IG tengah')
-  // Kartu nomor + data (§B7).
-  assert.equal(h.subText.text, '#001 • BABY', 'nomor kartu Pink')
-  assert.equal(h.nomorHeader.text, 'NOMOR PESERTA')
-  assert.equal(h.dataHeader.text, 'DATA PESERTA')
-  assert.equal(h.dataNameLabel.text, 'Nama :')
-  assert.equal(h.dataUsia.text, 'Usia : 2 th', 'usia dari info')
-  assert.equal(h.dataDomisili.text, 'Domisili : Jakarta', 'domisili dari info')
-  assert.ok(String(h.nameText.fontFamily).includes('Montserrat'), 'nama baris data memakai Montserrat (bukan Playfair)')
-  // Urutan + unit + label menu.
+  assert.equal(h.temaValue.text, 'Bebas')
+  assert.equal(h.temaHeader.text, 'Event Ke-5 · Usia 0–13 Tahun')
+  assert.equal(h.hadiahHeader.text, 'Best of the Best')
+  assert.equal(h.hadiahList.text, 'Rp200.000')
+  assert.equal(h.igHeader.text, '+ Piala + Piagam')
+  assert.equal(h.biayaValue.text, '20 Ribu')
+  assert.equal(h.igValue.text, 'Daftar via DM\n@lakshaphotocontest')
+  assert.equal(h.subText.text, '#001')
+  assert.equal(h.nomorHeader.text, 'BABY ♥')
+  assert.ok(h.dataUsia.text.includes('2 th') && h.dataUsia.text.includes('Jakarta'), `biodata satu baris: ${h.dataUsia.text}`)
+  assert.equal(h.dataDomisili.text, '')
   assert.deepEqual(
     h.layerOrder,
-    ['bg', 'frame', 'tema', 'hadiah', 'biaya', 'infoIg', 'name', 'sub', 'title', 'titleSub', 'band', 'bandText'],
-    'panel info duduk di antara frame dan nama',
+    ['bg', 'frame', 'band', 'name', 'sub', 'title', 'titleSub', 'bandText', 'tema', 'hadiah', 'infoIg', 'biaya'],
+    'urutan unit v14 (tanpa foto sebelum foto dimuat)',
   )
-  assert.deepEqual(unitObjs(h, 'tema'), [h.temaValue, h.temaHeader], 'unit tema = nilai + judul')
+  assert.deepEqual(unitObjs(h, 'tema'), [h.temaValue, h.temaHeader])
   assert.deepEqual(unitObjs(h, 'hadiah'), [h.hadiahList, h.hadiahHeader])
-  assert.deepEqual(unitObjs(h, 'name'), [h.nameText, h.dataNameLabel, h.dataUsia, h.dataDomisili, h.dataHeader], 'unit nama = nilai + baris kartu data')
-  assert.deepEqual(unitObjs(h, 'sub'), [h.subText, h.nomorHeader], 'unit nomor = nilai + pita')
+  assert.deepEqual(unitObjs(h, 'name'), [h.nameText, h.dataNameLabel, h.dataUsia, h.dataDomisili, h.dataHeader])
+  assert.deepEqual(unitObjs(h, 'sub'), [h.subText, h.nomorHeader])
+  assert.equal(layerLabel(h, h.band), 'Plakat nama')
+  assert.equal(layerLabel(h, h.bandText), 'Teks pita Baby & Kids')
   assert.equal(layerLabel(h, h.temaValue), 'Tema lomba')
-  assert.equal(layerLabel(h, h.temaHeader), 'Tema lomba (judul)')
-  assert.equal(layerLabel(h, h.hadiahList), 'Hadiah pemenang')
+  assert.equal(layerLabel(h, h.temaHeader), 'Event & usia')
+  assert.equal(layerLabel(h, h.hadiahList), 'Hadiah utama')
+  assert.equal(layerLabel(h, h.hadiahHeader), 'Best of the Best')
   assert.equal(layerLabel(h, h.biayaValue), 'Biaya daftar')
-  assert.equal(layerLabel(h, h.igValue), 'Info IG')
+  assert.equal(layerLabel(h, h.igValue), 'Info DM Instagram')
   assert.equal(layerLabel(h, h.subText), 'Nomor peserta')
-  assert.equal(layerLabel(h, h.dataUsia), 'Usia')
-  assert.equal(layerLabel(h, h.dataDomisili), 'Domisili')
-  assert.equal(layerLabel(h, h.nomorHeader), 'Judul nomor peserta')
-  // Varian Pink mewarnai ulang nilai info + pita (teks pita putih tetap).
+  assert.equal(layerLabel(h, h.dataUsia), 'Biodata peserta')
+  assert.equal(layerLabel(h, h.nomorHeader), 'Kategori peserta')
+  // Varian lama tidak mengubah palet resmi.
   applyFrameVariant(h, 'pink')
-  assert.equal(h.temaValue.fill, '#be0061', 'nilai tema ikut warna script Pink')
-  assert.equal(h.biayaValue.fill, '#be0061', 'biaya ikut warna script Pink')
-  assert.equal(h.hadiahList.fill, '#a83a5e', 'daftar hadiah ikut warna nama Pink')
-  assert.equal(h.temaHeader.fill, '#ffffff', 'teks pita tetap putih')
-  assert.equal(h.hadiahRibbon.fill, '#d96b8f', 'pita ikut warna main Pink')
-  applyFrameVariant(h, 'maroon')
-  assert.equal(h.temaValue.fill, '#6d1220', 'kembali ke Maroon')
-  assert.equal(h.hadiahRibbon.fill, '#6d1220', 'pita kembali ke Maroon')
-  // Tanpa info: nilai kosong tampil "-", IG tetap resmi.
+  assert.equal(h.temaValue.fill, '#6E0B1B', 'tema tetap maroon script resmi')
+  assert.equal(h.nameText.fill, '#F3D894', 'nama tetap pale-gold resmi')
   const canvas2 = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
-  const h2 = buildProtoFrame(canvas2, { name: 'Yaya Putri', sub: '#001 • BABY', variant: 'maroon' })
+  const h2 = buildProtoFrame(canvas2, { name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY', artwork: false })
   assert.equal(h2.temaValue.text, '-', 'tanpa info: tema "-"')
   assert.equal(h2.hadiahList.text, '-', 'tanpa info: hadiah "-"')
   assert.equal(h2.biayaValue.text, '-', 'tanpa info: biaya "-"')
-  assert.equal(h2.igValue.text, 'DM INSTAGRAM\n@lakshaphotocontest', 'tanpa info: IG resmi tetap tampil')
-  assert.equal(h2.dataUsia.text, 'Usia : -', 'tanpa info: usia "-"')
-  assert.equal(h2.dataDomisili.text, 'Domisili : -', 'tanpa info: domisili "-"')
+  assert.equal(h2.igValue.text, 'Daftar via DM\n@lakshaphotocontest')
+  h.dispose(); h2.dispose()
 })
 
 test('proto-engine: nilai biaya panjang dikecilkan sampai satu baris (regresi: "Biaya Daftar" menabrak strip footer di preview Designer)', () => {
@@ -2162,29 +2141,26 @@ test('proto-engine: nilai biaya panjang dikecilkan sampai satu baris (regresi: "
   assert.equal(impossible.fontSize, 56, 'berhenti di lantai 56px')
 })
 
-test('proto-engine: tema event panjang dikecilkan sampai satu baris (tidak menabrak pita hadiah)', () => {
+test('proto-engine: tema event satu baris — panjang mengecil, pendek tetap besar', () => {
   const build = (theme: string) => {
     const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
     return buildProtoFrame(canvas, {
-      name: 'Yaya Putri', sub: '#001 • BABY', variant: 'pink',
+      name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY', artwork: false,
       info: makeFrameInfo(theme, makePrizes(1), '20rbu', null, '2 th', 'Jakarta'),
     })
   }
-  // Tema pendek yang sudah benar tidak berubah.
   const short = build('Bebas')
-  assert.equal(short.temaValue.fontSize, 80, 'tema pendek tetap 80px')
-  // Tema 29 karakter: dulu 55px dan wrap 2 baris di kotak 577px,
-  // baris ke-2 menabrak pita HADIAH PEMENANG di bawahnya.
+  assert.equal(short.temaValue.fontSize, 78, 'tema pendek tetap 78px satu baris')
+  assert.equal(short.temaValue.textLines?.length ?? 1, 1)
   const long = build('Festival Anak Ceria Nusantara')
-  assert.ok((long.temaValue.fontSize ?? 99) <= 44, `tema 29 karakter harus mengecil dari 55px (dapat ${long.temaValue.fontSize})`)
+  assert.ok((long.temaValue.fontSize ?? 99) < 78, `tema panjang harus mengecil (dapat ${long.temaValue.fontSize})`)
+  assert.equal(long.temaValue.textLines?.length ?? 1, 1, 'tema harus tetap satu baris')
   const temaBottom = (long.temaValue.top ?? 0) + (long.temaValue.fontSize ?? 0) * 1.13
-  assert.ok(temaBottom < (long.hadiahRibbon.top ?? 0), `bawah tema (${temaBottom}) harus di atas pita hadiah (${long.hadiahRibbon.top})`)
-  // Tema sangat panjang tetap di atas lantai keterbacaan.
+  assert.ok(temaBottom < 586, `bawah tema (${temaBottom}) harus di atas blok hadiah`)
   const veryLong = build('Festival Anak Ceria Nusantara Penuh Warna Bahagia')
-  assert.ok((veryLong.temaValue.fontSize ?? 0) >= 14, `tema sangat panjang di atas lantai 14px (dapat ${veryLong.temaValue.fontSize})`)
-  assert.ok((veryLong.temaValue.fontSize ?? 99) <= 36, `tema sangat panjang harus jauh lebih kecil (dapat ${veryLong.temaValue.fontSize})`)
+  assert.ok((veryLong.temaValue.fontSize ?? 0) >= 30, `tema sangat panjang di atas lantai 30px (dapat ${veryLong.temaValue.fontSize})`)
+  short.dispose(); long.dispose(); veryLong.dispose()
 })
-
 
 test('proto-poster Fase 2: geometri arc + arch dari master (fail-before)', () => {
   assert.equal(POSTER_W, 1080); assert.equal(POSTER_H, 1350)
@@ -2215,14 +2191,14 @@ test('proto-poster Fase 2: geometri arc + arch dari master (fail-before)', () =>
 test('proto-poster Fase 2: nama panjang muat plakat (maks 2 baris, mengecil)', () => {
   const measure = (text: string, size: number) => text.length * size * 0.5
   const pendek = posterNameLayout('Yaya Putri', measure)
-  assert.equal(pendek.fontSize, 82); assert.deepEqual(pendek.lines, ['Yaya Putri'])
+  assert.equal(pendek.fontSize, 84); assert.deepEqual(pendek.lines, ['Yaya Putri'])
   const dua = posterNameLayout('Kalandra M. Ryu Shankara', measure)
   assert.ok(dua.lines.length <= 2)
-  for (const line of dua.lines) assert.ok(measure(line, dua.fontSize) <= 760, `baris "${line}" muat plakat`)
+  for (const line of dua.lines) assert.ok(measure(line, dua.fontSize) <= 700, `baris "${line}" muat plakat resmi`)
   const panjang = posterNameLayout('Alexandria Putri Maharani Kusumawardhani', measure)
   assert.ok(panjang.lines.length <= 2, 'nama sangat panjang tetap maks 2 baris')
-  assert.ok(panjang.fontSize < 82, 'nama sangat panjang font mengecil')
-  for (const line of panjang.lines) assert.ok(measure(line, panjang.fontSize) <= 760)
+  assert.ok(panjang.fontSize < 84, 'nama sangat panjang font mengecil')
+  for (const line of panjang.lines) assert.ok(measure(line, panjang.fontSize) <= 700)
 })
 
 test('proto-poster Fase 2: PSD poster — arc per huruf Txt2, data hidden, foto clip arch', async () => {
@@ -2296,18 +2272,23 @@ test('proto-poster Fase 2: generateType poster bawaan mesin prototipe + dedupe',
 })
 
 
-test('proto-award Fase 3: geometri sertifikat + stiker dari master', () => {
+test('proto-award resmi: geometri sertifikat + stiker arch + artwork resmi', () => {
   assert.deepEqual([AWARD_DEFS.E_CERTIFICATE.width, AWARD_DEFS.E_CERTIFICATE.height], [2480, 3508])
-  assert.deepEqual(AWARD_DEFS.E_CERTIFICATE.photo, { x: 1062, y: 242, w: 356, h: 356, shape: 'roundedRect', radius: 36 })
+  assert.deepEqual(AWARD_DEFS.E_CERTIFICATE.photo, { x: 394, y: 942, w: 1692, h: 1406, shape: 'arch' })
   assert.equal(AWARD_DEFS.E_CERTIFICATE.photoRequired, false, 'sertifikat boleh tanpa foto')
   assert.deepEqual([AWARD_DEFS.TROPHY_STICKER_1_LEG.width, AWARD_DEFS.TROPHY_STICKER_1_LEG.height], [1200, 1600])
   assert.deepEqual([AWARD_DEFS.TROPHY_STICKER_2_LEGS.width, AWARD_DEFS.TROPHY_STICKER_2_LEGS.height], [2400, 1200])
   assert.deepEqual([AWARD_DEFS.TROPHY_STICKER_4_LEGS.width, AWARD_DEFS.TROPHY_STICKER_4_LEGS.height], [3600, 1200])
+  assert.deepEqual(AWARD_DEFS.TROPHY_STICKER_1_LEG.photo, { x: 77, y: 299, w: 1046, h: 913, shape: 'arch' })
+  assert.deepEqual(AWARD_DEFS.TROPHY_STICKER_2_LEGS.photo, { x: 102, y: 67, w: 846, h: 973, shape: 'arch' })
+  assert.deepEqual(AWARD_DEFS.TROPHY_STICKER_4_LEGS.photo, { x: 157, y: 67, w: 846, h: 973, shape: 'arch' })
+  for (const t of ['E_CERTIFICATE', 'TROPHY_STICKER_1_LEG', 'TROPHY_STICKER_2_LEGS', 'TROPHY_STICKER_4_LEGS'] as const) {
+    assert.equal(AWARD_DEFS[t].photo.shape, 'arch', `${t} foto arch resmi`)
+    assert.ok(AWARD_DEFS[t].artwork.every((a) => a.file.startsWith('resmi/')), `${t} artwork hanya dari templates/resmi`)
+  }
   for (const t of ['TROPHY_STICKER_1_LEG', 'TROPHY_STICKER_2_LEGS', 'TROPHY_STICKER_4_LEGS'] as const) {
-    assert.equal(AWARD_DEFS[t].photo.shape, 'circle', `${t} foto lingkaran`)
     assert.equal(AWARD_DEFS[t].photoRequired, true)
   }
-  // Pemetaan data master: nomor sertifikat tanpa #, kategori Title Case.
   assert.equal(certNomor('#008'), '008')
   assert.equal(titleCaseCategory('KIDS'), 'Kids')
   assert.equal(titleCaseCategory('BABY'), 'Baby')
@@ -2320,18 +2301,20 @@ test('proto-award Fase 3: nama/predikat panjang mengecil muat', () => {
   const cert = AWARD_DEFS.E_CERTIFICATE
   const namaDef = cert.texts.find((t) => t.key === 'nama_anak')!
   const pendek = awardTextLayout(namaDef, 'Yaya Putri', measure)
-  assert.equal(pendek.fontSize, 180)
+  assert.equal(pendek.fontSize, 146, 'nama sertifikat resmi 146px')
   const panjang = awardTextLayout(namaDef, 'Alexandria Putri Maharani Kusumawardhani Sekar Ayu', measure)
-  assert.ok(panjang.fontSize < 180, 'nama panjang sertifikat mengecil')
-  assert.ok(measure(panjang.lines[0], panjang.fontSize) <= namaDef.maxWidth)
+  assert.ok(panjang.fontSize < 146, 'nama panjang sertifikat mengecil')
+  assert.ok(panjang.lines.length <= 2, 'nama sertifikat maks 2 baris')
+  for (const line of panjang.lines) assert.ok(measure(line, panjang.fontSize) <= namaDef.maxWidth)
   const temaDef = cert.texts.find((t) => t.key === 'tema_event')!
   const tema = awardTextLayout(temaDef, 'Sadar Kamera', measure)
-  assert.equal(tema.lines.length, 2, 'tema dua kata dua baris seperti master')
+  assert.deepEqual(tema.lines, ['Sadar Kamera'], 'tema sertifikat resmi satu baris')
+  assert.equal(tema.fontSize, 172)
   const stiker = AWARD_DEFS.TROPHY_STICKER_4_LEGS
   const predDef = stiker.texts.find((t) => t.key === 'predikat_juara')!
-  const pred = awardTextLayout(predDef, 'PESERTA ANTI ZONK TERBAIK', measure)
-  assert.ok(measure(pred.lines[0], pred.fontSize) <= predDef.maxWidth, 'predikat anti zonk muat pill 4 kaki')
-  assert.ok(pred.fontSize < 52)
+  const pred = awardTextLayout(predDef, 'PESERTA ANTI ZONK TERBAIK SEPANJANG MASA', measure)
+  assert.ok(measure(pred.lines[0], pred.fontSize) <= predDef.maxWidth, 'predikat panjang muat kolom stiker 4 kaki')
+  assert.ok(pred.fontSize < 175, 'predikat panjang mengecil dari 175px resmi')
 })
 
 test('proto-award Fase 3: PSD sertifikat + stiker — teks Txt2, foto clip+mask', async () => {
@@ -2356,12 +2339,12 @@ test('proto-award Fase 3: PSD sertifikat + stiker — teks Txt2, foto clip+mask'
     assert.equal(psd.children[fotoIdx].clipping, true)
     assert.ok(psd.children[fotoIdx].mask, `${type} foto punya mask`)
     const textLayers = psd.children.filter((l: any) => l.text)
-    assert.ok(textLayers.length >= 12, `${type} layer teks >=12 (dapat ${textLayers.length})`)
+    assert.ok(textLayers.length >= 11, `${type} layer teks resmi >=11 (dapat ${textLayers.length})`)
     for (const l of textLayers) assert.ok(l.engineData, `${type} layer teks ${l.name} harus Txt2`)
     const nama = psd.children.find((l: any) => l.name === 'nama_anak')
     assert.ok(nama.text.text.includes('Kalandra'))
     if (type === 'E_CERTIFICATE') {
-      assert.equal(psd.children.find((l: any) => l.name === 'nomor_peserta').text.text, '007', 'nomor sertifikat tanpa #')
+      assert.equal(psd.children.find((l: any) => l.name === 'nomor_peserta').text.text, '#007', 'nomor sertifikat resmi tampil #007')
       assert.equal(psd.children.find((l: any) => l.name === 'kategori').text.text, 'Kids')
       assert.equal(psd.children.find((l: any) => l.name === 'tanggal').text.text, '9 Januari 2027')
       assert.ok(psd.children.find((l: any) => l.name === 'footer').text.text.includes('Event Ke-1'))
@@ -2475,24 +2458,29 @@ test('editor Craft: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan memb
   }
 })
 
-test('proto-grid Fase 3: geometri sel + teks kedua grid dari master', () => {
+test('proto-grid resmi: geometri kartu mini + teks kedua grid', () => {
   for (const type of ['GRID_20_GOLDEN_TICKET', 'GRID_20_VOUCHER'] as const) {
     const def = GRID_DEFS[type]
-    assert.deepEqual([def.width, def.height], [1080, 1350], `${type} ukuran master`)
+    assert.deepEqual([def.width, def.height], [1080, 1350], `${type} ukuran resmi`)
     assert.equal(def.cells.length, 20, `${type} 20 sel`)
-    assert.deepEqual(def.cells.map((c) => c.x), Array.from({ length: 20 }, (_, i) => [70, 315, 560, 805][i % 4]))
+    assert.deepEqual(def.cells.map((c) => c.x), Array.from({ length: 20 }, (_, i) => [61, 311, 561, 811][i % 4]))
+    assert.ok(def.artwork.every((a) => a.file.startsWith('resmi/')), `${type} artwork hanya templates/resmi`)
+    assert.ok(def.artwork.some((a) => a.file === 'resmi/plate-grid-1080x1350.png'), `${type} plate floral resmi`)
   }
-  assert.deepEqual(gridCellRect('GRID_20_GOLDEN_TICKET', 0), { x: 70, y: 280, w: 205, h: 178 })
-  assert.deepEqual(gridCellRect('GRID_20_GOLDEN_TICKET', 19), { x: 805, y: 1136, w: 205, h: 178 })
-  assert.deepEqual(gridCellRect('GRID_20_VOUCHER', 0), { x: 70, y: 310, w: 205, h: 170 })
-  assert.deepEqual(gridCellRect('GRID_20_VOUCHER', 19), { x: 805, y: 1134, w: 205, h: 170 })
+  assert.deepEqual(gridCellRect('GRID_20_GOLDEN_TICKET', 0), { x: 61, y: 479, w: 218, h: 106 })
+  assert.deepEqual(gridCellRect('GRID_20_GOLDEN_TICKET', 19), { x: 811, y: 1155, w: 218, h: 106 })
+  assert.deepEqual(gridCellRect('GRID_20_VOUCHER', 0), { x: 61, y: 479, w: 218, h: 106 })
+  assert.deepEqual(gridCellRect('GRID_20_VOUCHER', 19), { x: 811, y: 1155, w: 218, h: 106 })
   const measure = (text: string, size: number) => text.length * size * 0.46
   const judulDef = GRID_DEFS.GRID_20_GOLDEN_TICKET.texts.find((t) => t.key === 'judul_grid')!
   const panjang = awardTextLayout(judulDef, '20 GOLDEN TICKET PEMENANG TERBAIK', measure)
-  assert.ok(panjang.fontSize < 64, 'judul grid panjang mengecil')
+  assert.ok(panjang.fontSize < 68, 'judul grid panjang mengecil dari 68px resmi')
   assert.ok(measure(panjang.lines[0], panjang.fontSize) <= judulDef.maxWidth)
-  assert.ok(GRID_DEFS.GRID_20_VOUCHER.texts.some((t) => t.key === 'label_voucher'), 'voucher punya label pill')
-  assert.equal(GRID_DEFS.GRID_20_GOLDEN_TICKET.texts.some((t) => t.key === 'label_voucher'), false)
+  const voucherTema = GRID_DEFS.GRID_20_VOUCHER.texts.find((t) => t.key === 'tema_event')!
+  assert.equal(voucherTema.value({ tema: 'Bebas' } as any), 'Voucher', 'grid voucher judul script Voucher')
+  const voucherLabel = GRID_DEFS.GRID_20_VOUCHER.texts.find((t) => t.key === 'label_tema')!
+  assert.equal(voucherLabel.value({ tema: 'Bebas' } as any), 'TEMA BEBAS')
+  assert.equal(GRID_DEFS.GRID_20_GOLDEN_TICKET.texts.some((t) => t.key === 'label_tema'), false)
 })
 
 test('proto-grid Fase 3: PSD grid — teks Txt2, foto per sel clip+mask, sel kosong tanpa layer foto', async () => {
@@ -2601,7 +2589,7 @@ test('editor Craft: hasil Grid 20 lama punya tombol Edit dan membuka editor Craf
   }
 })
 
-test('proto-banner Fase 3: geometri + teks 7 banner/slide dari master', () => {
+test('proto-banner resmi: geometri + teks 7 banner/slide', () => {
   assert.equal(BANNER_TYPES.length, 7)
   for (const type of BANNER_TYPES) {
     const def = BANNER_DEFS[type]
@@ -2613,18 +2601,23 @@ test('proto-banner Fase 3: geometri + teks 7 banner/slide dari master', () => {
     const units = new Set([...def.artwork.map((a) => a.unit), ...def.texts.map((t) => t.unit)])
     for (const unit of units) assert.ok(def.order.includes(unit), `${type} unit ${unit} ada di order`)
   }
-  // Tema script besar: 2 kata pecah seimbang, 1 kata satu baris.
+  // Tema script resmi selalu SATU baris: dua kata tidak dipecah,
+  // tema panjang mengecil sampai muat.
   const measure = (text: string, size: number) => text.length * size * 0.4
   const temaDef = BANNER_DEFS.TEASER_OPENING.texts.find((t) => t.key === 'tema_event')!
-  assert.deepEqual(bannerTextLayout(temaDef, 'Sadar Kamera', measure).lines, ['Sadar', 'Kamera'])
+  assert.deepEqual(bannerTextLayout(temaDef, 'Sadar Kamera', measure).lines, ['Sadar Kamera'])
   assert.deepEqual(bannerTextLayout(temaDef, 'Bebas', measure).lines, ['Bebas'])
   const panjang = bannerTextLayout(temaDef, 'Festival Anak Ceria Nusantara Sekali', measure)
+  assert.equal(panjang.lines.length, 1, 'tema banner panjang tetap satu baris')
   assert.ok(panjang.fontSize < temaDef.size, 'tema panjang mengecil')
-  // Baris eksplisit syarat dipertahankan (bukan digabung satu baris).
+  // Syarat dinamis resmi: 8 butir, teks panjang membungkus beberapa baris.
   const syaratDef = BANNER_DEFS.TERMS_SLIDE.texts.find((t) => t.key === 'syarat_1')!
-  assert.equal(bannerTextLayout(syaratDef, syaratDef.value({}), measure).lines.length, 2)
-  assert.equal(BANNER_DEFS.TERMS_SLIDE.texts.filter((t) => t.key.startsWith('syarat_')).length, 8)
+  assert.ok(bannerTextLayout(syaratDef, syaratDef.value({} as any), measure).lines.length >= 2, 'syarat panjang membungkus, bukan terpotong')
+  assert.equal(BANNER_DEFS.TERMS_SLIDE.texts.filter((t) => /^syarat_\d+$/.test(t.key)).length, 8)
   assert.equal(BANNER_DEFS.CRITERIA_SLIDE.texts.filter((t) => t.key.endsWith('_bobot')).length, 5)
+  for (const type of BANNER_TYPES) {
+    assert.ok(BANNER_DEFS[type].artwork.every((a) => a.file.startsWith('resmi/')), `${type} artwork hanya templates/resmi`)
+  }
 })
 
 test('proto-banner Fase 3: PSD banner — teks Txt2 semua tipe, data event nyata', async () => {
@@ -2638,13 +2631,21 @@ test('proto-banner Fase 3: PSD banner — teks Txt2 semua tipe, data event nyata
     const psd = readPsd(buildBannerPsd(h), { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
     assert.deepEqual([psd.width, psd.height], [1080, 1350], `${type} ukuran PSD`)
     const textLayers = psd.children.filter((l: any) => l.text)
-    assert.equal(textLayers.length, def.texts.length, `${type} semua teks jadi layer teks`)
+    assert.equal(textLayers.length, h.textDefs.length, `${type} semua teks dinamis jadi layer teks Txt2`)
     for (const l of textLayers) assert.ok(l.engineData, `${type} teks ${l.name} Txt2`)
     const byName = Object.fromEntries(psd.children.map((l: any) => [l.name, l]))
     assert.equal(byName['tema_event'].text.text, 'Bebas', `${type} tema dari data`)
     if (type === 'MAIN_BANNER') {
-      assert.ok(byName['footer'].text.text.includes('EVENT KE-3'), 'footer event nyata, bukan beku Event Ke-1')
+      assert.ok(byName['event_label'].text.text.includes('Event Ke-3'), 'label event nyata, bukan beku Event Ke-5')
+      assert.ok(byName['footer'].text.text.includes('@lakshaphotocontest'), 'footer DM Instagram resmi')
       assert.equal(byName['hadiah_nilai'].text.text, 'Rp 850.000')
+    }
+    if (type === 'TERMS_SLIDE') {
+      assert.ok(byName['syarat_1'].text.text.includes('Baby'), 'syarat dinamis pertama jadi teks hidup')
+      assert.ok(byName['footer'].text.text.includes('Event Ke-3'), 'footer syarat membawa event nyata')
+    }
+    if (type === 'CRITERIA_SLIDE') {
+      assert.ok(byName['kriteria_1_bobot'].text.text.includes('%'), 'bobot kriteria dinamis jadi teks hidup')
     }
     if (type === 'CLOSE_BANNER') assert.equal(byName['pengumuman_tanggal'].text.text, '9 Januari 2027')
     if (type === 'GIVEAWAY_POSTER') assert.ok(byName['langkah_1'].text.text.includes('@lakshaphotocontest'))
@@ -2793,7 +2794,7 @@ test('proto-engine: panel info — PSD: teks info Txt2 + round-trip impor', asyn
   const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
   const info = makeFrameInfo('Bebas', makePrizes(1), '20rbu', null, '2 th', 'Jakarta')
   const h = buildProtoFrame(canvas, {
-    name: 'Yaya Putri', sub: '#001 • BABY', variant: 'maroon', info,
+    name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY', eventLabel: 'Event Ke-5', info, artwork: false,
   })
   const img = await loadPhotoImage(photoUrl)
   setFramePhoto(h, img, 'photo-1')
@@ -2802,38 +2803,44 @@ test('proto-engine: panel info — PSD: teks info Txt2 + round-trip impor', asyn
   const bytes = await buildProtoPsd(h)
   const psd = readPsd(bytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
   const texts = psd.children.filter((l: any) => l.text)
-  assert.equal(texts.length, 18, '18 layer teks (5 lama + 13 info/kartu Pink)')
+  assert.equal(texts.length, 18, '18 layer teks desain resmi v14')
   for (const l of texts) {
     assert.ok(l.engineData, `layer ${l.name} harus punya Txt2`)
   }
   const tema = psd.children.find((l: any) => l.name === 'Tema lomba')
   assert.equal(tema?.text.text, 'Bebas', 'teks tema di PSD harus nilai asli')
   assert.equal(tema?.text.paragraphStyle.justification, 'center', 'tema script tengah di PSD')
-  const hadiah = psd.children.find((l: any) => l.name === 'Hadiah pemenang')
-  assert.ok(hadiah?.text.text.includes('BEST OF THE BEST'), 'daftar hadiah di PSD harus data asli')
-  assert.ok(hadiah?.text.text.includes('+1 hadiah lainnya'), 'baris sisa hadiah ikut ke PSD')
+  const hadiah = psd.children.find((l: any) => l.name === 'Hadiah utama')
+  assert.equal(hadiah?.text.text, 'Rp200.000', 'hadiah utama resmi di PSD harus data asli')
+  assert.equal(psd.children.find((l: any) => l.name === 'Best of the Best')?.text.text, 'Best of the Best')
+  assert.equal(psd.children.find((l: any) => l.name === 'Piala + Piagam')?.text.text, '+ Piala + Piagam')
   const biaya = psd.children.find((l: any) => l.name === 'Biaya daftar')
-  assert.equal(biaya?.text.text, '20rbu')
-  const ig = psd.children.find((l: any) => l.name === 'Info IG')
-  assert.equal(ig?.text.text, 'DM INSTAGRAM\n@lakshaphotocontest')
-  const usia = psd.children.find((l: any) => l.name === 'Usia')
-  assert.equal(usia?.text.text, 'Usia : 2 th', 'usia kartu data di PSD harus data asli')
+  assert.equal(biaya?.text.text, '20 Ribu')
+  const ig = psd.children.find((l: any) => l.name === 'Info DM Instagram')
+  assert.equal(ig?.text.text, 'Daftar via DM\n@lakshaphotocontest')
+  const usia = psd.children.find((l: any) => l.name === 'Biodata peserta')
+  assert.ok(usia?.text.text.includes('2 th') && usia?.text.text.includes('Jakarta'), 'biodata plakat di PSD harus data asli')
   const nomor = psd.children.find((l: any) => l.name === 'Nomor peserta')
-  assert.equal(nomor?.text.text, '#001 • BABY')
+  assert.equal(nomor?.text.text, '#001')
+  assert.equal(psd.children.find((l: any) => l.name === 'Kategori peserta')?.text.text, 'BABY ♥')
+  assert.ok(psd.children.some((l: any) => l.name === 'Plakat nama'), 'plakat nama ikut PSD')
   // Round-trip impor: layer info dikenali kembali sebagai unit info.
   const canvas2 = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
-  const h2 = buildProtoFrame(canvas2, { name: 'X', sub: '', variant: 'maroon' })
+  const h2 = buildProtoFrame(canvas2, { name: 'X', sub: '', artwork: false })
   const res = await importPsdToFrame(h2, bytes)
   assert.ok(res.layers >= 23, 'impor harus membaca semua layer PSD info')
   assert.equal(h2.temaValue.text, 'Bebas', 'tema kembali setelah impor')
   assert.equal(h2.temaValue.visible, true)
-  assert.ok(h2.hadiahList.text.includes('BEST OF THE BEST'), 'hadiah kembali setelah impor')
-  assert.equal(h2.biayaValue.text, '20rbu', 'biaya kembali setelah impor')
-  assert.equal(h2.igValue.text, 'DM INSTAGRAM\n@lakshaphotocontest', 'IG kembali setelah impor')
-  assert.equal(h2.nameText.text, 'Yaya Putri', 'nama tetap kembali setelah impor')
-  assert.equal(h2.subText.text, '#001 • BABY', 'nomor kembali setelah impor')
-  assert.equal(h2.dataUsia.text, 'Usia : 2 th', 'usia kembali setelah impor')
-  assert.equal(h2.dataDomisili.text, 'Domisili : Jakarta', 'domisili kembali setelah impor')
+  assert.equal(h2.hadiahList.text, 'Rp200.000', 'hadiah utama kembali setelah impor')
+  assert.equal(h2.hadiahHeader.text, 'Best of the Best')
+  assert.equal(h2.biayaValue.text, '20 Ribu', 'biaya kembali setelah impor')
+  assert.equal(h2.igValue.text, 'Daftar via DM\n@lakshaphotocontest', 'IG kembali setelah impor')
+  assert.equal(h2.igHeader.text, '+ Piala + Piagam')
+  assert.equal(h2.nameText.text, 'Yaya\nPutri', 'nama dua baris kembali setelah impor')
+  assert.equal(h2.subText.text, '#001', 'nomor kembali setelah impor')
+  assert.equal(h2.nomorHeader.text, 'BABY ♥', 'kategori kembali setelah impor')
+  assert.ok(h2.dataUsia.text.includes('2 th') && h2.dataUsia.text.includes('Jakarta'), 'biodata kembali setelah impor')
+  assert.equal(h2.band.visible, true, 'plakat nama kembali setelah impor')
 })
 
 test('proto-engine: generateType frame — GeneratedDesign + dedupe, PSD menyusul', async () => {
@@ -2869,10 +2876,10 @@ test('proto-engine: generateType frame — GeneratedDesign + dedupe, PSD menyusu
 
 test('proto-engine: layerModel — layerOrder, canMoveUnit, moveUnit, sanitizeOrder, mergeOrder', async () => {
   const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
-  const h = buildProtoFrame(canvas, { name: 'Yaya Putri', sub: '#001 • BABY', variant: 'maroon' })
-  assert.deepEqual(h.layerOrder, ['bg', 'frame', 'tema', 'hadiah', 'biaya', 'infoIg', 'name', 'sub', 'title', 'titleSub', 'band', 'bandText'], 'layerOrder awal harus urutan default')
+  const h = buildProtoFrame(canvas, { name: 'Yaya Putri', sub: '#001', nomor: '#001', kategori: 'BABY', artwork: false })
+  assert.deepEqual(h.layerOrder, ['bg', 'frame', 'band', 'name', 'sub', 'title', 'titleSub', 'bandText', 'tema', 'hadiah', 'infoIg', 'biaya'], 'layerOrder awal harus urutan resmi v14')
   assert.equal(canMoveUnit(h, 'bg', -1), false, 'bg tidak bisa naik (sudah paling bawah)')
-  assert.equal(canMoveUnit(h, 'bandText', 1), false, 'bandText tidak bisa turun (sudah paling atas)')
+  assert.equal(canMoveUnit(h, 'biaya', 1), false, 'biaya tidak bisa turun (sudah paling atas)')
   assert.equal(canMoveUnit(h, 'name', 1), true, 'name bisa turun satu')
   assert.equal(moveUnit(h, 'name', 1), true, 'moveUnit name +1 harus berhasil')
   assert.ok(h.layerOrder.indexOf('name') > h.layerOrder.indexOf('sub'), 'setelah pindah, name harus di atas sub')
@@ -2891,7 +2898,7 @@ test('proto-engine: layerModel — layerOrder, canMoveUnit, moveUnit, sanitizeOr
   // mergeOrder: kunci default yang hilang disisipkan di posisi relatif default.
   assert.deepEqual(
     mergeOrder(['name', 'sub']),
-    ['bg', 'frame', 'photo', 'tema', 'hadiah', 'biaya', 'infoIg', 'name', 'sub', 'title', 'titleSub', 'band', 'bandText'],
+    ['bg', 'frame', 'photo', 'band', 'name', 'sub', 'title', 'titleSub', 'bandText', 'tema', 'hadiah', 'infoIg', 'biaya'],
     'mergeOrder harus melengkapi urutan default',
   )
 })
@@ -2936,7 +2943,6 @@ test('live-edit: download frame per foto menampilkan toast sukses dan status ter
       if (r) act(() => { r.unmount() })
       // Render ini menghangatkan cache master jalur canvas — dinginkan lagi
       // supaya tes Route A sesudahnya tetap bisa menegaskan master diunduh.
-      clearBundledMasterBytesCache()
       resetDemo()
     }
   })
@@ -2967,13 +2973,10 @@ const withPhotoFetch = async (
   clearGasSession()
   ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown, init?: { body?: string }) => {
     const u = String(url)
-    if (u.includes('master-sadar-kamera-v2.psd')) return { ok: true, arrayBuffer: async () => masterV2Bytes }
-    if (u.includes('master-frame-peserta-pink.psd')) return { ok: true, arrayBuffer: async () => pinkBytes }
-    if (u.includes('master-winner-single-frame.psd')) return { ok: true, arrayBuffer: async () => winnerMasterBytes }
-    // Fase 2: artwork poster mesin prototipe dari public/templates/proto/.
-    const proto = u.match(/templates\/proto\/([a-z0-9_-]+\.png)/)
-    if (proto) {
-      const bytes = readFileSync(`public/templates/proto/${proto[1]}`)
+    if (u.includes('.psd')) return { ok: true, arrayBuffer: async () => masterV2Bytes }
+    const resmi = u.match(/templates\/(resmi\/[a-z0-9-]+\.png)/)
+    if (resmi) {
+      const bytes = readFileSync(`public/templates/${resmi[1]}`)
       return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
     }
     const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
@@ -3259,20 +3262,20 @@ test('live-edit: editor baru hanya menampilkan satu panel per tab', async () => 
       await clickEditorTab(r, 'Foto')
       text = rootText(r.root)
       assert.ok(text.includes('Foto peserta'), 'panel Foto harus tampil setelah tab Foto diketuk')
-      assert.ok(!text.includes('Varian desain'), 'panel Frame tidak boleh tampil bersama Foto')
+      assert.ok(!text.includes('Dekorasi'), 'panel Frame tidak boleh tampil bersama Foto')
       assert.ok(!text.includes('Nama anak'), 'panel Teks tidak boleh tampil bersama Foto')
       assert.ok(!text.includes('Tambah ke kanvas'), 'panel Stiker tidak boleh tampil bersama Foto')
       assert.ok(!text.includes('Layer (atas → bawah)'), 'panel Layer tidak boleh tampil bersama Foto')
       // Tab Frame → hanya panel Frame.
       await clickEditorTab(r, 'Frame')
       text = rootText(r.root)
-      assert.ok(text.includes('Varian desain'), 'panel Frame harus tampil setelah tab Frame diketuk')
+      assert.ok(text.includes('Dekorasi'), 'panel Frame harus tampil setelah tab Frame diketuk')
       assert.ok(!text.includes('Foto peserta'), 'panel Foto harus hilang setelah pindah tab')
       // Tab Teks → hanya panel Teks.
       await clickEditorTab(r, 'Teks')
       text = rootText(r.root)
       assert.ok(text.includes('Nama anak'), 'panel Teks harus tampil setelah tab Teks diketuk')
-      assert.ok(!text.includes('Varian desain'), 'panel Frame harus hilang setelah pindah tab')
+      assert.ok(!text.includes('Dekorasi'), 'panel Frame harus hilang setelah pindah tab')
       // Tab Stiker → hanya panel Stiker.
       await clickEditorTab(r, 'Stiker')
       text = rootText(r.root)
@@ -4094,102 +4097,224 @@ const testNodeMock = () => ({
 }
 
 const templateOf = (type: string) => demoState().events[2].templates.find((t) => t.templateType === type)!
+const lastFabricCanvas = () => (fabricModule as unknown as { __lastCanvas?: () => any }).__lastCanvas?.()
+const fabricCanvases = () => (fabricModule as unknown as { __canvases?: () => any[] }).__canvases?.() ?? []
+const resetFabricCanvases = () => (fabricModule as unknown as { __resetCanvases?: () => void }).__resetCanvases?.()
+// Agregat semua kanvas sejak reset: job PSD latar belakang test lain
+// bisa membuat kanvas sesudah render yang diuji, jadi __lastCanvas
+// saja tidak stabil untuk assert isi.
+const fabricObjects = () => fabricCanvases().flatMap((c) => c.getObjects())
+const fabricTexts = () => fabricObjects().map((o: any) => o.text).filter((t: unknown) => typeof t === 'string') as string[]
+const fabricPhotoObjects = () => fabricObjects().filter((o: any) => o.__kind === 'photo' || /^foto(_\d+)?$/.test(o.__kind ?? ''))
+/** Fetch tercatat untuk jalur canvas: artwork resmi dari repo, master
+ *  PSD upload dari fixture, data URL apa adanya. Cache artwork
+ *  dikosongkan supaya fetch resmi benar-benar teramati. */
+const withRecordedFetch = async (
+  fn: (fetched: string[]) => Promise<void>,
+  opts: { failPsd?: boolean; failResmi?: boolean } = {},
+) => {
+  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
+  const fetched: string[] = []
+  clearArtworkCache()
+  resetFabricCanvases()
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
+    const u = String(url)
+    fetched.push(u)
+    if (u.startsWith('data:')) {
+      const bytes = Buffer.from(u.split(',')[1] ?? '', 'base64')
+      return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+    }
+    const resmi = u.match(/templates\/(resmi\/[a-z0-9-]+\.png)/)
+    if (resmi) {
+      if (opts.failResmi) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
+      const bytes = readFileSync(`public/templates/${resmi[1]}`)
+      return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+    }
+    if (u.includes('.psd')) {
+      if (opts.failPsd) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
+      const bytes = u.includes('grid') ? makeGridMasterBytes() : masterV2Bytes
+      return { ok: true, status: 200, arrayBuffer: async () => bytes }
+    }
+    return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
+  }
+  try { await fn(fetched) } finally {
+    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
+    clearArtworkCache()
+  }
+}
+const assertOnlyResmiFetch = (fetched: string[]) => {
+  const templates = fetched.filter((u) => u.includes('templates/'))
+  assert.ok(templates.length > 0, `artwork resmi harus ter-fetch: ${fetched.join(',')}`)
+  assert.ok(templates.every((u) => u.includes('templates/resmi/')), `fetch template harus resmi saja: ${templates.join(',')}`)
+  assert.equal(fetched.some((u) => u.includes('.psd') || u.includes('templates/proto/')), false, `tidak boleh fetch master/proto lama: ${fetched.join(',')}`)
+}
+const customTemplateOf = (type: string, file = 'biru-langit.psd') => {
+  const base = templateOf(type)
+  return {
+    ...base,
+    photopea: {
+      assetKey: `bundled:${file}`,
+      layers: { ...MASTER_PSD_DEFAULT_LAYERS },
+      fileName: file,
+    },
+    layoutConfig: {
+      ...base.layoutConfig,
+      designId: 'custom-biru',
+      customDesigns: [{ id: 'custom-biru', name: 'Biru Langit', file, mapping: { ...MASTER_PSD_DEFAULT_LAYERS } }],
+    },
+  } as typeof base
+}
 
-test('renderTemplate menghasilkan PNG dengan ukuran canvas sesuai template', async () => {
-  const tpl = templateOf('PARTICIPANT_FRAME')
-  graphics.length = 0
-  const out = await renderTemplate({
-    template: tpl,
-    photoUrl: 'data:image/png;base64,AAAA',
-    data: { nama_anak: 'Cinta Aulia', nomor_peserta: '#001', kategori: 'BABY', tema_event: 'Bebas' },
-    previewScale: 0.5,
+test('renderTemplate menghasilkan PNG desain resmi dengan ukuran pratinjau sesuai skala', async () => {
+  await withRecordedFetch(async (fetched) => {
+    graphics.length = 0
+    const out = await renderTemplate({
+      template: templateOf('PARTICIPANT_FRAME'),
+      photoUrl: 'data:image/png;base64,AAAA',
+      data: { nama_anak: 'Cinta Aulia', nomor_peserta: '#001', kategori: 'BABY', tema_event: 'Bebas' },
+      previewScale: 0.5,
+    })
+    assert.equal(out, 'data:image/png;base64,AAAA')
+    const frameCanvas = fabricCanvases().find((c) => c.width === 1254 && c.height === 1254 && c.__lastExportWidth === 627)
+    assert.ok(frameCanvas, 'kanvas frame 1254×1254 dengan ekspor pratinjau 627 harus ada')
+    assert.equal(frameCanvas.__lastExportHeight, 627)
+    assert.ok(fabricTexts().some((t) => t.includes('Cinta')), 'nama peserta tampil di plakat resmi')
+    assert.ok(fabricTexts().includes('#001'))
+    assert.ok(fabricTexts().includes('BABY ♥'))
+    assert.equal(fabricPhotoObjects().length, 1)
+    assertOnlyResmiFetch(fetched)
+    assert.equal(graphics.includes('gradient'), false, 'desain resmi bukan latar generik')
   })
-  assert.equal(out, 'data:image/png;base64,AAAA')
-  // Kanvas frame kini 1254×1254 (mesin prototipe) — dulu 800×1000.
-  assert.equal((ctxStub.canvas as any).width, 627)
-  assert.equal((ctxStub.canvas as any).height, 627)
-  assert.ok(graphics.includes('drawImage'))
-  assert.ok(graphics.includes('text:Cinta Aulia'))
-  assert.ok(graphics.includes('text:#001'))
 })
 
-test('renderTemplate memotong bentuk RECT; ARCH lama dirender sebagai RECT (A13)', async () => {
-  const photo = 'data:image/png;base64,AAAA'
-  graphics.length = 0
-  // Seed live memakai RECT (arch ditolak): frame peserta + grid memotong sudut membulat.
-  await renderTemplate({ template: templateOf('PARTICIPANT_FRAME'), photoUrl: photo, data: { nama_anak: 'Test' } })
-  assert.ok(graphics.includes('arcTo'))
-  graphics.length = 0
-  await renderTemplate({ template: templateOf('GRID_20_GOLDEN_TICKET'), photoUrl: photo, data: {} })
-  assert.ok(graphics.includes('arcTo'))
-  // Bentuk ARCH lama TIDAK lagi dirender sebagai arch — dinormalisasi ke
-  // rounded-rectangle (A13): jumlah pemanggilan ctx.arc sama dengan template
-  // RECT (hanya 4 titik sudut latar generik), tanpa busur arch tambahan.
-  graphics.length = 0
-  const archTpl = { ...templateOf('PARTICIPANT_FRAME'), layoutConfig: { ...templateOf('PARTICIPANT_FRAME').layoutConfig, photoBox: { ...templateOf('PARTICIPANT_FRAME').layoutConfig.photoBox, shape: 'ARCH' as const } } }
-  await renderTemplate({ template: archTpl, photoUrl: photo, data: { nama_anak: 'Test' } })
-  assert.ok(graphics.includes('arcTo'))
-  assert.equal(graphics.filter((g) => g === 'arc').length, 4)
-  graphics.length = 0
-  await renderTemplate({ template: templateOf('PARTICIPANT_FRAME'), photoUrl: photo, data: { nama_anak: 'Test' } })
-  assert.equal(graphics.filter((g) => g === 'arc').length, 4)
-})
-
-test('renderTemplate tahan terhadap gambar rusak dan overlay gagal', async () => {
-  graphics.length = 0
-  const tpl = { ...templateOf('WINNER_SINGLE_FRAME'), overlayImageUrl: 'data:image/png;base64,BROKEN' }
-  const out = await renderTemplate({ template: tpl, photoUrl: 'data:image/png;base64,BROKEN', data: { nama_anak: 'Juara' } })
-  assert.equal(out, 'data:image/png;base64,AAAA')
-  assert.ok(graphics.includes('text:Juara'))
-})
-
-test('renderTemplate sertifikat memakai latar kertas (fillRect)', async () => {
-  graphics.length = 0
-  await renderTemplate({ template: templateOf('E_CERTIFICATE'), data: { nama_anak: 'Alya', predikat_juara: 'Best of the Best' } })
-  assert.ok(graphics.includes('fillRect'))
-  assert.ok(graphics.includes('text:Alya'))
-})
-
-test('renderGrid20 menggambar 20 sel dan label 01..20', async () => {
-  graphics.length = 0
-  const photos = Array.from({ length: 20 }, () => 'data:image/png;base64,AAAA')
-  const out = await renderGrid20(templateOf('GRID_20_GOLDEN_TICKET'), photos, '20 GOLDEN TICKET', 'Bebas')
-  assert.equal(out, 'data:image/png;base64,AAAA')
-  assert.equal(graphics.filter((g) => g === 'drawImage').length, 20)
-  for (let i = 1; i <= 20; i++) assert.ok(graphics.includes(`text:${String(i).padStart(2, '0')}`))
-  assert.ok(graphics.includes('text:20 GOLDEN TICKET'))
-  assert.ok(graphics.includes('text:Bebas'))
-})
-
-test('renderGrid20 menangani foto lebih sedikit dari 20', async () => {
-  graphics.length = 0
-  await renderGrid20(templateOf('GRID_20_VOUCHER'), ['data:image/png;base64,AAAA'], '20 JUARA TAMBAHAN', 'Keluarga')
-  assert.equal(graphics.filter((g) => g === 'drawImage').length, 1)
-  assert.ok(graphics.includes('text:20'))
-})
-
-test('renderTemplate tanpa previewScale memakai ukuran kanvas penuh', async () => {
-  const tpl = templateOf('TROPHY_STICKER_4_LEGS')
-  graphics.length = 0
-  const out = await renderTemplate({ template: tpl, data: { nama_anak: 'Cetak' } })
-  assert.equal(out, 'data:image/png;base64,AAAA')
-  assert.equal((ctxStub.canvas as any).width, 3600)
-  assert.equal((ctxStub.canvas as any).height, 1200)
-})
-
-test('customBackground melewati latar generik dan memakai desain Canva', async () => {
-  const base = templateOf('PARTICIPANT_FRAME')
-  graphics.length = 0
-  await renderTemplate({ template: base, data: {} })
-  assert.ok(graphics.includes('gradient'))
-  graphics.length = 0
-  await renderTemplate({
-    template: { ...base, customBackground: true, overlayImageUrl: 'data:image/png;base64,AAAA' },
-    photoUrl: 'data:image/png;base64,AAAA',
-    data: {},
+test('renderTemplate frame/grid resmi memotong rounded-rect; shape ARCH lama diabaikan', async () => {
+  await withRecordedFetch(async () => {
+    const photo = 'data:image/png;base64,AAAA'
+    resetFabricCanvases()
+    await renderTemplate({ template: templateOf('PARTICIPANT_FRAME'), photoUrl: photo, data: { nama_anak: 'Test' } })
+    let clip = fabricPhotoObjects()[0]?.clipPath
+    assert.deepEqual({ x: clip.left, y: clip.top, w: clip.width, h: clip.height, rx: clip.rx, ry: clip.ry }, { x: 81, y: 81, w: 622, h: 906, rx: 22, ry: 22 })
+    resetFabricCanvases()
+    await renderTemplate({ template: templateOf('GRID_20_GOLDEN_TICKET'), photoUrl: photo, data: {} })
+    clip = fabricPhotoObjects()[0]?.clipPath
+    assert.equal(clip.rx, 11, 'mask/clip sel grid resmi r11')
+    assert.equal(clip.ry, 11)
+    const base = templateOf('PARTICIPANT_FRAME')
+    const archTpl = { ...base, layoutConfig: { ...base.layoutConfig, photoBox: { ...base.layoutConfig.photoBox, shape: 'ARCH' as const } } }
+    resetFabricCanvases()
+    await renderTemplate({ template: archTpl, photoUrl: photo, data: { nama_anak: 'Test' } })
+    clip = fabricPhotoObjects()[0]?.clipPath
+    assert.deepEqual({ w: clip.width, h: clip.height, rx: clip.rx }, { w: 622, h: 906, rx: 22 }, 'ARCH lama tidak mengubah frame resmi rounded-rect')
   })
-  assert.equal(graphics.includes('gradient'), false)
-  assert.ok(graphics.filter((g) => g === 'drawImage').length >= 2)
+})
+
+test('renderTemplate desain resmi: overlay lama diabaikan; foto rusak gagal jujur', async () => {
+  await withRecordedFetch(async (fetched) => {
+    const tpl = { ...templateOf('WINNER_SINGLE_FRAME'), overlayImageUrl: 'data:image/png;base64,BROKEN' }
+    const out = await renderTemplate({ template: tpl, photoUrl: 'data:image/png;base64,AAAA', data: { nama_anak: 'Juara', predikat_juara: 'Best of the Best' } })
+    assert.equal(out, 'data:image/png;base64,AAAA')
+    assert.ok(fabricTexts().some((t) => t.includes('Juara')))
+    assertOnlyResmiFetch(fetched)
+  })
+  // Foto yang benar-benar gagal dimuat tidak diam-diam jadi desain polos.
+  const prevImage = (globalThis as any).Image
+  ;(globalThis as any).Image = class {
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    crossOrigin = ''
+    width = 600
+    height = 750
+    set src(_value: string) { if (this.onerror) this.onerror() }
+  }
+  try {
+    await withRecordedFetch(async () => {
+      await assert.rejects(
+        renderTemplate({ template: templateOf('WINNER_SINGLE_FRAME'), photoUrl: 'data:image/png;base64,BROKEN', data: { nama_anak: 'Juara' } }),
+        /tidak bisa dimuat|gagal/i,
+      )
+    })
+  } finally {
+    ;(globalThis as any).Image = prevImage
+  }
+})
+
+test('renderTemplate sertifikat resmi memakai plate + foto arch, bukan latar kertas generik', async () => {
+  await withRecordedFetch(async (fetched) => {
+    graphics.length = 0
+    const detail = await renderTemplateDetailed({
+      template: templateOf('E_CERTIFICATE'),
+      photoUrl: 'data:image/png;base64,AAAA',
+      data: { nama_anak: 'Alya', predikat_juara: 'Best of the Best', nomor_peserta: '#007', kategori: 'BABY', tema_event: 'Bebas' },
+    })
+    assert.equal(detail.usedGenericFallback, false)
+    assert.ok(fabricCanvases().some((c) => c.width === 2480 && c.height === 3508), 'kanvas sertifikat 2480×3508')
+    assert.ok(fabricTexts().some((t) => t.includes('Alya')))
+    assert.ok(fabricTexts().includes('#007'))
+    const clip = fabricPhotoObjects()[0]?.clipPath
+    assert.ok(clip, 'foto sertifikat harus ter-clip arch resmi')
+    assertOnlyResmiFetch(fetched)
+    assert.ok(fetched.some((u) => u.includes('resmi/plate-sertifikat.png') || u.includes('resmi/bg-sertifikat.png')))
+    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false)
+  })
+})
+
+test('renderGrid20 resmi menggambar 20 sel dan nomor #001..#020', async () => {
+  await withRecordedFetch(async (fetched) => {
+    const photos = Array.from({ length: 20 }, () => 'data:image/png;base64,AAAA')
+    const out = await renderGrid20(templateOf('GRID_20_GOLDEN_TICKET'), photos, '20 GOLDEN TICKET', 'Bebas')
+    assert.equal(out, 'data:image/png;base64,AAAA')
+    assert.ok(fabricCanvases().some((c) => c.width === 1080 && c.height === 1350), 'kanvas grid 1080×1350')
+    assert.equal(fabricPhotoObjects().length, 20)
+    for (let i = 1; i <= 20; i++) assert.ok(fabricTexts().includes(`#${String(i).padStart(3, '0')}`), `nomor sel ${i}`)
+    assert.ok(fabricTexts().some((t) => t.includes('GOLDEN TICKET')))
+    assert.ok(fabricTexts().includes('Bebas'))
+    assertOnlyResmiFetch(fetched)
+  })
+})
+
+test('renderGrid20 resmi menangani foto lebih sedikit dari 20 tanpa foto contoh', async () => {
+  await withRecordedFetch(async () => {
+    await renderGrid20(templateOf('GRID_20_VOUCHER'), ['data:image/png;base64,AAAA'], '20 JUARA TAMBAHAN', 'Keluarga')
+    assert.equal(fabricPhotoObjects().length, 1, 'hanya satu sel berfoto')
+    assert.ok(fabricTexts().includes('#020'), 'stub nomor sel terakhir tetap ada')
+    assert.ok(fabricTexts().includes('Voucher'), 'tema script voucher resmi')
+    assert.ok(fabricTexts().includes('TEMA KELUARGA'))
+  })
+})
+
+test('renderTemplate tanpa previewScale memakai ukuran kanvas penuh resmi', async () => {
+  await withRecordedFetch(async (fetched) => {
+    const out = await renderTemplate({ template: templateOf('TROPHY_STICKER_4_LEGS'), data: { nama_anak: 'Cetak' } })
+    assert.equal(out, 'data:image/png;base64,AAAA')
+    const stickerCanvas = fabricCanvases().find((c) => c.width === 3600 && c.height === 1200)
+    assert.ok(stickerCanvas, 'kanvas stiker 4 kaki 3600×1200')
+    assert.equal(stickerCanvas.__lastExportWidth, 3600)
+    assert.equal(stickerCanvas.__lastExportHeight, 1200)
+    assertOnlyResmiFetch(fetched)
+  })
+})
+
+test('customBackground: bawaan resmi mengabaikan overlay lama; upload memakai overlay tanpa gradien generik', async () => {
+  await withRecordedFetch(async (fetched) => {
+    graphics.length = 0
+    await renderTemplate({
+      template: { ...templateOf('PARTICIPANT_FRAME'), customBackground: true, overlayImageUrl: 'data:image/png;base64,AAAA' },
+      photoUrl: 'data:image/png;base64,AAAA',
+      data: { nama_anak: 'Resmi Saja' },
+    })
+    assertOnlyResmiFetch(fetched)
+    assert.equal(graphics.includes('gradient'), false)
+    assert.ok(fabricTexts().some((t) => t.includes('Resmi')))
+  })
+  await withRecordedFetch(async () => {
+    graphics.length = 0
+    const custom = { ...customTemplateOf('PARTICIPANT_FRAME'), customBackground: true, overlayImageUrl: 'data:image/png;base64,AAAA' }
+    const detail = await renderTemplateDetailed({ template: custom, photoUrl: 'data:image/png;base64,AAAA', data: { nama_anak: 'Upload' } })
+    assert.equal(detail.usedGenericFallback, true, 'master upload gagal → fallback overlay berlabel jujur')
+    assert.equal(graphics.includes('gradient'), false, 'customBackground tidak memakai gradien generik')
+    assert.ok(graphics.filter((g) => g === 'drawImage').length >= 2, 'overlay + foto digambar')
+    assert.ok(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`))
+  }, { failPsd: true })
 })
 
 test('generateTemplateGuide menghasilkan panduan PNG dengan area foto dan token', () => {
@@ -4247,26 +4372,42 @@ test('A4: withDpi menulis chunk pHYs 300 DPI pada PNG berfoto (>125 KB, dulu Ran
   assert.equal(readPngDpi(withDpi(png, 150)), 150)
 })
 
-test('A6: template seed tanpa artwork adalah fallback generik + berlabel jujur', async () => {
-  const tpl = templateOf('PARTICIPANT_FRAME')
-  assert.equal(isGenericFallbackTemplate(tpl), true)
+test('A6: bawaan resmi bukan fallback generik; upload tanpa master generik berlabel jujur', async () => {
+  assert.equal(isGenericFallbackTemplate(templateOf('PARTICIPANT_FRAME')), false)
   assert.equal(isGenericFallbackTemplate(templateOf('E_CERTIFICATE')), false)
+  const custom = customTemplateOf('PARTICIPANT_FRAME')
+  const customTanpaMaster = { ...custom, photopea: undefined }
+  assert.equal(isGenericFallbackTemplate(customTanpaMaster), true)
   assert.equal(GENERIC_FALLBACK_LABEL, 'Desain sederhana (master PSD tidak termuat)')
-  graphics.length = 0
-  const detail = await renderTemplateDetailed({ template: tpl, data: { nama_anak: 'Test' } })
-  assert.equal(detail.usedGenericFallback, true)
-  assert.equal(detail.photoFailed, false)
-  assert.ok(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`))
+  await withRecordedFetch(async (fetched) => {
+    graphics.length = 0
+    const detail = await renderTemplateDetailed({ template: templateOf('PARTICIPANT_FRAME'), data: { nama_anak: 'Test' } })
+    assert.equal(detail.usedGenericFallback, false)
+    assert.equal(detail.photoFailed, false)
+    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false)
+    assertOnlyResmiFetch(fetched)
+  })
+  await withRecordedFetch(async (fetched) => {
+    graphics.length = 0
+    const detail = await renderTemplateDetailed({ template: customTanpaMaster, data: { nama_anak: 'Upload' } })
+    assert.equal(detail.usedGenericFallback, true)
+    assert.ok(fetched.some((u) => u.includes('biru-langit.psd')), 'master upload dicoba dulu')
+    assert.ok(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`))
+  }, { failPsd: true })
 })
 
 test('A8: renderGrid20Detailed melaporkan sel yang fotonya gagal (bukan diam-diam)', async () => {
-  // Stub Image di test selalu onload — sel gagal disimulasikan lewat URL
-  // kosong di tengah daftar (tidak digambar) + perilaku catch diuji di
-  // generateType. Di sini: 1 foto valid → 0 gagal, 20 sel tetap digambar.
-  graphics.length = 0
-  const detail = await renderGrid20Detailed(templateOf('GRID_20_GOLDEN_TICKET'), ['data:image/png;base64,AAAA'], '20 GOLDEN TICKET', 'Bebas')
-  assert.deepEqual(detail.failedIndexes, [])
-  assert.equal(graphics.filter((g) => g === 'drawImage').length, 1)
+  await withRecordedFetch(async () => {
+    const detail = await renderGrid20Detailed(
+      templateOf('GRID_20_GOLDEN_TICKET'),
+      ['data:image/png;base64,AAAA', '', 'data:image/png;base64,AAAA'],
+      '20 GOLDEN TICKET', 'Bebas',
+    )
+    assert.deepEqual(detail.failedIndexes, [1])
+    assert.equal(fabricPhotoObjects().length, 2)
+    assert.ok(fabricTexts().includes('#001'))
+    assert.ok(fabricTexts().includes('#020'))
+  })
 })
 
 test('A12: splitZipParts memecah ZIP melewati batas file', () => {
@@ -4280,8 +4421,7 @@ test('A12: splitZipParts memecah ZIP melewati batas file', () => {
 })
 
 test('downloadCertificate menghasilkan unduhan sertifikat cetak', async () => {
-  // Fase 3: sertifikat bawaan dirender mesin prototipe (artwork dari
-  // public/templates/proto/) — fetch di-stub seperti master/poster.
+  // Sertifikat bawaan resmi (artwork templates/resmi/) — fetch di-stub.
   await withMasterFetch(async () => {
     const s = demoState()
     const reg = s.registrations.find((r) => r.status === 'REGISTERED')!
@@ -4459,15 +4599,14 @@ test('halaman Template menampilkan 15 jenis slot dan token teks dinamis', () => 
   }
 })
 
-test('master PSD contoh memiliki layer foto dan teks yang bisa dipetakan', () => {
-  const buffer = readFileSync('public/templates/master-peserta.psd')
-  const psd = readPsd(buffer, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
-  const names = (psd.children ?? []).map((layer) => layer.name)
-  for (const name of ['foto', 'nama_anak', 'nomor_peserta', 'kategori', 'predikat_juara', 'tema_event']) {
-    assert.ok(names.includes(name), `layer "${name}" tidak ada`)
+test('set resmi: artwork templates/resmi ada, master PSD + artwork proto lama sudah dibuang', () => {
+  const resmi = readdirSync('public/templates/resmi')
+  for (const name of ['bg-frame-1254.png', 'bg-poster-1080x1350.png', 'bg-1080x1350.png', 'bg-sertifikat.png', 'logo-lt.png', 'piala.png']) {
+    assert.ok(resmi.includes(name), `artwork resmi "${name}" tidak ada`)
   }
-  assert.equal(psd.width, 1080)
-  assert.equal(psd.height, 1350)
+  const root = readdirSync('public/templates')
+  assert.deepEqual(root.filter((f) => f.startsWith('master-')), [], 'master PSD bawaan lama harus sudah dibuang')
+  assert.equal(root.includes('proto'), false, 'artwork proto lama harus sudah dibuang')
 })
 
 test('buildRowsframe peserta membuat satu aset per foto peserta', () => {
@@ -7627,14 +7766,57 @@ initializeCanvas((w: number, h: number) => {
   return c
 }, (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) as any)
 
-const masterV2Buffer = readFileSync('public/templates/master-sadar-kamera-v2.psd')
-const masterV2Bytes = masterV2Buffer.buffer.slice(masterV2Buffer.byteOffset, masterV2Buffer.byteOffset + masterV2Buffer.byteLength) as ArrayBuffer
-
-const pinkBuffer = readFileSync('public/templates/master-frame-peserta-pink.psd')
-const pinkBytes = pinkBuffer.buffer.slice(pinkBuffer.byteOffset, pinkBuffer.byteOffset + pinkBuffer.byteLength) as ArrayBuffer
-
-const winnerMasterBuffer = readFileSync('public/templates/master-winner-single-frame.psd')
-const winnerMasterBytes = winnerMasterBuffer.buffer.slice(winnerMasterBuffer.byteOffset, winnerMasterBuffer.byteOffset + winnerMasterBuffer.byteLength) as ArrayBuffer
+// Fixture master PSD desain HASIL UPLOAD (dibuat di test, bukan berkas
+// repo — master bawaan lama sudah dibuang 2026-12-20). Layer token
+// sama seperti master upload Owner: foto 554×620 + 8 layer teks token.
+const fixtureCanvas = (w: number, h: number) => {
+  const c: any = { width: w, height: h, getContext: () => ctxStub, toDataURL: () => 'data:image/png;base64,AAAA' }
+  return c
+}
+const fixtureTextLayer = (name: string, text: string, left: number, top: number, width = 500, fontSize = 40, fontName = 'Montserrat-Bold') => ({
+  name, left, top, right: left + width, bottom: top + fontSize + 16,
+  canvas: fixtureCanvas(width, fontSize + 16),
+  text: {
+    text, index: 0,
+    transform: [1, 0, 0, 1, left, top + fontSize],
+    style: { font: { name: fontName }, fontSize, fillColor: { r: 109, g: 18, b: 32 } },
+    paragraphStyle: { justification: 'center' },
+  },
+})
+const makeCustomMasterBytes = (): ArrayBuffer => writePsd({
+  width: 1254, height: 1254,
+  canvas: fixtureCanvas(1254, 1254),
+  children: [
+    { name: 'Latar', left: 0, top: 0, right: 1254, bottom: 1254, canvas: fixtureCanvas(1254, 1254) },
+    { name: 'foto', left: 350, top: 200, right: 904, bottom: 820, canvas: fixtureCanvas(554, 620) },
+    fixtureTextLayer('nama_anak', 'Nama Contoh', 377, 850, 500, 48, 'EBGaramond-Regular'),
+    fixtureTextLayer('nomor_peserta', '#000', 527, 920, 200, 36),
+    fixtureTextLayer('kategori', 'BABY', 527, 970, 200, 32),
+    fixtureTextLayer('predikat_juara', 'Pemenang', 477, 1020, 300, 36),
+    fixtureTextLayer('tema_event', 'Tema Contoh', 427, 1070, 400, 36),
+    fixtureTextLayer('usia', 'Usia : 1 Tahun', 477, 1120, 300, 28),
+    fixtureTextLayer('domisili', 'Domisili : Kota', 477, 1155, 300, 28),
+    fixtureTextLayer('biaya_daftar', '20 Ribu', 527, 1190, 200, 32),
+  ],
+} as any, {}) as ArrayBuffer
+const masterV2Bytes = makeCustomMasterBytes()
+const pinkBytes = makeCustomMasterBytes()
+const winnerMasterBytes = makeCustomMasterBytes()
+const makeGridMasterBytes = (): ArrayBuffer => writePsd({
+  width: 1080, height: 1350,
+  canvas: fixtureCanvas(1080, 1350),
+  children: [
+    { name: 'Latar', left: 0, top: 0, right: 1080, bottom: 1350, canvas: fixtureCanvas(1080, 1350) },
+    ...Array.from({ length: 20 }, (_, i) => ({
+      name: `foto_${i + 1}`,
+      left: 60 + (i % 4) * 240, top: 220 + Math.floor(i / 4) * 220,
+      right: 60 + (i % 4) * 240 + 220, bottom: 220 + Math.floor(i / 4) * 220 + 200,
+      canvas: fixtureCanvas(220, 200),
+    })),
+    fixtureTextLayer('predikat_juara', '20 GOLDEN TICKET', 240, 60, 600, 54),
+    fixtureTextLayer('tema_event', 'Tema Contoh', 340, 140, 400, 36),
+  ],
+} as any, {}) as ArrayBuffer
 
 test('psdFontStack memetakan font PSD ke stack web', () => {
   assert.match(psdFontStack('DejaVuSans'), /Inter/)
@@ -7731,25 +7913,28 @@ test('findClipLayer menemukan layer clip dari nama layer foto', () => {
   assert.equal(findClipLayer(layers, 'tidak-ada'), undefined)
 })
 
-test('master bawaan: ke-15 kategori template punya berkas PSD bawaan + kunci stabil', () => {
+test('set resmi: ke-15 kategori tepat satu desain bawaan resmi proto tanpa master PSD', () => {
   const types: TemplateType[] = [
     'PARTICIPANT_FRAME', 'WINNER_SINGLE_FRAME', 'GRID_20_GOLDEN_TICKET', 'GRID_20_VOUCHER',
     'E_CERTIFICATE', 'TROPHY_STICKER_1_LEG', 'TROPHY_STICKER_2_LEGS', 'TROPHY_STICKER_4_LEGS',
     'TEASER_OPENING', 'MAIN_BANNER', 'TERMS_SLIDE', 'CRITERIA_SLIDE',
     'ANTI_ZONK_POSTER', 'GIVEAWAY_POSTER', 'CLOSE_BANNER',
   ]
-  assert.equal(Object.keys(BUNDLED_MASTER_FILES).length, 15)
+  assert.equal(Object.keys(TEMPLATE_DESIGNS).length, 15)
   for (const type of types) {
-    assert.ok(BUNDLED_MASTER_FILES[type]?.endsWith('.psd'), type)
+    const designs = designsForType(type)
+    assert.equal(designs.length, 1, `${type} harus tepat satu desain bawaan`)
+    assert.equal(designs[0].name, 'Resmi', type)
+    assert.equal(designs[0].file, '', `${type} tidak boleh bergantung master PSD lama`)
+    assert.equal(designEngine(designs[0]), 'proto', type)
+    assert.equal(isCustomDesign(designs[0]), false, type)
   }
-  assert.equal(BUNDLED_MASTER_FILES.PARTICIPANT_FRAME, 'master-sadar-kamera-v2.psd')
-  assert.equal(BUNDLED_MASTER_FILES.WINNER_SINGLE_FRAME, 'master-winner-single-frame.psd')
-  assert.equal(BUNDLED_MASTER_FILES.E_CERTIFICATE, 'master-e-certificate.psd')
-  // Kunci bawaan stabil lintas browser dan round-trip ke nama file.
-  const key = bundledAssetKey('WINNER_SINGLE_FRAME')
-  assert.equal(key, 'bundled:master-winner-single-frame.psd')
+  assert.equal(designsForType('PARTICIPANT_FRAME')[0].id, 'resmi')
+  // Kunci aset situs master upload stabil + round-trip ke nama file.
+  const key = bundledAssetKeyForFile('master-upload-pemenang.psd')
+  assert.equal(key, 'bundled:master-upload-pemenang.psd')
   assert.equal(isBundledAssetKey(key), true)
-  assert.equal(bundledFileFromKey(key), 'master-winner-single-frame.psd')
+  assert.equal(bundledFileFromKey(key), 'master-upload-pemenang.psd')
   assert.equal(isBundledAssetKey('art-123'), false)
   assert.equal(isBundledAssetKey(undefined), false)
   assert.equal(bundledFileFromKey('art-123'), undefined)
@@ -7768,29 +7953,19 @@ test('defaultMappingForLayers memetakan token yang ada + slot foto grid', () => 
   assert.deepEqual(defaultMappingForLayers([]), {})
 })
 
-test('varian Pink Frame Peserta: master PSD punya 15 layer, slot foto + layer teks sesuai TextKey', () => {
-  const psd = readPsd(pinkBuffer, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
+test('fixture master upload: PSD buatan test punya slot foto + layer teks token', () => {
+  const psd = readPsd(pinkBytes, { skipLayerImageData: true, skipCompositeImageData: true, skipThumbnail: true })
   assert.equal(psd.width, 1254)
   assert.equal(psd.height, 1254)
-  const layers = psd.children ?? []
-  assert.equal(layers.length, 15)
-  const names = layers.map((l) => l.name)
-  for (const name of ['foto', 'tema_event', 'biaya_daftar', 'nomor_peserta', 'kategori', 'nama_anak', 'usia', 'domisili']) {
+  const names = (psd.children ?? []).map((l) => l.name)
+  for (const name of ['foto', 'nama_anak', 'nomor_peserta', 'kategori', 'predikat_juara', 'tema_event', 'usia', 'domisili', 'biaya_daftar']) {
     assert.ok(names.includes(name), `layer "${name}" tidak ada`)
   }
-  // Tidak ada layer label terpisah (v2): usia/domisi membawa prefix sendiri.
-  assert.equal(names.includes('label_usia'), false, 'label_usia harus sudah dihapus di PSD v2')
-  assert.equal(names.includes('label_domisili'), false, 'label_domisili harus sudah dihapus di PSD v2')
-  // PSD pink TIDAK punya layer predikat_juara (bukan frame pemenang).
-  assert.equal(names.includes('predikat_juara'), false, 'pink tidak boleh punya predikat_juara')
-  const foto = layers.find((l) => l.name === 'foto')!
-  assert.deepEqual([foto.left, foto.top, foto.right, foto.bottom], [131, 281, 657, 938])
-  const fonts = new Set(layers.filter((l) => l.text).map((l) => l.text!.style.font.name))
-  assert.ok(fonts.has('GreatVibes-Regular'), 'font Great Vibes tidak ada di PSD pink')
-  assert.ok(fonts.has('Baloo2-ExtraBold'), 'font Baloo 2 tidak ada di PSD pink')
+  const foto = (psd.children ?? []).find((l) => l.name === 'foto')!
+  assert.deepEqual([foto.left, foto.top, foto.right, foto.bottom], [350, 200, 904, 820])
 })
 
-test('varian Pink Frame Peserta: defaultMappingForLayers memetakan 7 token + foto, tanpa predikat_juara', () => {
+test('defaultMappingForLayers memetakan token yang ada di master upload, tanpa predikat_juara bila layer-nya tidak ada', () => {
   const pinkLayers = ['Background', 'foto', 'tema_event', 'biaya_daftar', 'nomor_peserta', 'kategori', 'nama_anak', 'usia', 'domisili', 'LAKSHA', 'TUAH', 'PHOTO CONTEST']
   assert.deepEqual(
     defaultMappingForLayers(pinkLayers),
@@ -7798,7 +7973,7 @@ test('varian Pink Frame Peserta: defaultMappingForLayers memetakan 7 token + fot
   )
 })
 
-test('varian Pink: mapGasTemplateToLocal memetakan baris pink lama ke PARTICIPANT_FRAME + desain pink', () => {
+test('mapGasTemplateToLocal memetakan baris pink lama ke PARTICIPANT_FRAME + desain resmi', () => {
   const row = {
     id: 'tpl-pink-1', eventId: 3, templateType: 'PARTICIPANT_FRAME_PINK',
     canvasWidth: 1254, canvasHeight: 1254,
@@ -7806,9 +7981,9 @@ test('varian Pink: mapGasTemplateToLocal memetakan baris pink lama ke PARTICIPAN
   }
   const tpl = mapGasTemplateToLocal(row)
   assert.ok(tpl, 'baris template pink harus terpetakan')
-  // Bukan lagi tipe sendiri — pink adalah varian di dalam Frame Peserta.
+  // Bukan lagi tipe sendiri — baris lama tampil desain resmi v14.
   assert.equal(tpl!.templateType, 'PARTICIPANT_FRAME')
-  assert.equal(tpl!.layoutConfig.designId, 'pink')
+  assert.equal(tpl!.layoutConfig.designId, 'resmi')
   assert.equal(tpl!.canvasWidth, 1254)
 })
 
@@ -7829,7 +8004,7 @@ test('mapGasTemplateToLocal mempertahankan designLabels + hiddenDesigns dari lay
   assert.deepEqual(tpl!.layoutConfig.hiddenDesigns, ['maroon'])
 })
 
-test('varian Pink: font Great Vibes + Baloo 2 terdaftar di bundle + psdFontStack', () => {
+test('font Great Vibes + Baloo 2 terdaftar di bundle + psdFontStack', () => {
   const families = PSD_FONT_FILES.map((f) => f.family)
   assert.ok(families.includes('Great Vibes'), 'Great Vibes tidak ada di PSD_FONT_FILES')
   assert.ok(families.includes('Baloo 2'), 'Baloo 2 tidak ada di PSD_FONT_FILES')
@@ -7852,52 +8027,65 @@ test('buildRows PARTICIPANT_FRAME: satu aset per foto peserta approved (19 baris
 // Restruktur 2026-12-06: kategori template TETAP 15; Pink adalah varian
 // desain di dalam Frame Peserta (bukan tipe sendiri).
 
-test('TEMPLATE_DESIGNS: Frame Peserta punya varian Maroon (default) + Pink; kategori lain satu desain', () => {
+test('TEMPLATE_DESIGNS: tiap kategori tepat satu desain resmi; id lama maroon/pink resolve ke resmi', () => {
   assert.equal(Object.keys(TEMPLATE_DESIGNS).length, 15, 'kategori harus tetap 15')
-  assert.deepEqual(designsForType('PARTICIPANT_FRAME').map((d) => d.id), ['maroon', 'pink'])
-  assert.equal(designsForType('PARTICIPANT_FRAME')[0].file, 'master-sadar-kamera-v2.psd')
-  assert.equal(designsForType('PARTICIPANT_FRAME')[1].file, 'master-frame-peserta-pink.psd')
-  assert.equal(defaultDesignForType('PARTICIPANT_FRAME')?.id, 'maroon')
-  assert.equal(designsForType('WINNER_SINGLE_FRAME').length, 1)
-  assert.equal(designById('PARTICIPANT_FRAME', 'pink')?.name, 'Pink')
+  for (const type of Object.keys(TEMPLATE_DESIGNS) as TemplateType[]) {
+    assert.equal(designsForType(type).length, 1, type)
+    assert.equal(designsForType(type)[0].name, 'Resmi', type)
+  }
+  assert.deepEqual(designsForType('PARTICIPANT_FRAME').map((d) => d.id), ['resmi'])
+  assert.equal(defaultDesignForType('PARTICIPANT_FRAME')?.id, 'resmi')
+  assert.equal(designById('PARTICIPANT_FRAME', 'maroon')?.id, 'resmi', 'id lama maroon harus resolve ke resmi')
+  assert.equal(designById('PARTICIPANT_FRAME', 'pink')?.id, 'resmi', 'id lama pink harus resolve ke resmi')
   assert.equal(designById('PARTICIPANT_FRAME', 'tidak-ada'), undefined)
 })
 
-test('designForTemplate: default Maroon bila belum dipilih / id tidak dikenal; Pink bila dipilih', () => {
+test('designForTemplate: resmi bila belum dipilih / id lama / id tidak dikenal', () => {
   const base = { templateType: 'PARTICIPANT_FRAME' as const, layoutConfig: { photoBox: { x: 0, y: 0, width: 1, height: 1, shape: 'RECT' as const }, texts: [] } }
-  assert.equal(designForTemplate(base)?.id, 'maroon')
-  assert.equal(designForTemplate({ ...base, layoutConfig: { ...base.layoutConfig, designId: 'pink' } })?.id, 'pink')
-  assert.equal(designForTemplate({ ...base, layoutConfig: { ...base.layoutConfig, designId: 'tidak-ada' } })?.id, 'maroon')
+  assert.equal(designForTemplate(base)?.id, 'resmi')
+  assert.equal(designForTemplate({ ...base, layoutConfig: { ...base.layoutConfig, designId: 'pink' } })?.id, 'resmi')
+  assert.equal(designForTemplate({ ...base, layoutConfig: { ...base.layoutConfig, designId: 'maroon' } })?.id, 'resmi')
+  assert.equal(designForTemplate({ ...base, layoutConfig: { ...base.layoutConfig, designId: 'tidak-ada' } })?.id, 'resmi')
 })
 
-test('designForTemplate: desain aktif yang disembunyikan fallback ke default (generate tidak gagal)', () => {
-  const base = { templateType: 'PARTICIPANT_FRAME' as const, layoutConfig: { photoBox: { x: 0, y: 0, width: 1, height: 1, shape: 'RECT' as const }, texts: [], designId: 'pink', hiddenDesigns: ['pink'] } }
-  assert.equal(designForTemplate(base)?.id, 'maroon')
-  // Maroon disembunyikan + Pink aktif → Pink tetap dipakai (desain terlihat pertama).
-  const swapped = { ...base, layoutConfig: { ...base.layoutConfig, designId: 'pink', hiddenDesigns: ['maroon'] } }
-  assert.equal(designForTemplate(swapped)?.id, 'pink')
+test('designForTemplate: desain resmi tidak bisa disembunyikan; custom tersembunyi fallback ke resmi', () => {
+  const base = { templateType: 'PARTICIPANT_FRAME' as const, layoutConfig: { photoBox: { x: 0, y: 0, width: 1, height: 1, shape: 'RECT' as const }, texts: [], designId: 'resmi', hiddenDesigns: ['resmi', 'pink', 'maroon'] } }
+  assert.equal(designForTemplate(base)?.id, 'resmi', 'hiddenDesigns lama tidak boleh menyembunyikan resmi')
+  const custom = {
+    ...base,
+    layoutConfig: {
+      ...base.layoutConfig, designId: 'custom-biru', hiddenDesigns: ['custom-biru'],
+      customDesigns: [{ id: 'custom-biru', name: 'Biru', file: 'biru.psd' }],
+    },
+  }
+  assert.equal(designForTemplate(custom)?.id, 'resmi', 'custom aktif yang disembunyikan fallback ke resmi')
 })
 
-test('visibleDesignsForType: varian yang disembunyikan tidak bisa dipilih sebagai aktif', () => {
-  const layoutConfig = { photoBox: { x: 0, y: 0, width: 1, height: 1, shape: 'RECT' as const }, texts: [], hiddenDesigns: ['pink'] }
-  assert.deepEqual(visibleDesignsForType('PARTICIPANT_FRAME', layoutConfig).map((d) => d.id), ['maroon'])
-  assert.deepEqual(visibleDesignsForType('PARTICIPANT_FRAME', undefined).map((d) => d.id), ['maroon', 'pink'])
+test('visibleDesignsForType: resmi selalu terlihat; custom tersembunyi tidak bisa dipilih', () => {
+  const layoutConfig = {
+    photoBox: { x: 0, y: 0, width: 1, height: 1, shape: 'RECT' as const }, texts: [],
+    hiddenDesigns: ['resmi', 'custom-biru'],
+    customDesigns: [{ id: 'custom-biru', name: 'Biru', file: 'biru.psd' }],
+  }
+  assert.deepEqual(visibleDesignsForType('PARTICIPANT_FRAME', layoutConfig).map((d) => d.id), ['resmi'])
+  assert.deepEqual(visibleDesignsForType('PARTICIPANT_FRAME', undefined).map((d) => d.id), ['resmi'])
 })
 
-test('designLabelFor: override rename Kelola Desain menang atas nama bawaan', () => {
-  const pink = designById('PARTICIPANT_FRAME', 'pink')!
-  assert.equal(designLabelFor(pink, undefined), 'Pink')
-  assert.equal(designLabelFor(pink, { designLabels: { pink: 'Pink Ceria' } }), 'Pink Ceria')
-  // Override kosong / spasi saja = pakai nama bawaan.
-  assert.equal(designLabelFor(pink, { designLabels: { pink: '   ' } }), 'Pink')
-  assert.equal(designLabelFor(pink, { designLabels: { maroon: 'Maroon Klasik' } }), 'Pink')
+test('designLabelFor: override rename Kelola Desain menang; rename lama maroon/pink terbaca untuk resmi', () => {
+  const resmi = designById('PARTICIPANT_FRAME', 'resmi')!
+  assert.equal(designLabelFor(resmi, undefined), 'Resmi')
+  assert.equal(designLabelFor(resmi, { designLabels: { resmi: 'Resmi Ceria' } }), 'Resmi Ceria')
+  assert.equal(designLabelFor(resmi, { designLabels: { resmi: '   ' } }), 'Resmi')
+  assert.equal(designLabelFor(resmi, { designLabels: { pink: 'Pink Ceria' } }), 'Pink Ceria', 'rename lama tidak hilang')
+  assert.equal(designLabelFor(resmi, { designLabels: { maroon: 'Maroon Klasik' } }), 'Maroon Klasik')
 })
 
-test('designBadgeLabel: Maroon biasa tidak tampil; Pink / rename tampil di hasil generate', () => {
+test('designBadgeLabel: resmi biasa tidak tampil; rename tampil di hasil generate', () => {
+  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'resmi', 'Resmi'), undefined)
+  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'pink', 'Pink'), undefined, 'hasil lama berlabel Pink tidak perlu badge')
   assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'maroon', 'Maroon'), undefined)
-  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'pink', 'Pink'), 'Pink')
-  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'pink', 'Pink Ceria'), 'Pink Ceria')
-  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'maroon', 'Maroon Klasik'), 'Maroon Klasik')
+  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'resmi', 'Resmi Ceria'), 'Resmi Ceria')
+  assert.equal(designBadgeLabel('PARTICIPANT_FRAME', 'custom-biru', 'Biru'), 'Biru')
   assert.equal(designBadgeLabel('PARTICIPANT_FRAME', undefined, undefined), undefined)
 })
 
@@ -7917,39 +8105,53 @@ const customFrameLayout = () => ({
   photoBox: { x: 10.4, y: 22.4, width: 41.9, height: 52.4, shape: 'RECT' as const },
   texts: [],
   designId: 'custom-biru',
-  customDesigns: [{ id: 'custom-biru', name: 'Biru Langit', file: 'master-frame-peserta-pink.psd', mapping: defaultMappingForLayers(readPsdLayers(pinkBytes).layers.map((l) => l.name)) }],
+  customDesigns: [{ id: 'custom-biru', name: 'Biru Langit', file: 'biru-langit.psd', mapping: defaultMappingForLayers(readPsdLayers(pinkBytes).layers.map((l) => l.name)) }],
 })
 
-test('sinkron §B10: desain kustom muncul di registry + aktif + fallback bila disembunyikan', () => {
+test('desain upload muncul di registry sesudah resmi + aktif + fallback resmi bila disembunyikan', () => {
   const lc = customFrameLayout()
-  assert.deepEqual(designsForType('PARTICIPANT_FRAME', lc).map((d) => d.id), ['maroon', 'pink', 'custom-biru'])
+  assert.deepEqual(designsForType('PARTICIPANT_FRAME', lc).map((d) => d.id), ['resmi', 'custom-biru'])
   const custom = designById('PARTICIPANT_FRAME', 'custom-biru', lc)!
   assert.equal(isCustomDesign(custom), true)
-  assert.equal(custom.file, 'master-frame-peserta-pink.psd')
-  assert.equal(designById('PARTICIPANT_FRAME', 'custom-biru'), undefined, 'tanpa layoutConfig, desain kustom tidak dikenal')
+  assert.equal(custom.file, 'biru-langit.psd')
+  assert.equal(designById('PARTICIPANT_FRAME', 'custom-biru'), undefined, 'tanpa layoutConfig, desain upload tidak dikenal')
   const base = { templateType: 'PARTICIPANT_FRAME' as const, layoutConfig: lc }
   assert.equal(designForTemplate(base)?.id, 'custom-biru')
   assert.equal(designLabelFor(custom, lc), 'Biru Langit')
-  // Disembunyikan → fallback Maroon; dipulihkan → aktif lagi.
-  assert.equal(designForTemplate({ ...base, layoutConfig: { ...lc, hiddenDesigns: ['custom-biru'] } })?.id, 'maroon')
-  assert.deepEqual(visibleDesignsForType('PARTICIPANT_FRAME', { ...lc, hiddenDesigns: ['custom-biru'] }).map((d) => d.id), ['maroon', 'pink'])
+  assert.equal(designForTemplate({ ...base, layoutConfig: { ...lc, hiddenDesigns: ['custom-biru'] } })?.id, 'resmi')
+  assert.deepEqual(visibleDesignsForType('PARTICIPANT_FRAME', { ...lc, hiddenDesigns: ['custom-biru'] }).map((d) => d.id), ['resmi'])
 })
 
-test('sinkron §B10: designEngine — Maroon/Pink mesin prototipe, desain upload + jenis lain mesin lama', () => {
-  assert.equal(designEngine(designById('PARTICIPANT_FRAME', 'maroon')!), 'proto')
-  assert.equal(designEngine(designById('PARTICIPANT_FRAME', 'pink')!), 'proto')
+test('designEngine: bawaan resmi selalu proto, desain upload selalu master', () => {
+  assert.equal(designEngine(designById('PARTICIPANT_FRAME', 'resmi')!), 'proto')
+  assert.equal(designEngine(designById('PARTICIPANT_FRAME', 'pink')!), 'proto', 'id lama resolve ke resmi proto')
   assert.equal(designEngine(designById('PARTICIPANT_FRAME', 'custom-biru', customFrameLayout())!), 'master')
-  assert.equal(designEngine(designById('WINNER_SINGLE_FRAME', 'pemenang')!), 'proto', 'Fase 2: Poster Pemenang bawaan mesin prototipe')
+  for (const type of Object.keys(TEMPLATE_DESIGNS) as TemplateType[]) {
+    assert.equal(designEngine(designsForType(type)[0]), 'proto', type)
+  }
   assert.equal(customDesignIdFromName('Biru Langit'), 'custom-biru-langit')
   assert.equal(customDesignIdFromName('A & B!'), 'custom-a-b')
   assert.equal(customDesignIdFromName('!!!'), 'custom-desain')
 })
 
-test('sinkron §B10: generateType Pink memakai mesin prototipe — tanpa fetch master', async () => {
-  // Bukti routing: fetch apa pun harus gagal bila dipanggil — jalur lama
-  // (loadRenderSetup) pasti fetch master; jalur prototipe tidak.
+test('generateType designId lama pink memakai desain resmi — fetch hanya artwork resmi, tanpa master PSD', async () => {
   const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => { throw new Error('fetch tidak boleh dipanggil jalur prototipe') }
+  const fetched: string[] = []
+  clearArtworkCache()
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
+    const u = String(url)
+    fetched.push(u)
+    if (u.startsWith('data:')) {
+      const bytes = Buffer.from(u.split(',')[1] ?? '', 'base64')
+      return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+    }
+    const resmi = u.match(/templates\/(resmi\/[a-z0-9-]+\.png)/)
+    if (resmi) {
+      const bytes = readFileSync(`public/templates/${resmi[1]}`)
+      return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+    }
+    throw new Error(`fetch master tidak boleh dipanggil jalur resmi: ${u}`)
+  }
   try {
     resetDemo()
     const s = store.state
@@ -7959,20 +8161,37 @@ test('sinkron §B10: generateType Pink memakai mesin prototipe — tanpa fetch m
     const rows = buildRowsDetailed(s, 3, 'PARTICIPANT_FRAME').rows
     const row = rows.find((r) => r.registrationId === cinta.id)!
     const saved: GeneratedDesign[] = []
-    const res = await generateType(template, [row], (d) => { saved.push(d); act(() => store.saveGeneratedDesign(d)) }, () => {}, { actor: 'penguji' })
-    assert.deepEqual(res.failed, [], 'generate Pink tidak boleh gagal tanpa fetch master')
+    const res = await generateType(template, [row], (d) => { saved.push(d); act(() => store.saveGeneratedDesign(d)) }, () => {}, { actor: 'penguji', event: s.events.find((e) => e.id === 3) ?? null })
+    assert.deepEqual(res.failed, [], 'generate resmi tidak boleh gagal')
     assert.equal(saved.length, 1)
-    assert.equal(saved[0].designId, 'pink')
-    assert.equal(saved[0].designLabel, 'Pink')
+    assert.equal(saved[0].designId, 'resmi')
+    assert.equal(saved[0].designLabel, 'Resmi')
+    assertOnlyResmiFetch(fetched)
     await waitForDesignPsd(saved[0].id)
   } finally {
     ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
+    clearArtworkCache()
   }
 })
 
-test('sinkron §B10: generateType Maroon memakai mesin prototipe — tanpa fetch master', async () => {
+test('generateType designId lama maroon memakai desain resmi — fetch hanya artwork resmi, tanpa master PSD', async () => {
   const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => { throw new Error('fetch tidak boleh dipanggil jalur prototipe') }
+  const fetched: string[] = []
+  clearArtworkCache()
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
+    const u = String(url)
+    fetched.push(u)
+    if (u.startsWith('data:')) {
+      const bytes = Buffer.from(u.split(',')[1] ?? '', 'base64')
+      return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+    }
+    const resmi = u.match(/templates\/(resmi\/[a-z0-9-]+\.png)/)
+    if (resmi) {
+      const bytes = readFileSync(`public/templates/${resmi[1]}`)
+      return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
+    }
+    throw new Error(`fetch master tidak boleh dipanggil jalur resmi: ${u}`)
+  }
   try {
     resetDemo()
     const s = store.state
@@ -7982,13 +8201,16 @@ test('sinkron §B10: generateType Maroon memakai mesin prototipe — tanpa fetch
     const rows = buildRowsDetailed(s, 3, 'PARTICIPANT_FRAME').rows
     const row = rows.find((r) => r.registrationId === cinta.id)!
     const saved: GeneratedDesign[] = []
-    const res = await generateType(template, [row], (d) => { saved.push(d); act(() => store.saveGeneratedDesign(d)) }, () => {}, { actor: 'penguji' })
-    assert.deepEqual(res.failed, [], 'generate Maroon tidak boleh gagal tanpa fetch master')
+    const res = await generateType(template, [row], (d) => { saved.push(d); act(() => store.saveGeneratedDesign(d)) }, () => {}, { actor: 'penguji', event: s.events.find((e) => e.id === 3) ?? null })
+    assert.deepEqual(res.failed, [], 'generate resmi tidak boleh gagal')
     assert.equal(saved.length, 1)
-    assert.equal(saved[0].designId, 'maroon')
+    assert.equal(saved[0].designId, 'resmi')
+    assert.equal(saved[0].designLabel, 'Resmi')
+    assertOnlyResmiFetch(fetched)
     await waitForDesignPsd(saved[0].id)
   } finally {
     ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
+    clearArtworkCache()
   }
 })
 
@@ -8173,19 +8395,11 @@ test('sinkron §B10: Modal fullScreen menutupi seluruh layar (h-[100dvh], tanpa 
   act(() => plain.unmount())
 })
 
-test('sinkron §B10: upload master menolak nama file desain bawaan (cek lokal, sebelum kirim)', () => {
-  // Regresi uji live 2026-12-10: file master Pink diunggah sebagai "Uji
-  // Upload" — server menolak karena nama file sudah ada di repo, tapi
-  // penolakan itu hanya tampil sebagai toast 3,5 detik sehingga tampak
-  // gagal diam-diam. Cek lokal harus menangkapnya sebelum dikirim.
-  const pink = bundledDesignByFile('master-frame-peserta-pink.psd')
-  assert.equal(pink?.type, 'PARTICIPANT_FRAME')
-  assert.equal(pink?.design.id, 'pink')
-  assert.equal(pink?.design.name, 'Pink')
-  assert.equal(bundledDesignByFile('MASTER-FRAME-PESERTA-PINK.PSD')?.design.id, 'pink', 'pencocokan tanpa peduli huruf besar-kecil')
-  assert.equal(bundledDesignByFile('master-e-certificate.psd')?.type, 'E_CERTIFICATE')
-  assert.equal(bundledDesignByFile('master-sadar-kamera-v2.psd')?.design.id, 'maroon', 'file gerbang BUNDLED_MASTER_FILES juga dikenali')
-  assert.equal(bundledDesignByFile('frame-baru-saya.psd'), undefined, 'nama file baru lolos cek')
+test('upload master: nama file master bawaan lama kini boleh (berkasnya sudah dibuang)', () => {
+  assert.equal(bundledDesignByFile('master-frame-peserta-pink.psd'), undefined)
+  assert.equal(bundledDesignByFile('master-e-certificate.psd'), undefined)
+  assert.equal(bundledDesignByFile('master-sadar-kamera-v2.psd'), undefined)
+  assert.equal(bundledDesignByFile('frame-baru-saya.psd'), undefined)
 })
 
 test('sinkron §B10: gasUploadMaster memakai timeout 120 detik (commit GitHub multi-MB)', async () => {
@@ -8263,20 +8477,19 @@ test('effectiveTemplate: baris tersimpan dipakai apa adanya', () => {
   assert.equal(templateHasMaster(tpl), true)
 })
 
-test('effectiveTemplate: event lama tanpa baris frame → baris sintetis Route A (desain default Maroon)', () => {
+test('effectiveTemplate: event lama tanpa baris frame → baris sintetis desain resmi', () => {
   const s = stateTanpaBarisFrame()
   const event = s.events[2]
   assert.equal(event.templates.some((t) => t.templateType === 'PARTICIPANT_FRAME'), false)
   const tpl = effectiveTemplate(event, 'PARTICIPANT_FRAME')
-  assert.ok(tpl, 'harus ada baris sintetis dari master bawaan')
+  assert.ok(tpl, 'harus ada baris sintetis desain resmi')
   assert.equal(tpl!.templateType, 'PARTICIPANT_FRAME')
   assert.equal(tpl!.eventId, 3)
   assert.equal(tpl!.canvasWidth, 1254)
   assert.equal(tpl!.canvasHeight, 1254)
-  assert.equal(tpl!.id, 'bundled-PARTICIPANT_FRAME')
+  assert.equal(tpl!.id, 'resmi-PARTICIPANT_FRAME')
   assert.equal(tpl!.photopea, undefined)
-  // Desain default = Maroon: photoBox persen dari seed (mesin prototipe).
-  assert.equal(designForTemplate(tpl!)?.id, 'maroon')
+  assert.equal(designForTemplate(tpl!)?.id, 'resmi')
   assert.deepEqual(tpl!.layoutConfig.photoBox, { x: 10.4, y: 22.4, width: 41.9, height: 52.4, shape: 'RECT' })
   assert.equal(templateHasMaster(tpl), true)
   // Baris generate tetap ada (19 foto approved event 3) meski tanpa baris tersimpan.
@@ -8288,19 +8501,15 @@ test('effectiveTemplate: tanpa event → undefined (Generate tetap menolak)', ()
   assert.equal(templateHasMaster(undefined), false)
 })
 
-test('AsetSemua: event tanpa baris frame tetap tampil "master bawaan" + Generate aktif + Desain Maroon', () => {
+test('AsetSemua: event tanpa baris frame tetap tampil desain resmi + Generate aktif', () => {
   try {
     remountWith(stateTanpaBarisFrame())
     const html = renderPublic('/admin/aset-semua', AsetSemua)
     assert.ok(html.includes('Frame Peserta'), 'kartu Frame Peserta tidak ada')
     assert.equal(html.includes('Frame Peserta — Pink'), false, 'pink masih tampil sebagai kategori terpisah')
-    assert.equal(html.includes('master belum di-upload'), false, 'frame masih dianggap belum di-upload')
-    // Semua 15 kategori punya master bawaan → tidak ada satupun "belum di-upload".
-    assert.equal((html.match(/master bawaan/g) || []).length, 15, 'bukan semua kategori tampil sebagai master bawaan')
-    // Kartu Frame Peserta menampilkan desain aktif (default Maroon).
-    assert.ok(html.includes('Desain: Maroon'), 'kartu Frame Peserta tidak menampilkan desain aktif Maroon')
-    // Tombol Generate frame tidak disabled: potong segmen kartu frame
-    // (di antara judul frame dan judul kartu berikutnya).
+    assert.equal(html.includes('master belum di-upload'), false)
+    assert.equal((html.match(/desain resmi/g) || []).length, 15, 'bukan semua kategori tampil desain resmi')
+    assert.ok(html.includes('Desain: Resmi'), 'kartu tidak menampilkan desain aktif Resmi')
     const frameIdx = html.indexOf('Frame Peserta')
     const nextCard = html.indexOf('Poster Pemenang', frameIdx)
     const frameCard = html.slice(frameIdx, nextCard === -1 ? undefined : nextCard)
@@ -8310,7 +8519,7 @@ test('AsetSemua: event tanpa baris frame tetap tampil "master bawaan" + Generate
   }
 })
 
-test('AsetSemua: kartu Frame Peserta menampilkan nama rename varian (Kelola Desain)', () => {
+test('AsetSemua: kartu Frame Peserta menampilkan nama rename lama (Kelola Desain)', () => {
   try {
     const s = demoState()
     const renamed: AppState = {
@@ -8344,49 +8553,32 @@ test('AsetPeserta: satu tombol Frame saja (tidak ada lagi tombol Frame Pink terp
   }
 })
 
-test('generateType dengan template varian Pink (tanpa photopea) menghasilkan 19 PNG pink + label desain', async () => {
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
-    if (String(url).includes('master-frame-peserta-pink.psd')) return { ok: true, arrayBuffer: async () => pinkBytes }
-    throw new Error(`fetch tak terduga: ${url}`)
+test('generateType designId lama pink + rename menghasilkan 19 PNG resmi + label rename', async () => {
+  const s = demoState()
+  const stored = s.events[2].templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')!
+  const tpl: EventTemplate = {
+    ...stored,
+    layoutConfig: { ...stored.layoutConfig, designId: 'pink', designLabels: { pink: 'Pink Ceria' } },
+    photopea: undefined,
   }
-  try {
-    const s = demoState()
-    // Baris tersimpan Frame Peserta dengan desain aktif Pink + rename
-    // "Pink Ceria" (seperti disimpan Template Designer via layoutConfig).
-    const tpl: EventTemplate = {
-      ...s.events[2].templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')!,
-      layoutConfig: {
-        ...s.events[2].templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')!.layoutConfig,
-        designId: 'pink', designLabels: { pink: 'Pink Ceria' },
-      },
-      photopea: undefined,
-    }
-    const rows = buildRows(s, 3, 'PARTICIPANT_FRAME')
-    assert.equal(rows.length, 19)
-    const saved: any[] = []
-    const { files, failed, psdPending } = await generateType(tpl, rows, (d) => { saved.push(d) }, () => {})
-    assert.equal(failed.length, 0)
-    assert.equal(files.length, 19)
-    assert.equal(saved.length, 19)
-    assert.equal(psdPending, true)
-    assert.ok(files[0].dataUrl.startsWith('data:image/png;base64,'))
-    // Hasil generate tetap bertipe PARTICIPANT_FRAME, dengan jejak varian.
-    assert.equal(saved[0].templateType, 'PARTICIPANT_FRAME')
-    assert.equal(saved[0].designId, 'pink')
-    assert.equal(saved[0].designLabel, 'Pink Ceria')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+  const rows = buildRows(s, 3, 'PARTICIPANT_FRAME')
+  assert.equal(rows.length, 19)
+  const saved: any[] = []
+  const { files, failed, psdPending } = await generateType(tpl, rows, (d) => { saved.push(d) }, () => {}, { event: s.events[2] })
+  assert.equal(failed.length, 0)
+  assert.equal(files.length, 19)
+  assert.equal(saved.length, 19)
+  assert.equal(psdPending, true)
+  assert.ok(files[0].dataUrl.startsWith('data:image/png;base64,'))
+  assert.equal(saved[0].templateType, 'PARTICIPANT_FRAME')
+  assert.equal(saved[0].designId, 'resmi')
+  assert.equal(saved[0].designLabel, 'Pink Ceria', 'rename lama tetap terbaca')
 })
 
-test('erase latar: findFullCanvasBackgroundLayer menemukan layer latar penuh-kanvas', () => {
-  const pink = loadMasterPsd(pinkBytes)
-  assert.equal(findFullCanvasBackgroundLayer(pink.children ?? [], 1254, 1254)?.name, 'Background')
-  const maroon = loadMasterPsd(masterV2Bytes)
-  assert.equal(findFullCanvasBackgroundLayer(maroon.children ?? [], 1254, 1254)?.name, 'bg_base')
+test('erase latar: findFullCanvasBackgroundLayer menemukan layer latar penuh-kanvas master upload', () => {
+  const custom = loadMasterPsd(pinkBytes)
+  assert.equal(findFullCanvasBackgroundLayer(custom.children ?? [], 1254, 1254)?.name, 'Latar')
   assert.equal(findFullCanvasBackgroundLayer([], 1254, 1254), undefined)
-  // Layer parsial / layer teks bukan latar penuh-kanvas.
   assert.equal(findFullCanvasBackgroundLayer([{ name: 'x', left: 10, top: 10, right: 100, bottom: 100 } as any], 1254, 1254), undefined)
   assert.equal(findFullCanvasBackgroundLayer([{ name: 't', text: { text: 'x' }, left: 0, top: 0, right: 1254, bottom: 1254 } as any], 1254, 1254), undefined)
 })
@@ -8487,7 +8679,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v114'), 'CACHE sw.js belum naik ke v114')
+  assert.ok(sw.includes('laksha-tuah-v115'), 'CACHE sw.js belum naik ke v115')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8894,23 +9086,24 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   assert.ok(pemenang.includes('Belum ada pemenang') && pemenang.includes('Hasil Generate ('), 'Aset Pemenang harus folder + hasil generate selalu tampil')
   const hasil = readSrc('src/components/GeneratedResults.tsx')
   assert.ok(hasil.includes('ZIP PNG') && hasil.includes('ZIP PSD') && hasil.includes('Bagikan') && hasil.includes('grid-cols-2'), 'folder hasil harus ZIP PNG/PSD + grid + Bagikan/Edit')
-  // Pink bukan lagi slot ke-16 di TYPES Template Designer — pink adalah
-  // VARIAN di dalam Frame Peserta: pemilih "Pilih desain" + kartu
-  // "Kelola Desain" (rename/sembunyikan/pulihkan) di Designer, dan
-  // tidak ada lagi tipe PARTICIPANT_FRAME_PINK di berkas ini.
+  // Satu desain resmi per tipe: pemilih "Pilih desain" hanya untuk
+  // desain upload Owner di samping resmi + kartu "Kelola Desain"
+  // (rename/sembunyikan/pulihkan custom), dan tidak ada lagi tipe
+  // PARTICIPANT_FRAME_PINK di berkas ini.
   assert.ok(src.includes('Pilih desain'), 'pemilih desain tidak ada di Template Designer')
   assert.ok(src.includes('Kelola Desain'), 'kartu Kelola Desain tidak ada di Template Designer')
   assert.equal(src.includes('PARTICIPANT_FRAME_PINK'), false, 'tipe pink masih ada di Template Designer')
   assert.equal(src.includes('photopeaExport'), false, 'masih mengimpor photopeaExport')
   assert.equal(src.includes('exportPng'), false, 'masih memakai exportPng Photopea')
   assert.equal(src.includes('<iframe'), false, 'masih ada iframe')
-  // Live tidak menulis nama file mentah di Template.tsx — memakai konstanta
-  // MASTER_PSD_FILE_NAME dari src/assets/masterPsd.ts; yang dicek adalah
-  // konstanta itu dan nilai v2 di definisinya.
-  assert.ok(src.includes('MASTER_PSD_FILE_NAME'), 'master contoh tidak memakai konstanta v2')
+  // Desain bawaan resmi tidak bergantung master PSD lama sama sekali:
+  // tidak ada konstanta/nama file master bawaan di Designer maupun
+  // registry; master hanya untuk desain upload Owner.
+  assert.equal(src.includes('MASTER_PSD_FILE_NAME'), false, 'konstanta master bawaan lama harus dibuang')
   const masterSrc = readSrc('src/assets/masterPsd.ts')
-  assert.ok(masterSrc.includes('master-sadar-kamera-v2.psd'), 'master contoh bukan v2')
-  assert.equal(masterSrc.includes('master-fresh-v5.6'), false, 'master v5.6 tidak boleh dipakai')
+  assert.equal(masterSrc.includes('master-sadar-kamera-v2.psd'), false, 'registry tidak boleh menunjuk master lama')
+  assert.equal(masterSrc.includes('BUNDLED_MASTER_FILES'), false, 'daftar master bawaan harus dibuang')
+  assert.ok(masterSrc.includes("'resmi'"), 'registry harus punya desain resmi')
   assert.equal(src.includes('master-fresh-v5.6'), false, 'master v5.6 tidak boleh dipakai')
 })
 
@@ -9021,13 +9214,10 @@ const stubMasterFetch = () => {
   const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
   ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
     const u = String(url)
-    if (u.includes('master-sadar-kamera-v2.psd')) return { ok: true, arrayBuffer: async () => masterV2Bytes }
-    if (u.includes('master-frame-peserta-pink.psd')) return { ok: true, arrayBuffer: async () => pinkBytes }
-    if (u.includes('master-winner-single-frame.psd')) return { ok: true, arrayBuffer: async () => winnerMasterBytes }
-    // Fase 2: artwork poster mesin prototipe dari public/templates/proto/.
-    const proto = u.match(/templates\/proto\/([a-z0-9_-]+\.png)/)
-    if (proto) {
-      const bytes = readFileSync(`public/templates/proto/${proto[1]}`)
+    if (u.includes('.psd')) return { ok: true, arrayBuffer: async () => masterV2Bytes }
+    const resmi = u.match(/templates\/(resmi\/[a-z0-9-]+\.png)/)
+    if (resmi) {
+      const bytes = readFileSync(`public/templates/${resmi[1]}`)
       return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }
     }
     return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }
@@ -9179,33 +9369,58 @@ test('Template Designer frame: font per unit tetap tersimpan setelah Simpan Temp
   }
 })
 
-test('Template Designer frame: ganti desain Pink ↔ Maroon tidak memasang master', async () => {
+test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; upload tetap bisa dipilih', async () => {
   const prevWindow = stubWindow()
   let r: any
   try {
     remountWith(demoStateWithInstalledFrame())
     r = await mountDesigner()
     await flushLayerHydration()
-    const designSelect = () => r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'maroon' || sel.props.value === 'pink')
-    assert.ok(designSelect(), 'pemilih desain tidak ditemukan')
+    const designSelect = () => r.root.findAllByType(Select).find((sel: any) => ['resmi', 'pink', 'maroon', 'custom-biru'].includes(sel.props.value))
+    assert.equal(designSelect(), undefined, 'satu desain resmi tidak butuh pemilih varian')
+    let text = flatText(r.toJSON())
+    assert.ok(text.includes('Desain resmi v14'), 'copy desain resmi tampil')
+    assert.ok(text.includes('Kategori ini memakai desain bawaan resmi'), 'petunjuk upload opsi sendiri tampil')
+    assert.equal(text.includes('Pink'), false)
+    assert.equal(text.includes('Maroon'), false)
+    act(() => { r.unmount() })
+    r = undefined
+
+    const withCustom = demoStateWithInstalledFrame()
+    const frame = designerEventOf(withCustom).templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')!
+    frame.layoutConfig = {
+      ...frame.layoutConfig,
+      designId: 'resmi',
+      customDesigns: [{ id: 'custom-biru', name: 'Biru Langit', file: 'biru-langit.psd', mapping: { ...MASTER_PSD_DEFAULT_LAYERS } }],
+    }
+    remountWith(withCustom)
+    r = await mountDesigner()
+    await flushLayerHydration()
+    assert.ok(designSelect(), 'pemilih muncul bila ada desain upload di samping resmi')
+    assert.deepEqual(selectOptionValues(designSelect()), ['resmi', 'custom-biru'])
+    await withRecordedFetch(async (fetched) => {
+      await act(async () => {
+        designSelect().props.onChange({ target: { value: 'custom-biru' } })
+        await new Promise((resolve) => setTimeout(resolve, 800))
+      })
+      await flushLayerHydration()
+      assert.ok(fetched.some((u) => u.includes('biru-langit.psd')), 'memilih upload memasang master upload-nya')
+      assert.equal(fetched.some((u) => u.includes('master-sadar-kamera') || u.includes('templates/proto/')), false)
+    })
+    let savedState = JSON.parse(memory.get('laksha-tuah-studio-v1') ?? '{}')
+    let savedFrame = designerEventOf(savedState)?.templates?.find((t: any) => t.templateType === 'PARTICIPANT_FRAME')
+    assert.equal(savedFrame?.layoutConfig?.designId, 'custom-biru')
+    assert.equal(savedFrame?.photopea?.fileName, 'biru-langit.psd')
     await act(async () => {
-      designSelect().props.onChange({ target: { value: 'pink' } })
+      designSelect().props.onChange({ target: { value: 'resmi' } })
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
     await flushLayerHydration()
-    const savedState = JSON.parse(memory.get('laksha-tuah-studio-v1') ?? '{}')
-    const frame = designerEventOf(savedState)?.templates?.find((t: any) => t.templateType === 'PARTICIPANT_FRAME')
-    assert.equal(frame?.layoutConfig?.designId, 'pink', 'designId harus tersimpan pink')
-    assert.equal(frame?.photopea?.fileName, 'master-sadar-kamera-v2.psd', 'ganti desain frame tidak boleh memasang master baru')
-    await act(async () => {
-      designSelect().props.onChange({ target: { value: 'maroon' } })
-      await new Promise((resolve) => setTimeout(resolve, 800))
-    })
-    await flushLayerHydration()
-    const savedState2 = JSON.parse(memory.get('laksha-tuah-studio-v1') ?? '{}')
-    const frame2 = designerEventOf(savedState2)?.templates?.find((t: any) => t.templateType === 'PARTICIPANT_FRAME')
-    assert.equal(frame2?.layoutConfig?.designId, 'maroon', 'designId harus kembali maroon')
-    assert.equal(frame2?.photopea?.fileName, 'master-sadar-kamera-v2.psd', 'kembali ke maroon juga tidak boleh memasang master')
+    savedState = JSON.parse(memory.get('laksha-tuah-studio-v1') ?? '{}')
+    savedFrame = designerEventOf(savedState)?.templates?.find((t: any) => t.templateType === 'PARTICIPANT_FRAME')
+    assert.equal(savedFrame?.layoutConfig?.designId, 'resmi', 'kembali ke resmi cukup mencatat designId')
+    text = flatText(r.toJSON())
+    assert.ok(text.includes('Desain resmi v14'))
   } finally {
     if (r) act(() => { r.unmount() })
     restoreWindow(prevWindow)
@@ -9274,14 +9489,14 @@ test('generateType lokal: 19 PNG frame event 3, PSD menyusul di latar belakang',
   assert.equal(saved[0].psdKey, undefined)
 })
 
-test('generateType lokal: 19 PNG frame pink event 3 dari master pink (varian aktif)', async () => {
+test('generateType lokal: 19 PNG frame resmi event 3; designId pink lama + photopea basi tetap resmi', async () => {
   const s = demoState()
   const masterDataUrl = bytesToDataUrl(pinkBytes, 'image/vnd.adobe.photoshop')
   const masterKey = await saveArtwork(new Blob([pinkBytes], { type: 'image/vnd.adobe.photoshop' }), masterDataUrl)
   const seedTpl = s.events[2].templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')!
   const template = {
     ...seedTpl,
-    // Desain aktif Pink dipilih di Template Designer (layoutConfig.designId).
+    // designId lama Pink + photopea master lama: keduanya resolve ke resmi.
     layoutConfig: { ...seedTpl.layoutConfig, designId: 'pink' },
     photopea: {
       assetKey: masterKey,
@@ -9301,8 +9516,8 @@ test('generateType lokal: 19 PNG frame pink event 3 dari master pink (varian akt
   assert.ok(saved[0].pngKey)
   assert.equal(saved[0].psdKey, undefined)
   assert.equal(saved[0].templateType, 'PARTICIPANT_FRAME')
-  assert.equal(saved[0].designId, 'pink')
-  assert.equal(saved[0].designLabel, 'Pink')
+  assert.equal(saved[0].designId, 'resmi')
+  assert.equal(saved[0].designLabel, 'Resmi')
 })
 
 test('A7/A8: generateType gagalkan baris tanpa foto dengan alasan, baris itu tidak masuk ZIP', async () => {
@@ -9436,48 +9651,27 @@ test('A9: render PSD mengosongkan layer data pribadi yang tidak terpetakan (buka
   assert.equal(isSubstitutedPsdFont('EBGaramond-Regular'), false)
 })
 
-test('Route A canvas: renderTemplateDetailed PARTICIPANT_FRAME tanpa photopea memakai master PSD bawaan', async () => {
-  // Master bawaan diunduh lewat fetch situs — di test, fetch di-stub
-  // supaya menjawab byte master v2 dari disk (uji live 2026-12-05:
-  // tanpa ini unduhan per-peserta jatuh ke latar generik navy).
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  let fetchedUrl = ''
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
-    fetchedUrl = String(url)
-    return { ok: true, arrayBuffer: async () => masterV2Bytes }
-  }
-  try {
+test('Route A canvas: renderTemplateDetailed PARTICIPANT_FRAME tanpa photopea memakai desain resmi', async () => {
+  await withRecordedFetch(async (fetched) => {
     graphics.length = 0
     const detail = await renderTemplateDetailed({
       template: templateOf('PARTICIPANT_FRAME'),
       photoUrl: 'data:image/png;base64,AAAA',
       data: { nama_anak: 'Uji Foto 01', nomor_peserta: '#008', kategori: 'KIDS', predikat_juara: 'Uji Foto 01', tema_event: 'Bebas' },
     })
-    assert.ok(fetchedUrl.includes('master-sadar-kamera-v2.psd'), `master bawaan tidak diunduh: ${fetchedUrl}`)
+    assertOnlyResmiFetch(fetched)
     assert.equal(detail.usedGenericFallback, false)
     assert.equal(detail.photoFailed, false)
     assert.ok(detail.dataUrl.startsWith('data:image/png;base64,'))
-    // Teks PSD (bukan latar generik): nama digambar dari master.
-    assert.ok(graphics.includes('text:Uji Foto 01'), 'nama peserta tidak digambar dari master PSD')
-    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false, 'label fallback generik masih tercetak')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().some((t) => t.includes('Uji')), 'nama peserta tampil di plakat resmi')
+    assert.ok(fabricTexts().includes('#008'))
+    assert.ok(fabricTexts().includes('KIDS ♥'))
+    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false)
+  })
 })
 
-test('Route A canvas: renderTemplateDetailed Frame Peserta varian Pink tanpa photopea memakai master PSD bawaan pink', async () => {
-  // Jalur yang sama dengan frame maroon, tapi desain aktif Pink:
-  // fetch situs menjawab byte master pink dari disk; semua token pink
-  // (termasuk usia/domisi/biaya_daftar) harus digambar dari master,
-  // bukan fallback.
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  let fetchedUrl = ''
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
-    fetchedUrl = String(url)
-    return { ok: true, arrayBuffer: async () => pinkBytes }
-  }
-  try {
-    graphics.length = 0
+test('Route A canvas: designId lama Pink tanpa photopea resolve ke desain resmi', async () => {
+  await withRecordedFetch(async (fetched) => {
     const pinkTpl = {
       ...templateOf('PARTICIPANT_FRAME'),
       layoutConfig: { ...templateOf('PARTICIPANT_FRAME').layoutConfig, designId: 'pink' },
@@ -9487,118 +9681,86 @@ test('Route A canvas: renderTemplateDetailed Frame Peserta varian Pink tanpa pho
       photoUrl: 'data:image/png;base64,AAAA',
       data: { nama_anak: 'Uji Foto 01', nomor_peserta: '#008', kategori: 'KIDS', predikat_juara: 'Uji Foto 01', tema_event: 'Bebas', usia: 'Usia : 6 tahun 6 bulan', domisili: 'Domisili : Temanggung', biaya_daftar: '20rbu' },
     })
-    assert.ok(fetchedUrl.includes('master-frame-peserta-pink.psd'), `master bawaan pink tidak diunduh: ${fetchedUrl}`)
+    assertOnlyResmiFetch(fetched)
     assert.equal(detail.usedGenericFallback, false)
-    assert.equal(detail.photoFailed, false)
-    assert.ok(detail.dataUrl.startsWith('data:image/png;base64,'))
-    assert.ok(graphics.includes('text:Uji Foto 01'), 'nama peserta tidak digambar dari master pink')
-    assert.ok(graphics.includes('text:Usia : 6 tahun 6 bulan'), 'usia tidak digambar dari master pink')
-    assert.ok(graphics.includes('text:Domisili : Temanggung'), 'domisili tidak digambar dari master pink')
-    assert.ok(graphics.includes('text:20rbu'), 'biaya_daftar tidak digambar dari master pink')
-    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false, 'label fallback generik masih tercetak')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().some((t) => t.includes('Uji')))
+    assert.ok(fabricTexts().some((t) => t.includes('Temanggung')), 'biodata plakat memakai domisili asli')
+    assert.ok(fabricTexts().includes('20 Ribu'))
+  })
 })
 
-test('Route A canvas: renderTemplateDetailed dengan template sintetis (tanpa baris tersimpan) memakai master bawaan Maroon', async () => {
-  // Tes ini HARUS di bawah tes Route A maroon sebelumnya: canvasEngine
-  // meng-cache byte master per nama berkas, jadi unduhan master maroon
-  // hanya terjadi sekali per proses — tes sebelumnya sudah membuktikan
-  // fetch-nya; di sini yang dibuktikan adalah hasil render dari template
-  // sintetis (tanpa baris tersimpan): desain DEFAULT (Maroon), bukan
-  // fallback generik, dan semua token digambar dari master.
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => ({ ok: true, arrayBuffer: async () => masterV2Bytes })
-  try {
-    graphics.length = 0
+test('Route A canvas: template sintetis tanpa baris tersimpan memakai desain resmi', async () => {
+  await withRecordedFetch(async (fetched) => {
     const s = stateTanpaBarisFrame()
     const tpl = effectiveTemplate(s.events[2], 'PARTICIPANT_FRAME')!
-    assert.equal(designForTemplate(tpl)?.id, 'maroon', 'baris sintetis harus memakai desain default Maroon')
+    assert.equal(tpl.id, 'resmi-PARTICIPANT_FRAME')
+    assert.equal(designForTemplate(tpl)?.id, 'resmi', 'baris sintetis harus desain resmi')
     const detail = await renderTemplateDetailed({
       template: tpl,
       photoUrl: 'data:image/png;base64,AAAA',
       data: { nama_anak: 'Uji Foto 01', nomor_peserta: '#008', kategori: 'KIDS', predikat_juara: 'Uji Foto 01', tema_event: 'Bebas', usia: 'Usia : 6 tahun 6 bulan', domisili: 'Domisili : Temanggung', biaya_daftar: '20rbu' },
     })
+    assertOnlyResmiFetch(fetched)
     assert.equal(detail.usedGenericFallback, false)
-    assert.equal(detail.photoFailed, false)
-    assert.ok(detail.dataUrl.startsWith('data:image/png;base64,'))
-    assert.ok(graphics.includes('text:Uji Foto 01'), 'nama peserta tidak digambar dari master maroon')
-    assert.ok(graphics.includes('text:20rbu'), 'biaya_daftar tidak digambar dari master maroon')
-    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false, 'label fallback generik masih tercetak')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().some((t) => t.includes('Uji')))
+    assert.ok(fabricTexts().includes('20 Ribu'))
+  })
 })
 
-test('Route A canvas: bila master bawaan gagal dimuat, render jatuh ke fallback generik + label jujur', async () => {
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => { throw new Error('404') }
-  try {
+test('Route A canvas: artwork resmi gagal = error jujur; master upload gagal = fallback generik', async () => {
+  await withRecordedFetch(async () => {
+    await assert.rejects(
+      renderTemplateDetailed({
+        template: templateOf('TROPHY_STICKER_1_LEG'),
+        photoUrl: 'data:image/png;base64,AAAA',
+        data: { nama_anak: 'Uji', nomor_peserta: '#001', kategori: 'BABY', predikat_juara: 'Best of the Best', tema_event: 'Bebas' },
+      }),
+      /Artwork resmi\/.*tidak dapat dimuat \(404\)/,
+    )
+  }, { failResmi: true })
+  await withRecordedFetch(async () => {
     graphics.length = 0
     const detail = await renderTemplateDetailed({
-      template: templateOf('TROPHY_STICKER_1_LEG'),
+      template: customTemplateOf('TROPHY_STICKER_1_LEG'),
       photoUrl: 'data:image/png;base64,AAAA',
       data: { nama_anak: 'Uji', nomor_peserta: '#001', kategori: 'BABY', predikat_juara: 'Best of the Best', tema_event: 'Bebas' },
     })
     assert.equal(detail.usedGenericFallback, true)
     assert.equal(detail.photoFailed, false)
     assert.ok(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`))
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+  }, { failPsd: true })
 })
 
-test('Route A canvas: E_CERTIFICATE tetap memakai desain kertas (bukan fallback generik)', async () => {
-  graphics.length = 0
-  const detail = await renderTemplateDetailed({
-    template: templateOf('E_CERTIFICATE'),
-    data: { nama_anak: 'Alya', predikat_juara: 'Best of the Best', kategori: 'BABY', nomor_peserta: '#001', tema_event: 'Bebas' },
+test('Route A canvas: E_CERTIFICATE resmi bukan fallback generik', async () => {
+  await withRecordedFetch(async (fetched) => {
+    const detail = await renderTemplateDetailed({
+      template: templateOf('E_CERTIFICATE'),
+      data: { nama_anak: 'Alya', predikat_juara: 'Best of the Best', kategori: 'BABY', nomor_peserta: '#001', tema_event: 'Bebas' },
+    })
+    assertOnlyResmiFetch(fetched)
+    assert.equal(detail.usedGenericFallback, false)
+    assert.equal(detail.photoFailed, false)
+    assert.ok(fabricTexts().some((t) => t.includes('Alya')))
   })
-  assert.equal(detail.usedGenericFallback, false)
-  assert.equal(detail.photoFailed, false)
-  assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false)
 })
 
-test('Route A canvas: renderGrid20Detailed memakai master PSD bawaan bila tersedia', async () => {
-  const gridBuffer = readFileSync('public/templates/master-grid-20-golden-ticket.psd')
-  const gridBytes = gridBuffer.buffer.slice(gridBuffer.byteOffset, gridBuffer.byteOffset + gridBuffer.byteLength) as ArrayBuffer
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  let fetchedUrl = ''
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async (url: unknown) => {
-    fetchedUrl = String(url)
-    return { ok: true, arrayBuffer: async () => gridBytes }
-  }
-  try {
-    graphics.length = 0
+test('Route A canvas: renderGrid20Detailed memakai grid resmi + nomor sel', async () => {
+  await withRecordedFetch(async (fetched) => {
     const detail = await renderGrid20Detailed(templateOf('GRID_20_GOLDEN_TICKET'), ['data:image/png;base64,AAAA'], '20 GOLDEN TICKET', 'Bebas')
-    assert.ok(fetchedUrl.includes('master-grid-20-golden-ticket.psd'), `master grid tidak diunduh: ${fetchedUrl}`)
+    assertOnlyResmiFetch(fetched)
+    assert.ok(fetched.some((u) => u.includes('resmi/plate-grid-1080x1350.png')))
+    assert.deepEqual(detail.failedIndexes, [])
     assert.ok(detail.dataUrl.startsWith('data:image/png;base64,'))
-    // Jalur PSD: tema digambar dari layer master; judul grid generik
-    // (layoutConfig) TIDAK digambar — master grid tidak punya layer predikat.
-    assert.ok(graphics.includes('text:Bebas'))
-    assert.equal(graphics.includes('text:20 GOLDEN TICKET'), false)
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().some((t) => t.includes('GOLDEN TICKET')))
+    assert.ok(fabricTexts().includes('Bebas'))
+    assert.ok(fabricTexts().includes('#001'))
+    assert.ok(fabricTexts().includes('#020'))
+  })
 })
 
-test('Route A canvas: renderTemplateDetailed template TERPASANG (photopea bundled) memakai master PSD — bukan ZIP putih', async () => {
-  // Regresi uji live 2026-12-05: setelah Template Designer auto-install,
-  // template punya photopea.assetKey 'bundled:...' + customBackground
-  // sehingga Route A dilewati dan jalur generik merender latar putih
-  // polos (photoBox piksel dibaca sebagai persen) — "Download ZIP"
-  // per-peserta berisi PNG putih kosong.
-  // Catatan: byte master di-cache per nama berkas di modul
-  // (bundledMasterBytesCache), jadi fetch belum tentu dipanggil lagi bila
-  // test Route A sebelumnya sudah mengunduh master yang sama — yang
-  // di-assert adalah HASIL rendernya (teks dari master PSD), bukan
-  // pemanggilan fetch-nya.
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => ({ ok: true, arrayBuffer: async () => masterV2Bytes })
-  try {
-    graphics.length = 0
-    const installed: any = {
+test('Route A canvas: photopea basi tidak mengalahkan resmi; custom terpasang memakai master upload', async () => {
+  await withRecordedFetch(async (fetched) => {
+    const stale: any = {
       ...templateOf('PARTICIPANT_FRAME'),
       artworkKey: 'bundled:master-sadar-kamera-v2.psd',
       customBackground: true,
@@ -9608,86 +9770,72 @@ test('Route A canvas: renderTemplateDetailed template TERPASANG (photopea bundle
         photoBounds: { x: 48, y: 196, width: 554, height: 620 },
         fileName: 'master-sadar-kamera-v2.psd',
       },
-      // layoutConfig persis seperti tersimpan di server event TEST
-      // (photoBox piksel dari bounds layer PSD, texts kosong).
       layoutConfig: { photoBox: { x: 48, y: 196, width: 554, height: 620, shape: 'RECT' }, texts: [] },
     }
     const detail = await renderTemplateDetailed({
-      template: installed,
+      template: stale,
       photoUrl: 'data:image/png;base64,AAAA',
       data: { nama_anak: 'Uji Foto 01', nomor_peserta: '#008', kategori: 'KIDS', predikat_juara: 'Uji Foto 01', tema_event: 'Bebas', usia: 'Usia : 6 tahun 6 bulan', domisili: 'Domisili : Temanggung', biaya_daftar: '20rbu' },
     })
+    assertOnlyResmiFetch(fetched)
     assert.equal(detail.usedGenericFallback, false)
-    assert.equal(detail.photoFailed, false)
-    assert.ok(detail.dataUrl.startsWith('data:image/png;base64,'))
-    // Teks PSD (bukan latar generik): nama + biaya digambar dari master.
-    // Jalur generik tidak akan menggambar keduanya — template terpasang
-    // ini punya layoutConfig.texts kosong.
-    assert.ok(graphics.includes('text:Uji Foto 01'), 'nama peserta tidak digambar dari master PSD')
-    assert.ok(graphics.includes('text:20rbu'), 'biaya daftar tidak digambar dari master PSD')
-    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false, 'label fallback generik masih tercetak')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().some((t) => t.includes('Uji')), 'photopea basi tidak merender master lama')
+    assert.ok(fabricTexts().includes('20 Ribu'))
+  })
+  await withRecordedFetch(async (fetched) => {
+    graphics.length = 0
+    const detail = await renderTemplateDetailed({
+      template: customTemplateOf('PARTICIPANT_FRAME'),
+      photoUrl: 'data:image/png;base64,AAAA',
+      data: { nama_anak: 'Uji Foto 01', nomor_peserta: '#008', kategori: 'KIDS', predikat_juara: 'Uji Foto 01', tema_event: 'Bebas', usia: 'Usia : 6 tahun 6 bulan', domisili: 'Domisili : Temanggung', biaya_daftar: '20rbu' },
+    })
+    assert.ok(fetched.some((u) => u.includes('templates/biru-langit.psd')), `master upload harus diunduh: ${fetched.join(',')}`)
+    assert.equal(detail.usedGenericFallback, false)
+    assert.ok(graphics.includes('text:Uji Foto 01'), 'nama digambar dari master upload')
+    assert.ok(graphics.includes('text:20rbu'), 'biaya digambar dari master upload')
+    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false)
+  })
 })
 
-test('Route A canvas: renderGrid20Detailed template grid TERPASANG (photopea bundled) memakai master PSD', async () => {
-  const gridBuffer = readFileSync('public/templates/master-grid-20-golden-ticket.psd')
-  const gridBytes = gridBuffer.buffer.slice(gridBuffer.byteOffset, gridBuffer.byteOffset + gridBuffer.byteLength) as ArrayBuffer
-  // Catatan: byte master di-cache per nama berkas di modul
-  // (bundledMasterBytesCache), jadi fetch belum tentu dipanggil lagi bila
-  // test Route A sebelumnya sudah mengunduh master yang sama — yang
-  // di-assert adalah HASIL rendernya (teks dari master PSD), bukan
-  // pemanggilan fetch-nya.
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => ({ ok: true, arrayBuffer: async () => gridBytes })
-  try {
+test('Route A canvas: grid custom terpasang memakai master upload; grid resmi mengabaikan photopea basi', async () => {
+  await withRecordedFetch(async (fetched) => {
     graphics.length = 0
-    const installed: any = {
+    const detail = await renderGrid20Detailed(customTemplateOf('GRID_20_GOLDEN_TICKET', 'grid-upload.psd'), ['data:image/png;base64,AAAA'], '20 GOLDEN TICKET', 'Bebas')
+    assert.ok(fetched.some((u) => u.includes('templates/grid-upload.psd')))
+    assert.deepEqual(detail.failedIndexes, [])
+    assert.ok(graphics.includes('text:Bebas'))
+    assert.ok(graphics.includes('text:20 GOLDEN TICKET'))
+  })
+  await withRecordedFetch(async (fetched) => {
+    const stale: any = {
       ...templateOf('GRID_20_GOLDEN_TICKET'),
       artworkKey: 'bundled:master-grid-20-golden-ticket.psd',
       customBackground: true,
       photopea: { assetKey: 'bundled:master-grid-20-golden-ticket.psd', layers: {}, fileName: 'master-grid-20-golden-ticket.psd' },
     }
-    const detail = await renderGrid20Detailed(installed, ['data:image/png;base64,AAAA'], '20 GOLDEN TICKET', 'Bebas')
+    const detail = await renderGrid20Detailed(stale, ['data:image/png;base64,AAAA'], '20 GOLDEN TICKET', 'Bebas')
+    assertOnlyResmiFetch(fetched)
     assert.deepEqual(detail.failedIndexes, [])
-    assert.ok(detail.dataUrl.startsWith('data:image/png;base64,'))
-    // Jalur PSD: tema digambar dari layer master; judul grid generik
-    // (layoutConfig) TIDAK digambar — bila Route A dilewati, judul
-    // generik ikut tercetak.
-    assert.ok(graphics.includes('text:Bebas'))
-    assert.equal(graphics.includes('text:20 GOLDEN TICKET'), false, 'judul grid generik ikut digambar — Route A tidak dipakai')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().includes('#020'))
+  })
 })
 
-test('Route A canvas: E_CERTIFICATE dengan photopea bundled tetap memakai desain kertas (master tidak diunduh)', async () => {
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  let fetched = false
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => {
-    fetched = true
-    return { ok: true, arrayBuffer: async () => masterV2Bytes }
-  }
-  try {
-    graphics.length = 0
-    const installed: any = {
+test('Route A canvas: E_CERTIFICATE photopea basi tetap sertifikat resmi, master lama tidak diunduh', async () => {
+  await withRecordedFetch(async (fetched) => {
+    const stale: any = {
       ...templateOf('E_CERTIFICATE'),
       artworkKey: 'bundled:master-e-certificate.psd',
       customBackground: true,
       photopea: { assetKey: 'bundled:master-e-certificate.psd', layers: {}, fileName: 'master-e-certificate.psd' },
     }
     const detail = await renderTemplateDetailed({
-      template: installed,
+      template: stale,
       data: { nama_anak: 'Alya', predikat_juara: 'Best of the Best', kategori: 'BABY', nomor_peserta: '#001', tema_event: 'Bebas' },
     })
-    assert.equal(fetched, false, 'master sertifikat ikut diunduh — pengecualian E_CERTIFICATE rusak')
+    assertOnlyResmiFetch(fetched)
     assert.equal(detail.usedGenericFallback, false)
-    assert.equal(detail.photoFailed, false)
-    assert.equal(graphics.includes(`text:${GENERIC_FALLBACK_LABEL}`), false)
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    assert.ok(fabricTexts().some((t) => t.includes('Alya')))
+  })
 })
 
 test('boxToPx: kotak piksel (installBundled) dan persen (seed) sama-sama benar', () => {
@@ -9708,27 +9856,23 @@ test('boxToPx: kotak piksel (installBundled) dan persen (seed) sama-sama benar',
   assert.equal(pct.shape, 'RECT')
 })
 
-test('Frame Peserta: klip foto selalu rounded-rectangle, TIDAK PERNAH arch', async () => {
-  // traceBox RECT memakai arcTo; klip arch akan memanggil arc().
-  // Uji live 2026-12-05: arch di PNG live berasal dari isi foto yang
-  // diunggah (bukti piksel di tools/fix-frame-peserta-arch-dan-zip-kosong),
-  // bukan dari mesin — mesin wajib tidak pernah menggambar arch.
-  // fetch dimatikan supaya jalur generik (traceBox) yang diuji.
-  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
-  ;(globalThis as unknown as { fetch: unknown }).fetch = async () => { throw new Error('404') }
-  try {
+test('Frame Peserta: klip foto selalu rounded-rectangle resmi, TIDAK PERNAH arch', async () => {
+  await withRecordedFetch(async (fetched) => {
     graphics.length = 0
     const detail = await renderTemplateDetailed({
       template: templateOf('PARTICIPANT_FRAME'),
       photoUrl: 'data:image/png;base64,AAAA',
       data: { nama_anak: 'Uji Foto 01', nomor_peserta: '#008', kategori: 'KIDS', predikat_juara: 'Uji Foto 01', tema_event: 'Bebas' },
     })
+    assertOnlyResmiFetch(fetched)
     assert.equal(detail.photoFailed, false)
-    assert.ok(graphics.includes('arcTo'), 'klip rounded-rectangle tidak digambar')
-    assert.equal(graphics.includes('arc'), false, 'klip arch digambar — frame peserta wajib rounded-rectangle')
-  } finally {
-    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
-  }
+    const clip = fabricPhotoObjects()[0]?.clipPath
+    assert.deepEqual(
+      { x: clip.left, y: clip.top, w: clip.width, h: clip.height, rx: clip.rx, ry: clip.ry },
+      { x: 81, y: 81, w: 622, h: 906, rx: 22, ry: 22 },
+    )
+    assert.equal(graphics.includes('arc'), false, 'klip arch tidak boleh digambar untuk frame peserta')
+  })
 })
 
 test('v4: ensurePsdFonts resolve tanpa document/FontFace (Node/test)', async () => {
@@ -10838,8 +10982,8 @@ const setupDoneState = (): AppState => {
   s.paymentMethods = [{ id: 1, eventId: ev3.id, methodType: 'TRANSFER', label: 'BCA Laksha Tuah', detail: '9876543210', accountName: 'Laksha Tuah Photo Contest', isActive: true, sortOrder: 1, usageCount: 0 }]
   // Langkah 3: semua item biaya event punya harga modal.
   s.costItems = s.costItems.map((c) => ({ ...c, unitCost: 50000, totalCost: c.quantity * 50000 }))
-  // Langkah 5: desain Frame Peserta berbeda antar event aktif (non-TEST,
-  // non-ARCHIVED): Event Ke-2 Pink, Ke-3 Maroon (default), Ke-4 desain kustom.
+  // Langkah 5: desain resmi terpasang di semua event aktif; id lama
+  // Pink (Ke-2) resolve ke resmi, Ke-4 memakai desain upload kustom.
   const frameOf = (ev: ContestEvent) => ev.templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')!
   frameOf(s.events.find((e) => e.eventNumber === 2)!).layoutConfig = { ...frameOf(s.events.find((e) => e.eventNumber === 2)!).layoutConfig, designId: 'pink' }
   const frame4 = frameOf(s.events.find((e) => e.eventNumber === 4)!)
@@ -10848,10 +10992,11 @@ const setupDoneState = (): AppState => {
 }
 const setupFactsDone: SetupServerFacts = { hasRecoveryCode: true, lastExportAt: new Date().toISOString(), lastTelegramBackupAt: null }
 
-test('wizard: demoState belum siap — langkah 1, 2, 3, 5 belum beres; 4 dan 6 beres', () => {
+test('wizard: demoState belum siap — langkah 1, 2, 3 belum beres; desain resmi + event + beranda beres', () => {
   // demoState: Owner + Dina tanpa password/kode, tanpa metode bayar,
-  // paymentInfo placeholder, semua biaya Rp 0, 3 event aktif berdesain
-  // default sama; Event Ke-3 OPEN valid + FAQ 5 item aktif.
+  // paymentInfo placeholder, semua biaya Rp 0; 3 event aktif berbagi
+  // satu desain resmi (memang begitu set resmi), Event Ke-3 OPEN
+  // valid + FAQ 5 item aktif.
   const st = computeSetupStatus(demoState(), setupFactsNone, defaultSetupProgress())
   assert.equal(st.eventLabel, 'Event Ke-3', 'wizard menarget event OPEN (Ke-3 di demoState)')
   const byId = (id: string) => st.steps.find((s) => s.id === id)!
@@ -10859,10 +11004,10 @@ test('wizard: demoState belum siap — langkah 1, 2, 3, 5 belum beres; 4 dan 6 b
   assert.equal(byId('pembayaran').done, false, 'pembayaran belum beres: tanpa metode + info placeholder')
   assert.equal(byId('biaya').done, false, 'biaya belum beres: semua item Rp 0')
   assert.equal(byId('event').done, true, 'event beres: Ke-3 OPEN, tanggal berurutan, 5 paket + hadiah ada')
-  assert.equal(byId('desain').done, false, 'desain belum beres: 3 event aktif berbagi desain default Maroon')
+  assert.equal(byId('desain').done, true, 'desain beres: satu desain resmi memang dipakai semua event')
   assert.equal(byId('beranda').done, true, 'beranda beres: FAQ event aktif ada 5')
   assert.equal(st.backupDone, false, 'backup belum: tidak ada ekspor/cadangan tercatat')
-  assert.equal(st.doneCount, 2, 'baru 2 dari 7 pemeriksaan lolos')
+  assert.equal(st.doneCount, 3, 'baru 3 dari 7 pemeriksaan lolos')
   assert.equal(st.ready, false, 'belum siap diluncurkan')
 })
 
@@ -11145,14 +11290,15 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
   cancel()
 })
 
-test('percepat-2: sw.js artwork proto cache-first, master PSD SWR, versi naik', () => {
+test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v114'), 'CACHE sw.js belum naik ke v114')
-  assert.ok(sw.includes("'/templates/proto/'"), 'sw.js tidak punya cabang artwork proto')
-  // Cabang proto harus cache-first: caches.match sebelum fetch di cabang itu.
-  const protoIdx = sw.indexOf("'/templates/proto/'")
+  assert.ok(sw.includes('laksha-tuah-v115'), 'CACHE sw.js belum naik ke v115')
+  assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
+  assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
+  // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
+  const protoIdx = sw.indexOf("'/templates/resmi/'")
   const protoBranch = sw.slice(protoIdx, protoIdx + 600)
-  assert.ok(protoBranch.indexOf('caches.match') >= 0 && protoBranch.indexOf('caches.match') < protoBranch.indexOf('fetch('), 'artwork proto harus cache-first (match dulu, fetch hanya bila kosong)')
+  assert.ok(protoBranch.indexOf('caches.match') >= 0 && protoBranch.indexOf('caches.match') < protoBranch.indexOf('fetch('), 'artwork resmi harus cache-first (match dulu, fetch hanya bila kosong)')
   assert.ok(sw.includes("endsWith('.psd')"), 'master PSD harus tetap cabang khusus SWR')
 })
 

@@ -344,7 +344,7 @@ export function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDes
   const tabs: { id: EditorTab; label: string; icon: typeof ImageIcon }[] = [
     ...(reg && reg.photos.length > 1 ? [{ id: 'foto' as const, label: 'Foto', icon: ImageIcon }] : []),
     { id: 'posisi' as const, label: 'Posisi', icon: Move },
-    ...(designs.length > 1 ? [{ id: 'varian' as const, label: 'Varian', icon: Palette }] : []),
+    ...(designs.length > 1 ? [{ id: 'varian' as const, label: 'Desain', icon: Palette }] : []),
     { id: 'teks' as const, label: 'Teks', icon: Type },
   ]
   // Tab aktif harus selalu salah satu tab yang tersedia (mis. desain
@@ -740,7 +740,7 @@ export function FabricDesignEditorLegacy({ design, onClose, onSaved }: FabricDes
             )}
             {activeTab === 'varian' && (
               <div className={panelDisabled ? 'pointer-events-none opacity-50' : undefined} aria-disabled={panelDisabled}>
-                <p className="mb-2 text-xs font-semibold text-slate-600">Varian desain</p>
+                <p className="mb-2 text-xs font-semibold text-slate-600">Pilih desain</p>
                 <div className="flex flex-wrap gap-2">
                   {designs.map((d) => (
                     <Button

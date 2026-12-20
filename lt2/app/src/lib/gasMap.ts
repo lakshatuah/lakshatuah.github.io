@@ -1024,13 +1024,12 @@ export const mapGasTemplateToLocal = (row: GasRow): EventTemplate | null => {
     layoutConfig = null
   }
   if (!layoutConfig) return null
-  // Kompatibilitas mundur (restruktur varian 2026-12-06): baris lama
-  // PARTICIPANT_FRAME_PINK (tipe ke-16, dihapus) dipetakan menjadi
-  // PARTICIPANT_FRAME dengan desain aktif 'pink' — event lama yang sudah
-  // punya baris pink tersimpan tetap generate pink tanpa perubahan data.
+  // Kompatibilitas mundur: baris lama PARTICIPANT_FRAME_PINK (tipe
+  // ke-16, dihapus) dipetakan menjadi PARTICIPANT_FRAME desain resmi
+  // — event lama tetap generate, tampilannya desain resmi v14.
   const rawType = toStr(row.templateType)
   if (rawType === 'PARTICIPANT_FRAME_PINK') {
-    layoutConfig = { ...layoutConfig, designId: layoutConfig.designId ?? 'pink' }
+    layoutConfig = { ...layoutConfig, designId: 'resmi' }
   }
   return {
     id: toStr(row.id),

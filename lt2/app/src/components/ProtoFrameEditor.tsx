@@ -1,5 +1,5 @@
 /**
- * Editor Frame Peserta — mesin prototipe (Fase 1, 2026-12-10).
+ * Editor Frame Peserta desain resmi v14 — mesin prototipe.
  *
  * Kanvas Fabric ADALAH pratinjau (bukan lapisan di atas PNG render):
  * frame 1254×1254 dibangun dari buildProtoFrame, foto + teks + dekor +
@@ -25,16 +25,16 @@ import { EditorRegMissing } from './EditorRegMissing'
 import {
   registrationOfDesign, resolveEditDefaults, saveEditedDesign,
 } from '../lib/designEdit'
-import { effectiveTemplate } from '../lib/assetGenerator'
-import { designLabelFor, visibleDesignsForType } from '../assets/masterPsd'
+import { effectiveTemplate, type AssetRow } from '../lib/assetGenerator'
+import { frameInputFromRow } from '../lib/protoEngine/generateFrame'
 import { bytesToDataUrl, formatBiayaRibu, getEvent, padNumber } from '../lib/utils'
 import { fetchPhotoDataUrlTimed, PHOTO_LOAD_TIMEOUT_MS } from '../lib/gasPhoto'
 import { BUILTIN_FONT_FILES, getCachedFonts, loadFontRegistry, registryFamilies, type FontEntry } from '../lib/fonts'
 import type { DesignEdit, EventTemplate, GeneratedDesign, PhotoFit, Registration } from '../types'
 import {
-  FRAME_BG_COLORS, FRAME_COLORS, FRAME_H, FRAME_W, FILTER_PRESETS, applyDecor, applyFrameVariant,
+  FRAME_BG_COLORS, FRAME_COLORS, FRAME_H, FRAME_W, FILTER_PRESETS, applyDecor,
   applyPhotoFilters, fitFramePhoto, photoZoomPct, setFramePhoto, setPhotoZoomPct, syncCanvasBg,
-  type FrameVariantKey, type ProtoFrameHandle,
+  type ProtoFrameHandle,
 } from '../lib/protoEngine/frameDesign'
 import {
   addExtraToHandle, applyTextProps, canClip, canMask, canMergeDown, canMoveUnit, captureFrameDoc,
@@ -45,7 +45,6 @@ import {
 import { buildProtoPsd, defaultCreateCanvas, renderLayerCanvas, trimLayer } from '../lib/protoEngine/psdWriter'
 import { createProtoFrame, exportProtoPng, loadPhotoImage, minZoomForPhoto, transformToPhotoFit } from '../lib/protoEngine/render'
 import { importPsdToFrame } from '../lib/protoEngine/importPsd'
-import { makeFrameInfo } from '../lib/protoEngine/frameInfo'
 import { attachCanvaCanvas, type CanvaCanvasHandle } from '../lib/protoEngine/canvaCanvas'
 import { CanvaToolbar, ColorSwatches, CropBar, EditorSheet, EditorTabBar, FontPicker, MiniToolbar, PositionPanel, ToolBtn } from './CanvaToolbar'
 
@@ -266,7 +265,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   )
   const templateForEdit: EventTemplate | undefined = useMemo(() => {
     if (!template || !design) return template
-    if (!edit.designId || edit.designId === (template.layoutConfig?.designId ?? 'maroon')) return template
+    if (!edit.designId || edit.designId === (template.layoutConfig?.designId ?? 'resmi')) return template
     return { ...template, layoutConfig: { ...template.layoutConfig, designId: edit.designId } }
   }, [template, edit.designId, design?.designId])
 
@@ -378,31 +377,40 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
         existing?.dispose()
         handleRef.current = null
         const initialEdit = resolveEditDefaults(state, design)
-        const variant = (initialEdit.designId === 'pink' ? 'pink' : 'maroon') as FrameVariantKey
-        const nomorShown = numberValue.startsWith('#') ? numberValue : `#${numberValue}`
-        const sub = numberValue
-          ? `${nomorShown}${reg?.category ? ` • ${reg.category}` : ''}`
-          : (event ? `Event Ke-${event.id}` : '')
-        // Panel info dari data asli (tema/hadiah/biaya/IG event + pendaftaran).
+        // Input dari baris bersama (frameInputFromRow) — token editor
+        // sama persis dengan generate: nomor/kategori/eventLabel/tema/
+        // hadiah/biaya/usia/domisili dari data asli.
         const editPkg = event?.packages.find((p) => p.id === reg?.packageId)
         const editFee = editPkg?.price ?? reg?.finalAmount ?? reg?.originalAmount ?? 0
-        const h = await createProtoFrame(el, {
-          photoDataUrl: url,
-          photoId,
-          name: nameValue || 'Nama Peserta',
-          sub,
-          variant,
-          layerFonts: templateForEdit?.layoutConfig?.layerFonts,
+        const row: AssetRow = {
+          key: design.variant ?? design.id,
+          registrationId: reg?.id,
+          variant: design.variant,
+          title: nameValue || 'Nama Peserta',
+          values: {
+            nama_anak: nameValue || 'Nama Peserta',
+            nomor_peserta: numberValue,
+            kategori: reg?.category ?? '',
+            predikat_juara: '',
+            tema_event: event?.theme ?? '',
+            usia: reg?.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
+            domisili: reg?.domicile ? `Domisili : ${reg.domicile}` : '',
+            biaya_daftar: formatBiayaRibu(editFee),
+          },
+          photos: [url],
           photoFit: initialEdit.photoFit,
-          info: makeFrameInfo(
-            event?.theme ?? '',
-            state.prizes.filter((p) => p.eventId === design.eventId),
-            formatBiayaRibu(editFee),
-            event ?? null,
-            reg?.ageDisplay ?? '',
-            reg?.domicile ?? '',
-          ),
-        }, { doc: initialEdit.protoDoc })
+        }
+        const input = frameInputFromRow(
+          templateForEdit ?? template ?? ({ layoutConfig: {} } as EventTemplate),
+          row,
+          {
+            edit: initialEdit,
+            eventLabel: event ? `Event Ke-${event.eventNumber}` : undefined,
+            prizes: state.prizes.filter((p) => p.eventId === design.eventId),
+            event: event ?? null,
+          },
+        )
+        const h = await createProtoFrame(el, { ...input, photoId }, { doc: initialEdit.protoDoc })
         if (cancelled) { h.dispose(); return }
         handleRef.current = h
         builtForDesignRef.current = designId ?? null
@@ -461,15 +469,6 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   const choosePhoto = (photoId: string) => {
     if (photoId === edit.photoId) return
     setEdit((prev) => ({ ...prev, photoId }))
-  }
-
-  /** Ganti varian Maroon/Pink (definisi warna di kode, tanpa master). */
-  const chooseVariant = (variantId: string) => {
-    const h = handleRef.current
-    if (!h) return
-    applyFrameVariant(h, (variantId === 'pink' ? 'pink' : 'maroon') as FrameVariantKey)
-    setEdit((prev) => ({ ...prev, designId: variantId }))
-    commit()
   }
 
   /** Tambah stiker/teks bebas dari panel Stiker. */
@@ -754,7 +753,6 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
   const liveDesign = design ? ((state.generatedDesigns ?? []).find((d) => d.id === design.id) ?? design) : null
   const psdPending = liveDesign?.psdStatus === 'pending'
   const h = handleRef.current
-  const designs = template && design ? visibleDesignsForType(design.templateType, template.layoutConfig) : []
   const photoZoom = h?.photo ? photoZoomPct(h) : 100
   const photoMinZoom = h?.photo?.width && h?.photo?.height
     ? Math.round(minZoomForPhoto(h.photo.width, h.photo.height) * 100)
@@ -801,11 +799,11 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
     if (target && h) {
       const text = value.trim() === '' ? fallback : value
       target.set({ text })
-      // Nomor tampil sebagai nilai kartu nomor Pink ("#001 • BABY").
+      // Nomor v14 tampil terbuka "#001" (kategori terpisah di sebelahnya).
       if (key === 'nomor_peserta' && h.subText) {
         const nomor = value.trim() === '' ? fallback : value
         const nomorShown = nomor.startsWith('#') ? nomor : `#${nomor}`
-        h.subText.set({ text: nomor ? `${nomorShown}${reg?.category ? ` • ${reg.category}` : ''}` : '' })
+        h.subText.set({ text: nomor ? nomorShown : '' })
       }
       h.canvas.requestRenderAll()
     }
@@ -1178,22 +1176,6 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
             )}
             {activeTab === 'frame' && h && (
               <div className="space-y-3 rounded-xl bg-slate-50 p-3">
-                <div>
-                  <p className="mb-2 text-xs font-semibold text-slate-600">Varian desain</p>
-                  <div className="flex flex-wrap gap-2">
-                    {designs.map((d) => (
-                      <Button
-                        key={d.id}
-                        size="sm"
-                        variant={(edit.designId ?? design.designId) === d.id ? 'primary' : 'ghost'}
-                        onClick={() => chooseVariant(d.id)}
-                        className="min-h-11 px-4"
-                      >
-                        {designLabelFor(d, template?.layoutConfig)}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
                 <div>
                   <p className="mb-2 text-xs font-semibold text-slate-600">Dekorasi</p>
                   <div className="flex flex-wrap gap-2">

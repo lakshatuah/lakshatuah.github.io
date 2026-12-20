@@ -1,70 +1,122 @@
 import JSZip from 'jszip'
 import type { BoxConfig, EventTemplate, TextConfig, TextKey } from '../types'
 import { resolveArtwork } from './assetStore'
-import { BUNDLED_MASTER_FILES, bundledMasterFileForTemplate, defaultMappingForLayers, isBundledAssetKey, loadBundledMasterBytes } from '../assets/masterPsd'
+import {
+  defaultMappingForLayers, designForTemplate, isBundledAssetKey, loadSiteMasterBytes,
+} from '../assets/masterPsd'
 import { readPsdLayers, renderPsdPng } from './psdEngine'
 
-/* Route A di jalur canvas — template tanpa master kustom memakai master
- * PSD bawaan situs (sama seperti generateType), bukan latar generik.
- * Dulu jalur ini tidak mengenal master bawaan sama sekali: template hasil
- * hidrasi GAS tidak pernah punya photopea, jadi isGenericFallbackTemplate
- * selalu true dan unduhan per-peserta selalu latar generik (uji live
- * 2026-12-05: "Download frame ini" menghasilkan PNG navy + label).
- * Cache byte per nama berkas supaya unduh per foto tidak mengunduh ulang
- * master 3,5 MB setiap kali; gagal unduh tidak di-cache (percobaan
- * berikutnya boleh mengulang). */
-const bundledMasterBytesCache = new Map<string, Promise<ArrayBuffer>>()
-const loadBundledMasterBytesCached = (fileName: string): Promise<ArrayBuffer> => {
-  const cached = bundledMasterBytesCache.get(fileName)
-  if (cached) return cached
-  const pending = loadBundledMasterBytes(fileName)
-  pending.catch(() => { bundledMasterBytesCache.delete(fileName) })
-  bundledMasterBytesCache.set(fileName, pending)
-  return pending
+/**
+ * Jalur render canvas (unduhan per peserta/stiker/grid/sertifikat):
+ * - Desain bawaan RESMI selalu dirender mesin prototipe
+ *   (renderProtoTemplatePng di bawah) — tidak pernah latar generik
+ *   dan tidak pernah master PSD lama (sudah dibuang 2026-12-20).
+ * - Desain hasil upload Owner dirender dari master PSD-nya
+ *   (renderCustomMasterPng); latar generik + label jujur HANYA
+ *   fallback bila master upload itu gagal dimuat/di-parse.
+ */
+
+/** Byte master PSD desain upload: lokal (IndexedDB) dulu, lalu berkas
+ *  master upload di situs (public/templates/<file>). */
+const loadCustomMasterBytes = async (template: EventTemplate): Promise<ArrayBuffer> => {
+  const design = designForTemplate(template)
+  if (!design?.custom || !design.file) throw new Error('Desain ini bukan desain hasil upload.')
+  const key = template.photopea?.fileName === design.file ? template.photopea?.assetKey : undefined
+  if (key && !isBundledAssetKey(key)) {
+    const url = await resolveArtwork(key)
+    if (url) return (await fetch(url)).arrayBuffer()
+  }
+  return loadSiteMasterBytes(design.file)
 }
 
-/** Dipakai tes: kembalikan cache master ke dingin supaya tes yang
- *  menegaskan master diunduh lewat fetch tidak tertular unduhan tes lain. */
-export const clearBundledMasterBytesCache = (): void => { bundledMasterBytesCache.clear() }
-
-/** Render PNG dari master PSD bawaan untuk satu template (Route A).
- *  Pemetaan token→layer mengikuti generateType: pemetaan default dari
- *  layer master yang terbaca, ditimpa pemetaan tersimpan template bila
- *  ada (template.photopea.layers) — supaya edit mapping Owner di
- *  Template Designer juga berlaku di jalur canvas, bukan hanya di
- *  generateType. Token tanpa nilai diisi string kosong supaya layer-nya
- *  DIHAPUS, bukan dibiarkan menampilkan teks contoh master (A9).
- *  Melempar bila master gagal dimuat/di-parse atau foto gagal dimuat —
- *  pemanggil jatuh ke latar generik (bukan gagal diam-diam). */
-const renderBundledMasterPng = async (
+/** Render PNG dari master PSD desain upload. Pemetaan token→layer:
+ *  default dari layer terbaca, ditimpa mapping desain upload, ditimpa
+ *  mapping photopea yang cocok desainnya. Token tanpa nilai diisi
+ *  string kosong supaya layer-nya DIHAPUS, bukan menampilkan teks
+ *  contoh master (A9). Melempar bila master gagal dimuat/di-parse —
+ *  pemanggil jatuh ke latar generik berlabel jujur. */
+const renderCustomMasterPng = async (
   template: EventTemplate,
   data: RenderOptions['data'],
   photoUrls: string[],
 ): Promise<string> => {
-  // Berkas master = VARIAN AKTIF baris template (layoutConfig.designId),
-  // bukan selalu default jenisnya — Frame Peserta dengan desain Pink
-  // merender master-frame-peserta-pink.psd di jalur canvas ini juga.
-  const file = bundledMasterFileForTemplate(template)
-  if (!file) throw new Error('Master bawaan tidak tersedia untuk jenis template ini.')
-  const bytes = await loadBundledMasterBytesCached(file)
+  const design = designForTemplate(template)
+  const bytes = await loadCustomMasterBytes(template)
   const layerNames = readPsdLayers(bytes).layers.map((l) => l.name)
-  const mapping = { ...defaultMappingForLayers(layerNames), ...(template.photopea?.layers ?? {}) }
+  const photopeaLayers = template.photopea?.fileName === design?.file ? template.photopea?.layers : undefined
+  const mapping = { ...defaultMappingForLayers(layerNames), ...(design?.mapping ?? {}), ...(photopeaLayers ?? {}) }
   const values: Record<string, string> = {}
   const dataByToken = data as Record<string, string | undefined>
   for (const [token, layer] of Object.entries(mapping)) {
     if (/^foto(_\d+)?$/i.test(token) || !layer) continue
     values[layer] = dataByToken[token] ?? ''
   }
-  // Slot foto diurutkan seperti generateType (foto, foto_2..foto_N).
   const fotoKeys = Object.keys(mapping)
     .filter((k) => /^foto(_\d+)?$/i.test(k))
     .sort((a, b) => (a === 'foto' ? 0 : Number(a.split('_')[1]) || 0) - (b === 'foto' ? 0 : Number(b.split('_')[1]) || 0))
   const photos = fotoKeys
     .map((key, i) => ({ layerName: mapping[key]!, dataUrl: photoUrls[i] ?? '' }))
     .filter((p) => p.dataUrl && p.layerName)
-  // Font override per layer (layoutConfig.layerFonts) — sama seperti
-  // generateType; teks melengkung (arc) tidak di-override oleh mesin.
   return renderPsdPng(bytes, values, photos, { fontOverrides: template.layoutConfig?.layerFonts })
+}
+
+/**
+ * Render PNG desain bawaan RESMI lewat mesin prototipe yang sama
+ * dengan generate (artwork templates/resmi/). Data token yang
+ * tersedia di jalur canvas ini terbatas (nama/nomor/kategori/
+ * predikat/tema/usia/domisili/biaya) — token event lain (hadiah,
+ * label event) tidak dikarang; jalur generate/editor yang punya
+ * konteks event penuh memakai frameInputFromRow/bannerInputFromRow.
+ */
+const renderProtoTemplatePng = async (opts: RenderOptions): Promise<string> => {
+  const { template, photoUrl, data, previewScale = 1 } = opts
+  const layerFonts = template.layoutConfig?.layerFonts
+  const render = await import('./protoEngine/render')
+  const type = template.templateType
+  if (type === 'PARTICIPANT_FRAME') {
+    const { makeFrameInfo } = await import('./protoEngine/frameInfo')
+    const nomor = data.nomor_peserta ?? ''
+    const kategori = data.kategori ?? ''
+    return render.renderFramePng({
+      photoDataUrl: photoUrl,
+      name: data.nama_anak ?? '',
+      sub: nomor ? (nomor.startsWith('#') ? nomor : `#${nomor}`) : '',
+      nomor, kategori, layerFonts,
+      info: makeFrameInfo(data.tema_event ?? '', [], data.biaya_daftar ?? '', null, data.usia ?? '', data.domisili ?? ''),
+    }, { exportScale: previewScale })
+  }
+  if (type === 'WINNER_SINGLE_FRAME') {
+    return render.renderPosterPng({
+      photoDataUrl: photoUrl, name: data.nama_anak ?? '',
+      predicate: data.predikat_juara ?? '', nomor: data.nomor_peserta ?? '',
+      kategori: data.kategori ?? '', tema: data.tema_event ?? '',
+      usia: data.usia ?? '', domisili: data.domisili ?? '', layerFonts,
+    }, { exportScale: previewScale })
+  }
+  const { isAwardType } = await import('./protoEngine/awardDesign')
+  if (isAwardType(type)) {
+    return render.renderAwardPng(type, {
+      photoDataUrl: photoUrl, name: data.nama_anak ?? '',
+      predicate: data.predikat_juara ?? '', nomor: data.nomor_peserta ?? '',
+      kategori: data.kategori ?? '', tema: data.tema_event ?? '',
+      usia: data.usia ?? '', domisili: data.domisili ?? '', layerFonts,
+    }, { exportScale: previewScale })
+  }
+  const { isGridType, GRID_DEFS } = await import('./protoEngine/gridDesign')
+  if (isGridType(type)) {
+    const { dataUrl } = await render.renderGridPng(type, {
+      photoDataUrls: photoUrl ? [photoUrl] : [],
+      title: GRID_DEFS[type].defaultTitle, tema: data.tema_event ?? '', layerFonts,
+    }, { exportScale: previewScale })
+    return dataUrl
+  }
+  const { isBannerType } = await import('./protoEngine/bannerDesign')
+  if (isBannerType(type)) {
+    return render.renderBannerPng(type, {
+      tema: data.tema_event ?? '', layerFonts,
+    }, { exportScale: previewScale })
+  }
+  throw new Error(`Jenis template ${type} tidak dikenal mesin prototipe.`)
 }
 
 const loadImage = (url: string): Promise<HTMLImageElement> =>
@@ -292,39 +344,20 @@ export interface RenderDetail {
   photoFailed: boolean
 }
 
-/** A6 — template tanpa artwork/master PSD: render jatuh ke latar generik
- *  (bukan desain PSD resmi). Sertifikat punya desain kertas sendiri, jadi
- *  tidak dihitung fallback generik. Ini soal jalur render canvas — jalur
- *  generate PSD punya master bawaan sendiri (Route A, assetGenerator),
- *  jadi label peringatan di halaman Aset juga memeriksa templateHasMaster.
- *  CATATAN (2026-12-05): predikat ini statis — "tidak ada master
- *  terpasang". renderTemplateDetailed/renderGrid20Detailed di bawah
- *  mencoba master bawaan situs DULU bila predikat ini true; latar generik
- *  + label jujur hanya dipakai bila master bawaan juga gagal dimuat.
- *  Jadi nilai `usedGenericFallback` hasil render-lah yang menentukan
- *  apakah hasil benar-benar memakai latar generik, bukan predikat ini. */
-export const isGenericFallbackTemplate = (template: EventTemplate): boolean =>
-  template.templateType !== 'E_CERTIFICATE'
-  && !template.customBackground
-  && !template.artworkKey
-  && !template.overlayImageUrl
-  && !template.photopea?.assetKey
+/** A6 — true hanya untuk desain HASIL UPLOAD yang master/artwork-nya
+ *  tidak terpasang: render-nya jatuh ke latar generik berlabel jujur.
+ *  Desain bawaan resmi tidak pernah generik (mesin prototipe). */
+export const isGenericFallbackTemplate = (template: EventTemplate): boolean => {
+  const design = designForTemplate(template)
+  return !!design?.custom
+    && !template.customBackground
+    && !template.artworkKey
+    && !template.overlayImageUrl
+    && !template.photopea?.assetKey
+}
 
 /** Label jujur yang dicetak di hasil fallback generik (A6). */
 export const GENERIC_FALLBACK_LABEL = 'Desain sederhana (master PSD tidak termuat)'
-
-/* Kapan jalur canvas boleh memakai master PSD bawaan (Route A)?
- * Dulu hanya bila template tanpa master kustom (isGenericFallbackTemplate).
- * Setelah Template Designer auto-install, template punya photopea dengan
- * assetKey 'bundled:...' — master bawaan yang sama, hanya sudah terpasang.
- * Melewati Route A untuk kasus itu membuat jalur generik merender latar
- * putih polos (photoBox piksel dibaca sebagai persen) sehingga ZIP
- * per-peserta berisi PNG putih kosong (uji live 2026-12-05). E_CERTIFICATE
- * dikecualikan seperti sebelumnya: sertifikat tetap memakai desain kertas. */
-const canUseBundledMasterPng = (template: EventTemplate): boolean =>
-  template.templateType !== 'E_CERTIFICATE'
-  && !!BUNDLED_MASTER_FILES[template.templateType]
-  && (isGenericFallbackTemplate(template) || isBundledAssetKey(template.photopea?.assetKey))
 
 /* Normalisasi kotak layoutConfig ke piksel kanvas saat ini.
  * layoutConfig didokumentasikan sebagai PERSEN (seed/default, AGENTS.md
@@ -346,20 +379,21 @@ export const boxToPx = (box: BoxConfig, w: number, h: number, canvasW: number, c
 
 export const renderTemplateDetailed = async (opts: RenderOptions): Promise<RenderDetail> => {
   const { template, photoUrl, data, previewScale = 1 } = opts
-  // Route A di jalur canvas: template tanpa master kustom memakai master
-  // PSD bawaan situs (seperti generateType) — bukan latar generik. Sama
-  // untuk template yang master bawaannya sudah terpasang
-  // (photopea.assetKey 'bundled:...', lihat canUseBundledMasterPng).
-  // Hanya bila master bawaan gagal dimuat/di-parse (atau foto gagal
-  // dimuat) render jatuh ke latar generik + label jujur di bawah.
-  if (canUseBundledMasterPng(template)) {
-    try {
-      const dataUrl = await renderBundledMasterPng(template, data, photoUrl ? [photoUrl] : [])
-      return { dataUrl: opts.dpi ? withDpi(dataUrl, opts.dpi) : dataUrl, usedGenericFallback: false, photoFailed: false }
-    } catch {
-      // Lanjut ke latar generik di bawah (bukan gagal diam-diam — label
-      // dicetak di gambar dan usedGenericFallback dilaporkan ke pemanggil).
-    }
+  const design = designForTemplate(template)
+  // Desain bawaan resmi: mesin prototipe, selalu. Gagal muat artwork/
+  // foto = error jujur ke pemanggil, bukan diam-diam desain sederhana.
+  if (!design?.custom) {
+    const dataUrl = await renderProtoTemplatePng(opts)
+    return { dataUrl: opts.dpi ? withDpi(dataUrl, opts.dpi) : dataUrl, usedGenericFallback: false, photoFailed: false }
+  }
+  // Desain hasil upload: master PSD Owner; hanya bila master itu
+  // gagal dimuat/di-parse render jatuh ke latar generik berlabel.
+  try {
+    const dataUrl = await renderCustomMasterPng(template, data, photoUrl ? [photoUrl] : [])
+    return { dataUrl: opts.dpi ? withDpi(dataUrl, opts.dpi) : dataUrl, usedGenericFallback: false, photoFailed: false }
+  } catch {
+    // Lanjut ke latar generik di bawah (label dicetak di gambar dan
+    // usedGenericFallback dilaporkan ke pemanggil).
   }
   const w = Math.round(template.canvasWidth * previewScale)
   const h = Math.round(template.canvasHeight * previewScale)
@@ -367,7 +401,7 @@ export const renderTemplateDetailed = async (opts: RenderOptions): Promise<Rende
   canvas.width = w
   canvas.height = h
   const ctx = canvas.getContext('2d')!
-  const usedGenericFallback = isGenericFallbackTemplate(template)
+  const usedGenericFallback = true
   paintBackdrop(ctx, w, h, template)
   await paintArtwork(ctx, w, h, template)
 
@@ -443,13 +477,20 @@ export const renderGrid20Detailed = async (
   theme: string,
   previewScale = 1,
 ): Promise<GridRenderDetail> => {
-  // Route A di jalur canvas (seperti renderTemplateDetailed di atas):
-  // grid tanpa master kustom — atau dengan master bawaan terpasang —
-  // memakai master PSD bawaan situs; bila gagal, jatuh ke grid generik
-  // di bawah dengan pelaporan sel gagal per indeks.
-  if (canUseBundledMasterPng(template)) {
+  const design = designForTemplate(template)
+  // Grid bawaan resmi: mesin prototipe (sel gagal dilaporkan per indeks).
+  if (!design?.custom && (template.templateType === 'GRID_20_GOLDEN_TICKET' || template.templateType === 'GRID_20_VOUCHER')) {
+    const { renderGridPng } = await import('./protoEngine/render')
+    const { dataUrl, failedCells } = await renderGridPng(template.templateType, {
+      photoDataUrls: photoUrls.slice(0, 20),
+      title, tema: theme, layerFonts: template.layoutConfig?.layerFonts,
+    }, { exportScale: previewScale })
+    return { dataUrl, failedIndexes: failedCells }
+  }
+  // Grid hasil upload: master PSD Owner; gagal → grid generik di bawah.
+  if (design?.custom) {
     try {
-      const dataUrl = await renderBundledMasterPng(template, { predikat_juara: title, tema_event: theme }, photoUrls)
+      const dataUrl = await renderCustomMasterPng(template, { predikat_juara: title, tema_event: theme }, photoUrls)
       return { dataUrl, failedIndexes: [] }
     } catch {
       // Lanjut ke grid generik di bawah.

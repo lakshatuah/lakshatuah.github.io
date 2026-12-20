@@ -1,6 +1,6 @@
 /**
- * Generate E-Sertifikat + Stiker Piala via mesin prototipe (Fase 3
- * Tahap A) — kompatibel perilaku generateType untuk desain bawaan:
+ * Generate E-Sertifikat + Stiker Piala desain RESMI via mesin
+ * prototipe — kompatibel perilaku generateType untuk desain bawaan:
  * PNG per baris → saveArtwork + meta + onSave (psdStatus:'pending'),
  * PSD latar belakang → onSave ready/failed. Audit GENERATE_* sama.
  * Stiker PNG ber-metadata 300 DPI (perilaku lama withDpi dipertahankan).
@@ -21,7 +21,7 @@ import { buildAwardPsd } from './psdWriter'
 import { AWARD_DEFS, isAwardType, type AwardInput, type AwardType } from './awardDesign'
 
 export interface GenerateAwardOptions extends GenerateTypeOptions {
-  /** Loader artwork award (default dari situs) — bisa di-inject di test. */
+  /** Loader artwork award (default artwork resmi templates/resmi/) — bisa di-inject di test. */
   loadAwardArtwork?: AwardArtworkLoader
 }
 
@@ -104,7 +104,7 @@ export const generateAwardRows = async (
       inputByRow[i] = input
       const handle = await createProtoAward(document.createElement('canvas'), type, input, {
         doc: opts.edit?.protoAwardDoc,
-        ...(opts.loadAwardArtwork ? { loadArtwork: opts.loadAwardArtwork } : {}),
+        loadArtwork: opts.loadAwardArtwork,
       })
       let pngDataUrl: string
       try {
@@ -159,7 +159,7 @@ export const generateAwardRows = async (
         try {
           const handle = await createProtoAward(document.createElement('canvas'), type, input, {
             doc: opts.edit?.protoAwardDoc,
-            ...(opts.loadAwardArtwork ? { loadArtwork: opts.loadAwardArtwork } : {}),
+            loadArtwork: opts.loadAwardArtwork,
           })
           let psdBytes: ArrayBuffer
           try {

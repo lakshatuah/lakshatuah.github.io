@@ -5,8 +5,9 @@
  * hasil generate Admin hanya ada di IndexedDB browser Admin/Owner.
  * Karena itu frame dirender ulang di perangkat peserta sendiri memakai
  * mesin prototipe yang sama (createProtoFrame) dari foto peserta
- * (getPhoto) + data pendaftarannya. Varian desain event (maroon/pink)
- * dikirim server lewat lookupRegistration (frameDesignId); desain
+ * (getPhoto) + data pendaftarannya. Desain event dikirim server
+ * lewat lookupRegistration (frameDesignId; resmi/id lama maroon/pink
+ * semuanya dirender desain resmi v14); desain
  * unggahan Owner tidak bisa dirender mesin prototipe di sini, jadi
  * tombolnya nonaktif dengan penjelasan — tidak mengarang gambar.
  */
@@ -22,11 +23,12 @@ export interface FrameShareAvailability {
 /** Frame hanya dibagikan sesudah foto benar-benar diposting panitia. */
 const POSTED_STATUSES: RegistrationStatus[] = ['PUBLISHED', 'JUDGED', 'FULFILLED']
 
-/** Desain bawaan yang bisa dirender mesin prototipe di perangkat
- *  peserta. Kosong = belum dipilih Owner → bawaan maroon (sama seperti
- *  frameVariantOf di generateFrame). */
+/** Desain bawaan resmi yang bisa dirender mesin prototipe di
+ *  perangkat peserta. Kosong = belum dipilih Owner → resmi. Id lama
+ *  'maroon'/'pink' dari data server lama tetap bawaan — render-nya
+ *  desain resmi v14, bukan desain lama. */
 export const isBuiltinFrameDesign = (designId: string): boolean =>
-  designId === '' || designId === 'maroon' || designId === 'pink'
+  designId === '' || designId === 'resmi' || designId === 'maroon' || designId === 'pink'
 
 export const frameShareAvailability = (input: {
   status: RegistrationStatus
@@ -50,10 +52,6 @@ export const frameShareAvailability = (input: {
   }
   return { available: true, reason: '' }
 }
-
-/** Varian render dari designId server (kosong → maroon). */
-export const frameVariantFromDesignId = (designId: string): 'maroon' | 'pink' =>
-  designId === 'pink' ? 'pink' : 'maroon'
 
 /** Teks ajakan siap bagikan/salin — nama event, IG resmi, tautan situs. */
 export const frameShareText = (input: { childName: string; eventNumber: number }): string =>

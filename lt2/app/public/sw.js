@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v114'
+const CACHE = 'laksha-tuah-v115'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
@@ -107,13 +107,11 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Artwork mesin prototipe (public/templates/proto/*.png): cache-first
-  // (percepat muat paket 2). Artwork hanya berubah lewat deploy, dan
-  // setiap deploy menaikkan versi CACHE di atas (activate menghapus
-  // cache lama) — jadi salinan basi tidak bisa bertahan melewati
-  // deploy. Pratinjau Template Designer tidak lagi mengunduh ulang
-  // 5,4 MB artwork tiap dibuka.
-  if (url.pathname.includes('/templates/proto/')) {
+  // Artwork resmi mesin prototipe (public/templates/resmi/*.png):
+  // cache-first. Artwork hanya berubah lewat deploy, dan setiap
+  // deploy menaikkan versi CACHE di atas (activate menghapus cache
+  // lama) — jadi salinan basi tidak bisa bertahan melewati deploy.
+  if (url.pathname.includes('/templates/resmi/')) {
     event.respondWith(
       caches.match(event.request).then((cached) => cached || fetch(event.request)
         .then((response) => {
@@ -125,12 +123,10 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Master PSD (public/templates/*.psd) TIDAK ber-hash di nama berkas:
-  // cache-first membuat master lama terus disajikan walau berkas di situs
-  // sudah diganti (redesign 2026-12-05: browser live merender master lama
-  // padahal berkas baru sudah live, terbukti dari piksel statis yang
-  // identik dengan komposit master lama). Dulu network-first; kini
-  // stale-while-revalidate di bawah (aman karena CACHE naik tiap deploy).
+  // Master PSD desain upload (public/templates/*.psd) TIDAK ber-hash
+  // di nama berkas: cache-first membuat master lama terus disajikan
+  // walau berkas di situs sudah diganti. Stale-while-revalidate di
+  // bawah (aman karena CACHE naik tiap deploy).
   if (url.pathname.includes('/templates/') && url.pathname.endsWith('.psd')) {
     // Stale-while-revalidate (percepatan Edit 2026-12-17 malam): master
     // 1,1–4,6 MB network-first membuat mini editor/Edit master menunggu

@@ -8,7 +8,7 @@ import { PhotoImg } from '../../components/PhotoImg'
 import { resolvePhotoUrls, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { isGasEnabled, isInstagramPostUrl, normalizePostUrl, readFileAsDataUrl, resizeImageToJpeg, uploadPhotoToGas, uploadTestimonialMediaToGas, validateTestimonialMediaFile } from '../../lib/gas'
 import { belowPhotoQuotaMessage, categoryLabel, eventIg, eventIgLink, eventWa, eventWaLink, formatBiayaRibu, formatDate, isApprovedStatus, padNumber, REGISTRATION_STAGES, rupiah, SOP_STATUS_LABELS, stageIndex, totalEngagement, validateTestimonial, validateWaNumber } from '../../lib/utils'
-import { frameShareAvailability, frameShareFileName, frameShareText, frameVariantFromDesignId } from '../../lib/shareFrame'
+import { frameShareAvailability, frameShareFileName, frameShareText } from '../../lib/shareFrame'
 import { participantCertificateAvailability, PARTICIPANT_CERTIFICATE_PREDICATE, participantCertificateFileName } from '../../lib/participantCertificate'
 import { OfflineBanner } from './OfflineBanner'
 import { isRegistrationOpen, publicEventFor } from '../../lib/publicEvent'
@@ -390,7 +390,7 @@ export function WinnerTestimonialForm({ res, testimonialToken, onRefresh }: { re
  * Gambar frame dirender ulang di perangkat peserta memakai mesin
  * prototipe yang sama dengan generate Admin (hasil generate Admin
  * hanya ada di browser Admin, tidak di server): foto peserta sendiri
- * dari lookup ini + varian desain event dari server. Bagikan memakai
+ * dari lookup ini + desain resmi. Bagikan memakai
  * Web Share API dengan file (di HP bisa langsung ke IG Story/
  * WhatsApp); bila tidak didukung, PNG diunduh dan teks ajakan siap
  * disalin.
@@ -420,8 +420,10 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
     const handle = await createProtoFrame(document.createElement('canvas'), {
       photoDataUrl: resolved.rawPhotoUrl,
       name: r.childFullName,
-      sub: r.participantNumber ? `#${padNumber(r.participantNumber)} • ${categoryLabel(r.category)}` : `Event Ke-${res.eventNumber}`,
-      variant: frameVariantFromDesignId(res.frameDesignId),
+      sub: r.participantNumber ? `#${padNumber(r.participantNumber)}` : '',
+      nomor: r.participantNumber ? `#${padNumber(r.participantNumber)}` : '',
+      kategori: categoryLabel(r.category),
+      eventLabel: `Event Ke-${res.eventNumber}`,
       info: makeFrameInfo(
         res.eventTheme,
         (state.prizes ?? []).filter((p) => p.eventId === r.eventId),

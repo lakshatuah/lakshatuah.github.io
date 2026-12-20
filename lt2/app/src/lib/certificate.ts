@@ -13,7 +13,7 @@ export const downloadCertificate = async (
   photoUrl?: string,
 ): Promise<boolean> => {
   const event = state.events.find((e) => e.id === registration.eventId)
-  // Baris tersimpan bila ada; bila belum, baris sintetis master bawaan
+  // Baris tersimpan bila ada; bila belum, baris sintetis desain resmi
   // (Route A) — sertifikat publik tidak lagi gagal hanya karena Owner
   // belum membuka Template Designer.
   const template = effectiveTemplate(event, 'E_CERTIFICATE')

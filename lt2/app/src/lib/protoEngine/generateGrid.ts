@@ -1,6 +1,6 @@
 /**
- * Generate Grid 20 Golden Ticket + Voucher via mesin prototipe
- * (Fase 3 Tahap B) — kompatibel perilaku generateType untuk desain
+ * Generate Grid 20 Golden Ticket + Voucher desain RESMI via mesin
+ * prototipe — kompatibel perilaku generateType untuk desain
  * bawaan: PNG per baris (satu baris per event) → saveArtwork + meta +
  * onSave (psdStatus:'pending'), PSD latar belakang → onSave
  * ready/failed. Audit GENERATE_* sama.
@@ -21,7 +21,7 @@ import { buildGridPsd } from './psdWriter'
 import { isGridType, type GridInput, type GridType } from './gridDesign'
 
 export interface GenerateGridOptions extends GenerateTypeOptions {
-  /** Loader artwork grid (default dari situs) — bisa di-inject di test. */
+  /** Loader artwork grid (default artwork resmi templates/resmi/) — bisa di-inject di test. */
   loadGridArtwork?: GridArtworkLoader
 }
 
@@ -30,6 +30,9 @@ export const gridInputFromRow = (
   type: GridType, row: AssetRow, opts: GenerateGridOptions = {}, template?: EventTemplate,
 ): GridInput => ({
   photoDataUrls: row.photos.slice(0, 20),
+  // Nomor peserta asli per sel bila baris membawanya
+  // (nomor_peserta_1..20); kosong = stub urutan #001–#020.
+  nomors: Array.from({ length: 20 }, (_, i) => row.values[`nomor_peserta_${i + 1}`] ?? ''),
   title: row.values['predikat_juara']?.trim()
     || (type === 'GRID_20_GOLDEN_TICKET' ? '20 GOLDEN TICKET' : '20 JUARA TAMBAHAN'),
   tema: row.values['tema_event'] ?? '',
@@ -85,7 +88,7 @@ export const generateGridRows = async (
       inputByRow[i] = input
       const { handle, failedCells } = await createProtoGrid(document.createElement('canvas'), type, input, {
         doc: opts.edit?.protoGridDoc,
-        ...(opts.loadGridArtwork ? { loadArtwork: opts.loadGridArtwork } : {}),
+        loadArtwork: opts.loadGridArtwork,
       })
       let pngDataUrl: string
       try {
@@ -142,7 +145,7 @@ export const generateGridRows = async (
         try {
           const { handle } = await createProtoGrid(document.createElement('canvas'), type, input, {
             doc: opts.edit?.protoGridDoc,
-            ...(opts.loadGridArtwork ? { loadArtwork: opts.loadGridArtwork } : {}),
+            loadArtwork: opts.loadGridArtwork,
           })
           let psdBytes: ArrayBuffer
           try {

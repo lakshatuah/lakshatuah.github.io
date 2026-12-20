@@ -32,7 +32,7 @@ export const SETUP_STEPS: SetupStepMeta[] = [
   { id: 'pembayaran', title: 'Pembayaran', desc: 'Metode bayar asli (QRIS / transfer / e-wallet) dan instruksi pembayaran.', to: '/owner/pembayaran' },
   { id: 'biaya', title: 'Katalog hadiah buku modal', desc: 'Seluruh katalog hadiah dengan harga modal per biji — varian piala, Golden Ticket, voucher, piagam — supaya laba benar. Hadiah event dipilih dari katalog ini di menu Hadiah.', to: '/owner/keuangan', tab: 'biaya' },
   { id: 'event', title: 'Event & paket', desc: 'Cek preset default (paket, hadiah, FAQ, template) lalu tema & tanggal event.', to: '/owner/event' },
-  { id: 'desain', title: 'Desain per event', desc: 'Tiap event punya desain Frame Peserta yang berbeda.', to: '/owner/template' },
+  { id: 'desain', title: 'Desain per event', desc: 'Desain resmi Frame Peserta terpasang di tiap event (upload PSD sendiri boleh menggantikannya).', to: '/owner/template' },
   { id: 'beranda', title: 'Beranda & konten', desc: 'Hero, Cara Ikut, dan FAQ yang tampil ke publik.', to: '/owner/konten', tab: 'faq' },
   { id: 'peluncuran', title: 'Cek akhir', desc: 'Checklist peluncuran dari state asli + cadangan pertama.', to: '/owner/setup' },
 ]
@@ -296,20 +296,12 @@ export const computeSetupStatus = (
       continue
     }
     const design = designForTemplate(frame)
-    designByEvent.set(e.id, design?.id ?? 'maroon')
+    designByEvent.set(e.id, design?.id ?? 'resmi')
+    if (!design) desainMissing.push(`Event Ke-${e.eventNumber} desain Frame Pesertanya tidak dikenal`)
   }
-  const byDesign = new Map<string, number[]>()
-  for (const [eventId, designId] of designByEvent) {
-    const list = byDesign.get(designId) ?? []
-    list.push(eventId)
-    byDesign.set(designId, list)
-  }
-  for (const [designId, ids] of byDesign) {
-    if (ids.length > 1) {
-      const label = designForTemplate({ templateType: 'PARTICIPANT_FRAME', layoutConfig: { designId } })?.name ?? designId
-      desainMissing.push(`Desain ${label} dipakai ${ids.length} event (${ids.map((id) => `Ke-${state.events.find((e) => e.id === id)?.eventNumber ?? id}`).join(', ')}) — tiap event harus punya desain berbeda`)
-    }
-  }
+  // Set resmi adalah SATU-SATUNYA desain bawaan: semua event memang
+  // memakai desain resmi yang sama, jadi berbagi desain bukan lagi
+  // kekurangan setup. Desain upload Owner tetap boleh berbeda per event.
   const desainTasks: SetupTask[] = desainMissing.map((m, i) => ({
     id: `desain-${i}`, label: m,
     ke: wizardTaskUrl('/owner/template', 'desain', { fokus: 'kelola-desain' }),
@@ -318,7 +310,7 @@ export const computeSetupStatus = (
   const desainDetail: string[] = liveEvents.map((e) => {
     const frame = e.templates.find((t) => t.templateType === 'PARTICIPANT_FRAME')
     const design = frame ? designForTemplate(frame) : undefined
-    return `Event Ke-${e.eventNumber}: ${design?.name ?? 'Maroon'}${frame?.layoutConfig?.designId ? '' : ' (default)'}`
+    return `Event Ke-${e.eventNumber}: ${design?.name ?? 'Resmi'}${frame?.layoutConfig?.designId ? '' : ' (default)'}`
   })
 
   // --- 6. Beranda & konten -------------------------------------------------
@@ -390,7 +382,7 @@ export const computeSetupStatus = (
     buildStep('pembayaran', SETUP_STEPS[1].title, bayarMissing, `${methods.length} metode aktif · instruksi resmi`, bayarDetail, bayarTasks),
     buildStep('biaya', SETUP_STEPS[2].title, biayaMissing, `${costItems.length} item biaya terisi harganya`, biayaDetail, biayaTasks),
     buildStep('event', SETUP_STEPS[3].title, eventMissing, `${eventLabel} · ${event?.theme ?? ''} · tanggal berurutan`, eventDetail, eventTasks),
-    buildStep('desain', SETUP_STEPS[4].title, desainMissing, 'Tiap event aktif punya desain berbeda', desainDetail, desainTasks),
+    buildStep('desain', SETUP_STEPS[4].title, desainMissing, 'Desain resmi terpasang di tiap event aktif', desainDetail, desainTasks),
     buildStep('beranda', SETUP_STEPS[5].title, berandaMissing, `${faqs.length} FAQ aktif · konten Beranda terisi`, berandaDetail, berandaTasks),
   ]
   const eventOpen = event?.status === 'OPEN'

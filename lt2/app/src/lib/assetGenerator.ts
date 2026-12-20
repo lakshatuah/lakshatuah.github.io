@@ -13,42 +13,41 @@ import { isGridType } from './protoEngine/gridDesign'
 import { generateBannerRows } from './protoEngine/generateBanner'
 import { isBannerType } from './protoEngine/bannerDesign'
 import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, PosterArtworkLoader } from './protoEngine/render'
-import { BUNDLED_MASTER_FILES, bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, isBundledAssetKey, loadBundledMasterBytes } from '../assets/masterPsd'
+import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, isBundledAssetKey, loadSiteMasterBytes } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
 import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
 
 /**
- * true bila template bisa dipakai generate: punya master kustom yang
- * di-upload, ATAU jenisnya punya master bawaan di situs (Route A).
- * Dipakai gerbang UI (AsetSemua/AsetPemenang) supaya tombol Generate tidak
- * terkunci hanya karena record template belum punya photopea.
+ * true bila template bisa dipakai generate. Desain bawaan resmi
+ * (mesin prototipe, artwork templates/resmi/) SELALU bisa — tanpa
+ * master PSD dan tanpa record photopea. Desain hasil upload bisa
+ * bila master-nya ada (file di situs / assetKey lokal). Nama fungsi
+ * dipertahankan dari masa gerbang master bawaan.
  */
-export const templateHasMaster = (template: EventTemplate | undefined): boolean =>
-  !!template && (!!template.photopea?.assetKey || !!BUNDLED_MASTER_FILES[template.templateType])
+export const templateHasMaster = (template: EventTemplate | undefined): boolean => {
+  if (!template) return false
+  const design = designForTemplate(template)
+  if (!design || designEngine(design) === 'proto') return true
+  return !!design.file || !!template.photopea?.assetKey
+}
 
 /**
- * Template efektif untuk satu jenis: baris tersimpan bila ada; bila event
- * belum punya baris untuk jenis itu TAPI jenisnya punya master bawaan di
- * situs (Route A), kembalikan baris sintetis dari master bawaan — supaya
- * event lama (dibuat sebelum jenis itu didaftarkan) tetap bisa
- * generate/download tanpa Owner harus memasang + menyimpan dulu di
- * Template Designer. Baris sintetis memakai DESAIN DEFAULT kategorinya
- * (mis. Maroon untuk Frame Peserta) — desain aktif hanya ada di baris
- * tersimpan yang dipilih Owner di Designer.
- *
- * Baris sintetis hanya di memori (tidak ditulis ke server): generateType
- * dan renderTemplateDetailed hanya butuh templateType + ukuran kanvas +
- * layoutConfig-nya, dan pemetaan token diambil dari layer master yang
- * terbaca (defaultMappingForLayers). Baris tersimpan tetap menang bila ada
- * (mapping/edit Owner di Designer berlaku).
+ * Template efektif untuk satu jenis: baris tersimpan bila ada; bila
+ * event belum punya baris untuk jenis itu, kembalikan baris sintetis
+ * desain bawaan RESMI — supaya event lama (dibuat sebelum jenis itu
+ * didaftarkan) tetap bisa generate/download tanpa Owner harus
+ * memasang + menyimpan dulu di Template Designer. Baris sintetis
+ * memakai desain resmi kategorinya; desain aktif (termasuk upload)
+ * hanya ada di baris tersimpan yang dipilih Owner di Designer.
+ * Baris sintetis hanya di memori (tidak ditulis ke server).
  */
 export const effectiveTemplate = (event: ContestEvent | undefined, type: TemplateType): EventTemplate | undefined => {
   const stored = event?.templates.find((t) => t.templateType === type)
   if (stored) return stored
-  if (!event || !BUNDLED_MASTER_FILES[type]) return undefined
+  if (!event) return undefined
   const [canvasWidth, canvasHeight] = dims[type]
   return {
-    id: `bundled-${type}`,
+    id: `resmi-${type}`,
     eventId: event.id,
     templateType: type,
     canvasWidth,
@@ -265,6 +264,12 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
           predikat_juara: type === 'GRID_20_GOLDEN_TICKET' ? '20 GOLDEN TICKET' : '20 JUARA TAMBAHAN',
           tema_event: getEvent(state.events, eventId)?.theme ?? '',
           usia: '', domisili: '', biaya_daftar: '',
+          // Nomor peserta ASLI pemenang per sel (stub kartu mini grid
+          // resmi) — bukan urutan sel #001–#020.
+          ...Object.fromEntries(entries.map((e, i) => [
+            `nomor_peserta_${i + 1}`,
+            e.reg.participantNumber ? `#${padNumber(e.reg.participantNumber)}` : '',
+          ])),
         },
         photos,
       }],
@@ -340,10 +345,10 @@ const photoSlots = (template: EventTemplate) => {
 
 /** Muat byte master PSD (cache per kunci) — verbatim dari live.
  *  Dipakai generateType di bawah dan preview/uji Template Designer.
- *  Route A: bila kunci tidak ada di IndexedDB browser ini (mis. master
- *  kustom milik Owner di perangkat lain, atau kunci bawaan `bundled:`) dan
- *  `fallbackFileName` diisi, byte diambil dari berkas master di situs
- *  (`public/templates/`), bukan gagal. */
+ *  Bila kunci tidak ada di IndexedDB browser ini (mis. master upload
+ *  milik Owner di perangkat lain, atau kunci situs `bundled:`) dan
+ *  `fallbackFileName` diisi, byte diambil dari berkas master upload
+ *  di situs (`public/templates/<file>`), bukan gagal. */
 const masterBytesCache = new Map<string, ArrayBuffer>()
 export const loadMasterBytes = async (masterKey: string, fallbackFileName?: string): Promise<ArrayBuffer> => {
   const cached = masterBytesCache.get(masterKey)
@@ -355,7 +360,7 @@ export const loadMasterBytes = async (masterKey: string, fallbackFileName?: stri
     return bytes
   }
   if (fallbackFileName) {
-    const bytes = await loadBundledMasterBytes(fallbackFileName)
+    const bytes = await loadSiteMasterBytes(fallbackFileName)
     masterBytesCache.set(masterKey, bytes)
     return bytes
   }
@@ -428,55 +433,41 @@ export interface RenderSetup {
 }
 
 export const loadRenderSetup = async (template: EventTemplate): Promise<RenderSetup> => {
-  // Route A — master bawaan: template tanpa photopea (mis. record hasil
-  // hidrasi GAS, yang tidak menyimpan photopea) tetap bisa generate dari
-  // PSD bawaan situs; template dengan master kustom tetap memakainya dulu,
-  // dan bila byte kustom tidak ada di browser ini, jatuh ke berkas bawaan
-  // dengan nama file yang sama bila ada (loadMasterBytes di atas).
-  // Master yang dipakai = VARIAN AKTIF baris template (layoutConfig.designId,
-  // mis. 'pink' → master-frame-peserta-pink.psd), bukan selalu default.
-  // Master kustom (assetKey bukan 'bundled:') tetap menang atas varian.
+  // HANYA untuk desain hasil upload Owner (master PSD + mapping).
+  // Desain bawaan resmi tidak punya master PSD — ia dibangun mesin
+  // prototipe (generateFrameRows dkk), jadi meminta konteks master
+  // untuknya adalah kesalahan routing, bukan alasan menampilkan
+  // desain lama/generik.
   const design = designForTemplate(template)
-  const bundledFile = design?.file ?? BUNDLED_MASTER_FILES[template.templateType]
-  // §B10: photopea lokal hanya boleh menang bila memang master desain
-  // AKTIF (nama file-nya sama) — ATAU bila desain aktif bukan desain
-  // kustom (perilaku lama: master lokal hasil upload manual menang atas
-  // varian bawaan). Tanpa guard ini, photopea basi (master desain kustom
-  // yang sudah dihapus/disembunyikan) diam-diam merender artwork yang
-  // salah untuk desain aktif lain.
-  const photopeaMatchesDesign = !template.photopea?.fileName || template.photopea.fileName === design?.file
-  const photopeaUsable = photopeaMatchesDesign || !design?.custom
-  const customKey = photopeaUsable && template.photopea?.assetKey && !isBundledAssetKey(template.photopea.assetKey)
+  if (!design?.custom || !design.file) {
+    throw new Error('Desain bawaan resmi tidak memakai master PSD — generate lewat mesin prototipe.')
+  }
+  // photopea lokal hanya boleh menang bila memang master desain
+  // upload AKTIF (nama file-nya sama). Tanpa guard ini, photopea basi
+  // (master desain upload yang sudah dihapus/disembunyikan, atau
+  // master bawaan lama yang berkasnya sudah dibuang) diam-diam
+  // merender artwork yang salah untuk desain aktif lain.
+  const photopeaMatchesDesign = template.photopea?.fileName === design.file
+  const customKey = photopeaMatchesDesign && template.photopea?.assetKey && !isBundledAssetKey(template.photopea.assetKey)
     ? template.photopea.assetKey
     : undefined
-  const masterKey = customKey ?? (bundledFile ? bundledAssetKeyForFile(bundledFile) : undefined)
-  // Nama tampilan varian aktif (dengan override rename) — dicatat di tiap
-  // GeneratedDesign supaya hasil generate menampilkan desainnya.
-  const activeDesignId = design?.id
-  const activeDesignLabel = design ? designLabelFor(design, template.layoutConfig) : undefined
-  if (!masterKey) throw new Error('Master PSD belum tersedia.')
-  // Fallback berkas: BILA master kustom (customKey), pakai nama berkas
-  // kustomnya (bila ada berkas bawaan bernama sama). BILA master bawaan
-  // yang diminta, fallback HARUS berkas varian itu sendiri (bundledFile) —
-  // memakai photopea.fileName (berkas master TERPASANG, mis. Maroon) akan
-  // memuat byte Maroon lalu menyimpannya di cache dengan kunci Pink,
-  // sehingga pratinjau/generate varian Pink merender Maroon di sesi ini.
-  const masterBytes = await loadMasterBytes(masterKey, customKey ? (template.photopea?.fileName ?? bundledFile) : bundledFile)
+  const masterKey = customKey ?? bundledAssetKeyForFile(design.file)
+  const activeDesignId = design.id
+  const activeDesignLabel = designLabelFor(design, template.layoutConfig)
+  // Byte master upload: lokal (IndexedDB browser pengunggah) dulu,
+  // bila tidak ada jatuh ke berkas master upload di situs
+  // (public/templates/<file>, ter-deploy lewat backend).
+  const masterBytes = await loadMasterBytes(masterKey, design.file)
   // Master di-parse SEKALI (composite + layer teks); semua baris memakai hasil parse ini.
   const master = loadMasterPsd(masterBytes)
-  // Pemetaan: pakai yang tersimpan bila ada; bila tidak ada (template tanpa
-  // photopea), petakan default dari layer master yang terbaca. Pemetaan
-  // default selalu digabung di bawah yang tersimpan, supaya pemetaan lama
-  // (dibuat sebelum token usia/domisili/biaya_daftar ada) tidak membuat
-  // layer data pribadi itu dikosongkan — yang tersimpan tetap menang bila
-  // memetakan token yang sama ke layer lain (master kustom).
-  // §B10: mapping desain kustom aktif (layoutConfig.customDesigns) duduk
-  // di antara default dan photopea — photopea tetap paling menang karena
-  // itu mapping hasil instalasi manual Owner di Designer. Pemetaan
-  // photopea BASI (master desain lain) diabaikan bila desain aktif
-  // adalah desain kustom yang file-nya berbeda.
+  // Pemetaan: default dari layer master yang terbaca, ditimpa mapping
+  // desain upload aktif, ditimpa mapping photopea yang cocok desainnya
+  // (hasil instalasi manual Owner di Designer paling menang). Pemetaan
+  // default selalu digabung di bawah yang tersimpan, supaya pemetaan
+  // lama (dibuat sebelum token usia/domisili/biaya_daftar ada) tidak
+  // membuat layer data pribadi itu dikosongkan.
   const defaultMapping = defaultMappingForLayers(readPsdLayers(masterBytes).layers.map((l) => l.name))
-  const mapping = { ...defaultMapping, ...(design?.mapping ?? {}), ...(photopeaUsable ? (template.photopea?.layers ?? {}) : {}) }
+  const mapping = { ...defaultMapping, ...(design.mapping ?? {}), ...(photopeaMatchesDesign ? (template.photopea?.layers ?? {}) : {}) }
   const slots = photoSlots({ ...template, photopea: { assetKey: masterKey, layers: mapping } })
   const firstLayer = slots.find((s) => s.layer)?.layer
   return {
@@ -516,10 +507,10 @@ export const generateType = async (
   // Jalur proto bawaan (generateFrameRows dkk) TETAP untuk desain kode
   // bawaan: desain itu dibangun dari kode (bukan master PSD) dan PSD-nya
   // sudah Txt2 dari writer prototipe, jadi tidak lewat Craft.
-  // Fase 1 (2026-12-10): Frame Peserta desain bawaan memakai mesin
-  // prototipe (generateFrameRows) — tanpa master PSD, tanpa loadRenderSetup.
-  // §B10 (sinkron, 2026-12-10): mesin prototipe HANYA untuk desain bawaan
-  // Maroon/Pink. Desain hasil upload master PSD dirutekan ke jalur master/custom
+  // Frame Peserta desain bawaan resmi memakai mesin prototipe
+  // (generateFrameRows) — tanpa master PSD, tanpa loadRenderSetup.
+  // Mesin prototipe HANYA untuk desain bawaan resmi. Desain hasil
+  // upload master PSD dirutekan ke jalur master/custom
   // di bawah — mesin baru dibangun dari kode dan tidak membaca master
   // PSD, jadi generate dari master upload hanya bisa lewat editor Craft
   // + master itu + mapping-nya. loadRenderSetup menurunkan master dari
@@ -529,7 +520,7 @@ export const generateType = async (
     if (activeDesign && designEngine(activeDesign) === 'proto') {
       return generateFrameRows(template, rows, onSave, onProgress, {
         ...opts,
-        eventLabel: `Event Ke-${template.eventId}`,
+        eventLabel: `Event Ke-${opts.event?.eventNumber ?? template.eventId}`,
       })
     }
   }

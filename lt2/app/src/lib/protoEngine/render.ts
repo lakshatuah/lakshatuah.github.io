@@ -3,15 +3,19 @@
  *
  * PNG = komposit Fabric dinormalisasi tepat 1254×1254 (exactExportCanvas).
  * PhotoFit ↔ transform foto Fabric: scale = cover × zoom, posisi dari
- * dx/dy (rumus yang sama dengan fittedPhotoRect psdEngine, dengan kotak
- * foto Pink 130,281,525×657 dalam unit 1254×1254); lantai minZoomForFit
- * dipertahankan.
+ * dx/dy (rumus yang sama dengan fittedPhotoRect psdEngine, kotak foto
+ * resmi v14 dalam unit 1254×1254); lantai minZoomForFit dipertahankan.
+ *
+ * Semua loader artwork proto memuat berkas resmi dari
+ * public/templates/resmi/ (def.file sudah berawalan 'resmi/') dan
+ * DITUNGGU sebelum dokumen dibangun — tidak ada pop-in artwork dan
+ * tidak ada balapan ekspor PNG/PSD untuk semua tipe, termasuk frame.
  */
 import { fabric } from 'fabric'
 import type { PhotoFit } from '../../types'
 import { clampPhotoFit, defaultPhotoFit, minZoomForFit } from '../psdEngine'
 import {
-  FRAME_EXPORT_SCALE, FRAME_H, FRAME_PHOTO, FRAME_W, applyPhotoFilters, buildProtoFrame,
+  FRAME_ARTWORK, FRAME_EXPORT_SCALE, FRAME_H, FRAME_PHOTO, FRAME_W, applyPhotoFilters, buildProtoFrame,
   fitFramePhoto, setFramePhoto, type FrameInput, type ProtoFrameHandle,
 } from './frameDesign'
 import { restoreFrameDoc, reorderStack, type ProtoFrameDoc } from './layerModel'
@@ -30,7 +34,7 @@ export const exportProtoPng = (h: ProtoFrameHandle, createCanvas?: CreateCanvas,
     c.width = w
     c.height = hh
     return c as unknown as CanvasLike
-  }))
+  }), Math.round(FRAME_W * FRAME_EXPORT_SCALE * scale), Math.round(FRAME_H * FRAME_EXPORT_SCALE * scale))
   return (exact as unknown as { toDataURL: (type?: string) => string }).toDataURL('image/png')
 }
 
@@ -139,9 +143,57 @@ export const transformToPhotoFit = (
 export const minZoomForPhoto = (imgWidth: number, imgHeight: number): number =>
   minZoomForFit(imgWidth, imgHeight, { width: FRAME_PHOTO.w, height: FRAME_PHOTO.h })
 
+const artworkDataUrlCache = new Map<string, string>()
+
+/** Kosongkan cache data URL artwork resmi (test / artwork diganti). */
+export const clearArtworkCache = (): void => { artworkDataUrlCache.clear() }
+
+/**
+ * Muat artwork raster resmi dari situs (public/templates/ + def.file
+ * yang berawalan 'resmi/'). Data URL di-cache per berkas; objek fabric
+ * dibuat baru tiap dokumen. Gagal muat = error jujur (desain tanpa
+ * artwork resminya adalah desain rusak, bukan diam-diam polos).
+ */
+export const loadArtworkDefs = async (
+  defs: { key: string; file: string }[],
+  loadImage: (source: PhotoSource) => Promise<fabric.Image>,
+): Promise<Record<string, fabric.Image>> => {
+  let base = './'
+  try {
+    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
+    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
+  } catch { /* bukan Vite */ }
+  const out: Record<string, fabric.Image> = {}
+  await Promise.all(defs.map(async (def) => {
+    let url = artworkDataUrlCache.get(def.file)
+    if (!url) {
+      const res = await fetch(`${base}templates/${def.file}`)
+      if (!res.ok) throw new Error(`Artwork ${def.file} tidak dapat dimuat (${res.status}).`)
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      let bin = ''
+      const CHUNK = 0x8000
+      for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+      url = `data:image/png;base64,${btoa(bin)}`
+      artworkDataUrlCache.set(def.file, url)
+    }
+    out[def.key] = await loadImage(url)
+  }))
+  return out
+}
+
+export type FrameArtworkLoader = (
+  loadImage: (source: PhotoSource) => Promise<fabric.Image>,
+) => Promise<Record<string, fabric.Image>>
+
+/** Muat artwork raster resmi frame (plate floral, logo LT, piala). */
+export const loadFrameArtwork: FrameArtworkLoader = (loadImage) =>
+  loadArtworkDefs(FRAME_ARTWORK, loadImage)
+
 export interface CreateProtoFrameOpts {
   /** Loader gambar (default loadPhotoImage) — bisa di-inject di test. */
   loadImage?: (source: PhotoSource) => Promise<fabric.Image>
+  /** Loader artwork resmi (default dari situs) — bisa di-inject di test. */
+  loadArtwork?: FrameArtworkLoader
   /** Dokumen tersimpan yang dipulihkan setelah foto dimuat. */
   doc?: ProtoFrameDoc
 }
@@ -165,7 +217,14 @@ export const createProtoFrame = async (
       preserveObjectStacking: true, selection: false,
       stopContextMenu: true, targetFindTolerance: 14,
     })
-  const handle = buildProtoFrame(canvas, input)
+  // Artwork resmi dimuat + ditunggu SEBELUM build (pola tipe lain):
+  // editor/pratinjau tidak pop-in dan ekspor tidak balapan artwork.
+  // input.artwork === false = memang tanpa artwork (harness/test);
+  // input.artwork terisi = artwork siap pakai dari pemanggil.
+  const artwork = input.artwork === false || input.artwork
+    ? undefined
+    : await (opts.loadArtwork ?? loadFrameArtwork)(loadImage)
+  const handle = buildProtoFrame(canvas, input, artwork)
   const doc = opts.doc
   if (input.photoDataUrl) {
     const id = input.photoId ?? 'foto'
@@ -195,8 +254,8 @@ export const createProtoFrame = async (
   }
   // Urutan kanvas HARUS mengikuti layerOrder: buildProtoFrame menambah
   // kartu info SETELAH name/sub, jadi tanpa reorder kartu menutupi nama +
-  // nomor di PNG (ditemukan 2026-12-10 saat verifikasi layout Pink:
-  // nameText/subText z=14/15 di bawah nomorCard/dataCard z=19/21).
+  // nomor di PNG (ditemukan 2026-12-10 saat verifikasi layout lama:
+  // nameText/subText di bawah kartu info).
   // restoreFrameDoc sudah reorder sendiri; jalur fresh-build tidak.
   reorderStack(handle)
   canvas.requestRenderAll()
@@ -230,36 +289,9 @@ export type PosterArtworkLoader = (
   loadImage: (source: PhotoSource) => Promise<fabric.Image>,
 ) => Promise<Record<string, fabric.Image>>
 
-const artworkDataUrlCache = new Map<string, string>()
-
-/**
- * Muat artwork raster poster dari situs (public/templates/proto/).
- * Data URL di-cache per berkas; objek fabric dibuat baru tiap dokumen.
- * Gagal muat = error jujur (poster tanpa artwork adalah poster rusak).
- */
-export const loadPosterArtwork: PosterArtworkLoader = async (loadImage) => {
-  let base = '/'
-  try {
-    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
-    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
-  } catch { /* bukan Vite */ }
-  const out: Record<string, fabric.Image> = {}
-  await Promise.all(POSTER_ARTWORK.map(async (def) => {
-    let url = artworkDataUrlCache.get(def.file)
-    if (!url) {
-      const res = await fetch(`${base}templates/proto/${def.file}`)
-      if (!res.ok) throw new Error(`Artwork poster ${def.file} tidak dapat dimuat (${res.status}).`)
-      const bytes = new Uint8Array(await res.arrayBuffer())
-      let bin = ''
-      const CHUNK = 0x8000
-      for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-      url = `data:image/png;base64,${btoa(bin)}`
-      artworkDataUrlCache.set(def.file, url)
-    }
-    out[def.key] = await loadImage(url)
-  }))
-  return out
-}
+/** Muat artwork raster resmi poster dari situs (templates/resmi/). */
+export const loadPosterArtwork: PosterArtworkLoader = (loadImage) =>
+  loadArtworkDefs(POSTER_ARTWORK, loadImage)
 
 export interface CreateProtoPosterOpts {
   loadImage?: (source: PhotoSource) => Promise<fabric.Image>
@@ -360,30 +392,9 @@ export type AwardArtworkLoader = (
   loadImage: (source: PhotoSource) => Promise<fabric.Image>,
 ) => Promise<Record<string, fabric.Image>>
 
-/** Muat artwork raster award dari situs (public/templates/proto/). */
-export const loadAwardArtwork: AwardArtworkLoader = async (type, loadImage) => {
-  let base = '/'
-  try {
-    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
-    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
-  } catch { /* bukan Vite */ }
-  const out: Record<string, fabric.Image> = {}
-  await Promise.all(AWARD_DEFS[type].artwork.map(async (def) => {
-    let url = artworkDataUrlCache.get(def.file)
-    if (!url) {
-      const res = await fetch(`${base}templates/proto/${def.file}`)
-      if (!res.ok) throw new Error(`Artwork ${def.file} tidak dapat dimuat (${res.status}).`)
-      const bytes = new Uint8Array(await res.arrayBuffer())
-      let bin = ''
-      const CHUNK = 0x8000
-      for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-      url = `data:image/png;base64,${btoa(bin)}`
-      artworkDataUrlCache.set(def.file, url)
-    }
-    out[def.key] = await loadImage(url)
-  }))
-  return out
-}
+/** Muat artwork raster resmi award dari situs (templates/resmi/). */
+export const loadAwardArtwork: AwardArtworkLoader = (type, loadImage) =>
+  loadArtworkDefs(AWARD_DEFS[type].artwork, loadImage)
 
 export interface CreateProtoAwardOpts {
   loadImage?: (source: PhotoSource) => Promise<fabric.Image>
@@ -485,30 +496,9 @@ export type GridArtworkLoader = (
   loadImage: (source: PhotoSource) => Promise<fabric.Image>,
 ) => Promise<Record<string, fabric.Image>>
 
-/** Muat artwork raster grid dari situs (public/templates/proto/). */
-export const loadGridArtwork: GridArtworkLoader = async (type, loadImage) => {
-  let base = '/'
-  try {
-    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
-    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
-  } catch { /* bukan Vite */ }
-  const out: Record<string, fabric.Image> = {}
-  await Promise.all(GRID_DEFS[type].artwork.map(async (def) => {
-    let url = artworkDataUrlCache.get(def.file)
-    if (!url) {
-      const res = await fetch(`${base}templates/proto/${def.file}`)
-      if (!res.ok) throw new Error(`Artwork ${def.file} tidak dapat dimuat (${res.status}).`)
-      const bytes = new Uint8Array(await res.arrayBuffer())
-      let bin = ''
-      const CHUNK = 0x8000
-      for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-      url = `data:image/png;base64,${btoa(bin)}`
-      artworkDataUrlCache.set(def.file, url)
-    }
-    out[def.key] = await loadImage(url)
-  }))
-  return out
-}
+/** Muat artwork raster resmi grid dari situs (templates/resmi/). */
+export const loadGridArtwork: GridArtworkLoader = (type, loadImage) =>
+  loadArtworkDefs(GRID_DEFS[type].artwork, loadImage)
 
 export interface CreateProtoGridOpts {
   loadImage?: (source: PhotoSource) => Promise<fabric.Image>
@@ -631,30 +621,9 @@ export type BannerArtworkLoader = (
   loadImage: (source: PhotoSource) => Promise<fabric.Image>,
 ) => Promise<Record<string, fabric.Image>>
 
-/** Muat artwork raster banner/slide dari situs (public/templates/proto/). */
-export const loadBannerArtwork: BannerArtworkLoader = async (type, loadImage) => {
-  let base = '/'
-  try {
-    const env = (import.meta as unknown as { env?: { BASE_URL?: unknown } }).env
-    if (env && typeof env.BASE_URL === 'string' && env.BASE_URL) base = env.BASE_URL
-  } catch { /* bukan Vite */ }
-  const out: Record<string, fabric.Image> = {}
-  await Promise.all(BANNER_DEFS[type].artwork.map(async (def) => {
-    let url = artworkDataUrlCache.get(def.file)
-    if (!url) {
-      const res = await fetch(`${base}templates/proto/${def.file}`)
-      if (!res.ok) throw new Error(`Artwork ${def.file} tidak dapat dimuat (${res.status}).`)
-      const bytes = new Uint8Array(await res.arrayBuffer())
-      let bin = ''
-      const CHUNK = 0x8000
-      for (let i = 0; i < bytes.length; i += CHUNK) bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-      url = `data:image/png;base64,${btoa(bin)}`
-      artworkDataUrlCache.set(def.file, url)
-    }
-    out[def.key] = await loadImage(url)
-  }))
-  return out
-}
+/** Muat artwork raster resmi banner dari situs (templates/resmi/). */
+export const loadBannerArtwork: BannerArtworkLoader = (type, loadImage) =>
+  loadArtworkDefs(BANNER_DEFS[type].artwork, loadImage)
 
 export interface CreateProtoBannerOpts {
   loadImage?: (source: PhotoSource) => Promise<fabric.Image>

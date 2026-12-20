@@ -3,11 +3,11 @@ import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
-import { categoryLabel, downloadDataUrl, formatBiayaRibu, getEvent, isApprovedStatus, padNumber, totalEngagement } from '../../lib/utils'
+import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus, padNumber, totalEngagement } from '../../lib/utils'
 import { buildParticipantCaption } from '../../lib/publication'
 import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate } from '../../lib/canvasEngine'
 import { renderFramePng } from '../../lib/protoEngine/render'
-import { makeFrameInfo } from '../../lib/protoEngine/frameInfo'
+import { frameInputFromRow } from '../../lib/protoEngine/generateFrame'
 import { resolveArtwork } from '../../lib/assetStore'
 import { fetchPhotoDataUrl, prefetchPhotos, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { PhotoImg } from '../../components/PhotoImg'
@@ -134,24 +134,17 @@ export function AsetPeserta() {
       const dataUrl = (await renderPsdPngFromParsedDetailed(setup.master, values, photoList, { fontOverrides: tpl.layoutConfig?.layerFonts })).dataUrl
       return { dataUrl, photoFailed: false, usedGenericFallback: false }
     }
-    const variant = activeDesign?.id === 'pink' ? 'pink' : 'maroon'
-    const pkg = event?.packages.find((p) => p.id === reg.packageId)
-    const fee = pkg?.price ?? reg.finalAmount ?? reg.originalAmount ?? 0
-    const dataUrl = await renderFramePng({
-      photoDataUrl: photoUrl,
-      name: reg.childFullName,
-      sub: `#${padNumber(reg.participantNumber ?? 0)}${reg.category ? ` • ${reg.category}` : ''}`,
-      variant,
-      layerFonts: tpl.layoutConfig?.layerFonts,
-      info: makeFrameInfo(
-        event?.theme ?? '',
-        state.prizes.filter((p) => p.eventId === eventId),
-        formatBiayaRibu(fee),
-        event ?? null,
-        reg.ageDisplay ?? '',
-        reg.domicile ?? '',
-      ),
-    })
+    // Desain resmi: input dari baris bersama (frameInputFromRow) —
+    // nomor/kategori/eventLabel/tema/hadiah/biaya sama dengan generate.
+    const dataUrl = await renderFramePng(frameInputFromRow(tpl, {
+      key: reg.id, registrationId: reg.id, title: reg.childFullName,
+      values: valuesOf(reg, state, reg.childFullName),
+      photos: [photoUrl],
+    }, {
+      eventLabel: event ? `Event Ke-${event.eventNumber}` : undefined,
+      prizes: state.prizes.filter((p) => p.eventId === eventId),
+      event: event ?? null,
+    }))
     return { dataUrl, photoFailed: false, usedGenericFallback: false }
   }
 

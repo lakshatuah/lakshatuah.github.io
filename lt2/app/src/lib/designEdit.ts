@@ -403,7 +403,7 @@ export const saveEditedDesign = async (
     const { files, failed } = await generateFrameRows(
       templateForEdit, [row], deps.saveDesign, () => {},
       {
-        actor: deps.actor, edit: normalizedEdit, eventLabel: event ? `Event Ke-${event.id}` : undefined,
+        actor: deps.actor, edit: normalizedEdit, eventLabel: event ? `Event Ke-${event.eventNumber}` : undefined,
         // Panel info: hadiah + IG event asli (tema/biaya dari baris).
         prizes: state.prizes.filter((p) => p.eventId === design.eventId),
         event: event ?? null,
