@@ -728,7 +728,11 @@ export const generatePsd = async (
       if (layer.text && Object.prototype.hasOwnProperty.call(values, layer.name ?? '')) {
         // v6: reflow nilai mengikuti jumlah baris teks asli layer (bila
         // teks asli 2 baris tapi nilai baru 1 baris, bagi ke 2 baris).
-        layer.text.text = reflowTextValue(layer.text.text ?? '', String(values[layer.name ?? '']))
+        // Nomor peserta tanpa # / berkode kategori mengikuti contoh master.
+        const rawValue = layer.name === 'nomor_peserta'
+          ? adaptNomorPesertaValue(layer.text.text ?? '', String(values[layer.name ?? '']), values.kategori)
+          : String(values[layer.name ?? ''])
+        layer.text.text = reflowTextValue(layer.text.text ?? '', rawValue)
         // Font override: nama font layer di PSD editable ikut diganti
         // supaya PSD yang diunduh benar-benar memakai font pilihan Owner.
         const override = opts.fontOverrides?.[layer.name ?? '']
@@ -972,6 +976,8 @@ export const psdFontStack = (fontName?: string, registry?: FontEntry[]): string 
   // script/display yang namanya tidak mengandung penanda cabang di atas.
   if (/greatvibes|great-vibes/.test(name)) return `'Great Vibes', 'Dancing Script', 'Segoe Script', cursive`
   if (/baloo/.test(name)) return `'Baloo 2', Montserrat, 'DejaVu Sans', Arial, sans-serif`
+  // Frame Peserta hijau Candid: Yellowtail (tema brush script).
+  if (/yellowtail/.test(name)) return `'Yellowtail', 'Dancing Script', 'Segoe Script', cursive`
   if (/script|allura|dancing|cursive|handwriting/.test(name)) return `'Dancing Script', 'Segoe Script', cursive`
   if (/montserrat/.test(name)) return `'Montserrat', 'DejaVu Sans', Arial, sans-serif`
   if (/poppins/.test(name)) return `'Poppins', 'DejaVu Sans', Arial, sans-serif`
@@ -1139,6 +1145,34 @@ export const splitTextLines = (text: string): string[] => text.split(/\r\n|\r|\n
  * dikembalikan apa adanya. Murni (tanpa kanvas), generik untuk semua
  * template/teks, dan idempotent (reflow hasil reflow = hasil yang sama).
  */
+/**
+ * Nomor peserta mengikuti pola teks CONTOH layer nomor_peserta di master.
+ * Mesin mengirim "#001" (assetGenerator.valuesOf), tetapi desain bisa
+ * menampilkan nomor polos "001" atau berkode kategori "001-K"
+ * (frame hijau Candid, keputusan user 2026-12-24: K=Kids, B=Baby,
+ * tulisan kategori dihapus dari desain).
+ * - Contoh berakhiran "-<huruf>" (mis. "001-K"): nomor polos + "-" + kode
+ *   dari nilai kategori mesin (KIDS->K, BABY->B, OPEN->O, kategori lain
+ *   huruf pertamanya). Kategori kosong/ALL: nomor polos saja.
+ * - Contoh tidak diawali "#": "#" dari nilai mesin dibuang.
+ * - Contoh "#001": nilai tampil apa adanya.
+ * Template lain tidak berubah. Murni, idempotent.
+ */
+export const adaptNomorPesertaValue = (originalText: string, value: string, kategori?: string): string => {
+  const v = String(value)
+  const original = originalText.trim()
+  if (/-\s*[A-Za-z]\s*$/.test(original) && /\d/.test(original)) {
+    const plain = v.replace(/^\s*#\s*/, '').replace(/\s*-\s*[A-Za-z]\s*$/, '').trim()
+    if (!plain) return plain
+    const kat = String(kategori ?? '').trim().toUpperCase()
+    const code = kat === 'KIDS' ? 'K' : kat === 'BABY' ? 'B' : kat === 'OPEN' ? 'O'
+      : kat && kat !== 'ALL' ? kat.replace(/[^A-Z]/g, '').charAt(0) : ''
+    return code ? `${plain}-${code}` : plain
+  }
+  if (original.startsWith('#')) return v
+  return v.replace(/^\s*#\s*/, '')
+}
+
 export const reflowTextValue = (originalText: string, value: string): string => {
   const origLines = splitTextLines(originalText).map((l) => l.trim()).filter(Boolean)
   if (origLines.length <= 1) return value
@@ -1702,7 +1736,10 @@ const paintDesign = async (
         fontWarnings.push(`Font PSD '${layer.text.style?.font?.name}' (layer '${name}') disubstitusi — tampilan huruf mendekati, bukan identik.`)
       }
       // v6: reflow nilai mengikuti jumlah baris teks asli layer.
-      drawPsdText(ctx, layer, reflowTextValue(layer.text?.text ?? '', String(values[name])), override)
+      const rawValue = name === 'nomor_peserta'
+        ? adaptNomorPesertaValue(layer.text?.text ?? '', String(values[name]), values.kategori)
+        : String(values[name])
+      drawPsdText(ctx, layer, reflowTextValue(layer.text?.text ?? '', rawValue), override)
     } else if (isPersonalDataLayer(name)) {
       // A9: layer data pribadi tanpa nilai → kosongkan, jangan tampilkan
       // data contoh master (nama/usia/domisili anak contoh).

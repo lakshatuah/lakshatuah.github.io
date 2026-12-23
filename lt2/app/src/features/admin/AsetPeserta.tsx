@@ -129,6 +129,8 @@ export function AsetPeserta() {
       for (const [token, layer] of Object.entries(setup.mapping)) {
         if (token !== 'foto' && layer && tokenValues[token] !== undefined) values[layer] = tokenValues[token]
       }
+      // Kategori diteruskan walau master tanpa layer kategori (nomor "001-K").
+      if (values.kategori === undefined) values.kategori = tokenValues.kategori
       const photoSlot = setup.slots[0]
       const photoList = photoSlot?.layer ? [{ layerName: photoSlot.layer, dataUrl: photoUrl }] : []
       const dataUrl = (await renderPsdPngFromParsedDetailed(setup.master, values, photoList, { fontOverrides: tpl.layoutConfig?.layerFonts })).dataUrl

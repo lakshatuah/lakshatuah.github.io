@@ -91,7 +91,7 @@ import { BANNER_DEFS, BANNER_TYPES, bannerTextLayout, buildProtoBanner } from '.
 import { buildBannerPsd } from '../src/lib/protoEngine/psdWriter'
 import { bannerInputFromRow } from '../src/lib/protoEngine/generateBanner'
 import { layerLabel, moveUnit, canMoveUnit, sanitizeOrder, mergeOrder, reorderStack, unitObjs } from '../src/lib/protoEngine/layerModel'
-import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
+import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
 import { BUILTIN_FONT_FILES, detectStyleFromFileName, detectVariableFont, detectWeightFromFileName, fontFamilyError, fontFileNameFor, fontPagesUrl, fontStackFor, countFontFamilies, fontUsageByFamily, formatFontBytes, genericFallbackForFamily, normalizeFamilyName, registryFamilies, resolveRegistryFamily, suggestFamilyName, validateFontFile } from '../src/lib/fonts'
 import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
 import { makeDefaultPreset, DEFAULT_ENABLED_CATEGORIES } from '../src/lib/defaultPreset'
@@ -7831,6 +7831,21 @@ test('psdFontStack memetakan font PSD ke stack web', () => {
   assert.match(psdFontStack('Montserrat-Bold'), /Montserrat/)
 })
 
+test('adaptNomorPesertaValue: # dibuang hanya bila contoh master polos', () => {
+  assert.equal(adaptNomorPesertaValue('001', '#001'), '001')
+  assert.equal(adaptNomorPesertaValue('#001', '#001'), '#001')
+})
+
+test('adaptNomorPesertaValue: contoh berkode 001-K membentuk kode dari kategori', () => {
+  assert.equal(adaptNomorPesertaValue('001-K', '#001', 'KIDS'), '001-K')
+  assert.equal(adaptNomorPesertaValue('001-K', '#002', 'BABY'), '002-B')
+  assert.equal(adaptNomorPesertaValue('001-K', '#003', 'OPEN'), '003-O')
+  assert.equal(adaptNomorPesertaValue('001-K', '001-K', 'KIDS'), '001-K')
+  assert.equal(adaptNomorPesertaValue('001-K', '#001', ''), '001')
+  assert.equal(adaptNomorPesertaValue('001', '#001', 'KIDS'), '001')
+  assert.equal(adaptNomorPesertaValue('#001', '#001', 'BABY'), '#001')
+})
+
 test('parseArcDef membaca JSON definisi busur + menolak yang rusak', () => {
   const def = parseArcDef(JSON.stringify({ key: 'predikat_juara', center: [540, 920], radius: 790, span: 66, fontSize: 68, font: 'Playfair Display', psdFont: 'PlayfairDisplay-Bold', color: '#7c1d3e', metrics: { A: { ix0: 0, iy0: -50, w: 40, h: 50 } } }))
   assert.ok(def)
@@ -8679,7 +8694,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v115'), 'CACHE sw.js belum naik ke v115')
+  assert.ok(sw.includes('laksha-tuah-v117'), 'CACHE sw.js belum naik ke v117')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -10887,12 +10902,12 @@ test('font: resolveRegistryFamily + fontStackFor + genericFallbackForFamily', ()
   assert.equal(normalizeFamilyName('Baloo 2'), 'baloo2')
 })
 
-test('font: registry bawaan berisi 8 family termasuk Great Vibes + Baloo 2 (frame pink)', () => {
+test('font: registry bawaan berisi 9 family termasuk Great Vibes + Baloo 2 + Yellowtail', () => {
   const families = registryFamilies(BUILTIN_FONT_FILES)
-  for (const f of ['Cinzel', 'EB Garamond', 'Playfair Display', 'Dancing Script', 'Montserrat', 'Great Vibes', 'Baloo 2', 'Poppins']) {
+  for (const f of ['Cinzel', 'EB Garamond', 'Playfair Display', 'Dancing Script', 'Montserrat', 'Great Vibes', 'Baloo 2', 'Yellowtail', 'Poppins']) {
     assert.ok(families.includes(f), `family bawaan '${f}' tidak ada`)
   }
-  assert.equal(families.length, 8)
+  assert.equal(families.length, 9)
 })
 
 test('font: fontUsageByFamily memetakan pemakaian layerFonts per template', () => {
@@ -11292,7 +11307,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v115'), 'CACHE sw.js belum naik ke v115')
+  assert.ok(sw.includes('laksha-tuah-v117'), 'CACHE sw.js belum naik ke v117')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12691,9 +12706,9 @@ test('sisir-3: migrateLegacyHomeText menyesuaikan Open, teks kustom lain utuh', 
   assert.equal(migrateLegacyHomeText(null, [...open]), null)
 })
 
-test('sisir-3: countFontFamilies menghitung family unik (bawaan 12 file = 8 family)', () => {
-  assert.equal(BUILTIN_FONT_FILES.length, 12)
-  assert.equal(countFontFamilies(BUILTIN_FONT_FILES), 8)
+test('sisir-3: countFontFamilies menghitung family unik (bawaan 13 file = 9 family)', () => {
+  assert.equal(BUILTIN_FONT_FILES.length, 13)
+  assert.equal(countFontFamilies(BUILTIN_FONT_FILES), 9)
   assert.equal(countFontFamilies([
     { family: 'Montserrat' }, { family: 'montserrat' }, { family: 'Poppins' },
   ] as never), 2, 'bobot/varian family sama tidak dihitung dobel')

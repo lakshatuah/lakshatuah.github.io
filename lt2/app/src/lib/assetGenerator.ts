@@ -405,6 +405,9 @@ const buildPsdValues = (row: AssetRow, mapping: Record<string, string>): { value
     if (value === undefined) missingTokens.push(token)
     else values[layer] = value
   }
+  // Kategori diteruskan walau master tanpa layer kategori (frame hijau
+  // Candid: kode K/B nomor "001-K" dibentuk dari values.kategori).
+  if (values.kategori === undefined && row.values.kategori !== undefined) values.kategori = row.values.kategori
   return { values, missingTokens }
 }
 

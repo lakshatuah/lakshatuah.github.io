@@ -345,7 +345,10 @@ export function Template() {
     const next = existing ? JSON.parse(JSON.stringify(existing)) as EventTemplate : newDraft(eventId, type)
     // Frame Peserta (mesin prototipe): kanvas tetap 1254×1254 — draft lama
     // dari kanvas 800×1000 (Fase 1) dinormalisasi saat dimuat (tanpa menyimpan).
-    if (type === 'PARTICIPANT_FRAME' && (next.canvasWidth !== 1254 || next.canvasHeight !== 1254)) {
+    // Desain hasil upload (master, mis. frame hijau 1600x1600) tidak
+    // dinormalisasi: kanvas + photoBox mengikuti PSD master.
+    const loadedDesign = designForTemplate(next)
+    if (type === 'PARTICIPANT_FRAME' && (!loadedDesign || designEngine(loadedDesign) === 'proto') && (next.canvasWidth !== 1254 || next.canvasHeight !== 1254)) {
       next.canvasWidth = 1254
       next.canvasHeight = 1254
       next.layoutConfig = { ...next.layoutConfig, photoBox: defaultLayout('PARTICIPANT_FRAME').photoBox }
@@ -641,10 +644,10 @@ export function Template() {
       // lama yang sudah tersimpan di server.
       const box = fotoLayer
         ? {
-          x: Math.round((fotoLayer.bounds.x / base.canvasWidth) * 10000) / 100,
-          y: Math.round((fotoLayer.bounds.y / base.canvasHeight) * 10000) / 100,
-          width: Math.round((fotoLayer.bounds.width / base.canvasWidth) * 10000) / 100,
-          height: Math.round((fotoLayer.bounds.height / base.canvasHeight) * 10000) / 100,
+          x: Math.round((fotoLayer.bounds.x / result.width) * 10000) / 100,
+          y: Math.round((fotoLayer.bounds.y / result.height) * 10000) / 100,
+          width: Math.round((fotoLayer.bounds.width / result.width) * 10000) / 100,
+          height: Math.round((fotoLayer.bounds.height / result.height) * 10000) / 100,
           shape: 'RECT' as const,
         }
         : { ...base.layoutConfig.photoBox, shape: 'RECT' as const }
@@ -1200,6 +1203,7 @@ export function Template() {
             ?? registration.finalAmount ?? registration.originalAmount ?? 0,
         )
       }
+      if (values.kategori === undefined) values.kategori = registration.category // nomor berkode "001-K"
       // C3: foto di-resolve dulu lewat proksi getPhoto (mode GAS:
       // rawPhotoUrl kosong) sebelum dipakai generate uji.
       const [resolvedReg] = await resolveRegistrationPhotos([registration])

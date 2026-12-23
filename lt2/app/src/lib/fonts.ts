@@ -60,6 +60,9 @@ export const BUILTIN_FONT_FILES: FontEntry[] = [
   // mesin render mengenalinya sebagai bawaan.
   { family: 'Great Vibes', file: 'GreatVibes-Regular.ttf', format: 'ttf', weight: '400', source: 'builtin', status: 'active' },
   { family: 'Baloo 2', file: 'Baloo2-ExtraBold.ttf', format: 'ttf', weight: '800', source: 'builtin', status: 'active' },
+  // Frame Peserta hijau Candid: Yellowtail untuk tema_event (brush
+  // script pengganti Gladiola Canva). File OFL dari Google Fonts.
+  { family: 'Yellowtail', file: 'Yellowtail-Regular.ttf', format: 'ttf', weight: '400', source: 'builtin', status: 'active' },
   { family: 'Montserrat', file: 'Montserrat-Regular.ttf', format: 'ttf', weight: '400', source: 'builtin', status: 'active' },
   { family: 'Montserrat', file: 'Montserrat-SemiBold.ttf', format: 'ttf', weight: '600', source: 'builtin', status: 'active' },
   { family: 'Montserrat', file: 'Montserrat-Bold.ttf', format: 'ttf', weight: '700', source: 'builtin', status: 'active' },
@@ -184,7 +187,7 @@ export const resolveRegistryFamily = (psdFontName: string | undefined, entries: 
 /** Fallback generik untuk satu family (dipakai bila family registry tidak termuat). */
 export const genericFallbackForFamily = (family: string): string => {
   const name = family.toLowerCase()
-  if (/script|vibes|allura|dancing|handwriting|cursive|brush|cookie/.test(name)) return `'Segoe Script', cursive`
+  if (/script|vibes|allura|dancing|handwriting|cursive|brush|cookie|yellowtail/.test(name)) return `'Segoe Script', cursive`
   if (/cinzel|garamond|playfair|serif|georgia|times|trajan/.test(name)) return `Georgia, 'Liberation Serif', serif`
   return `'DejaVu Sans', Arial, sans-serif`
 }
@@ -382,7 +385,7 @@ export const fontUsageByFamily = (
 }
 
 /** Jumlah family unik (satu family bisa punya beberapa file bobot —
- *  BUILTIN_FONT_FILES 12 file = 8 family, bukan 12 family). */
+ *  BUILTIN_FONT_FILES 13 file = 9 family, bukan 13 family). */
 export const countFontFamilies = (entries: FontEntry[]): number =>
   new Set(entries.map((e) => normalizeFamilyName(e.family))).size
 

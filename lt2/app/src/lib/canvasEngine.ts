@@ -51,6 +51,8 @@ const renderCustomMasterPng = async (
     if (/^foto(_\d+)?$/i.test(token) || !layer) continue
     values[layer] = dataByToken[token] ?? ''
   }
+  // Kategori diteruskan walau master tanpa layer kategori (nomor "001-K").
+  if (values.kategori === undefined && dataByToken.kategori !== undefined) values.kategori = dataByToken.kategori
   const fotoKeys = Object.keys(mapping)
     .filter((k) => /^foto(_\d+)?$/i.test(k))
     .sort((a, b) => (a === 'foto' ? 0 : Number(a.split('_')[1]) || 0) - (b === 'foto' ? 0 : Number(b.split('_')[1]) || 0))
