@@ -6,6 +6,7 @@ import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, useToas
 import { UploadPhotoGrid } from '../../components/UploadPhotoGrid'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
 import { saveLastRegistration } from '../../lib/lastRegistration'
+import { track } from '../../lib/analytics'
 import { normalizePaymentMethodType } from '../../lib/paymentMethod'
 import { PackageDetailModal, cheapestPackageId, groupPackages, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
 import { qrisImageSrc } from '../../lib/assetStore'
@@ -322,6 +323,12 @@ export function Daftar() {
   const [submitting, setSubmitting] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  // Analitik funnel (tanpa data pribadi): mulai + tiap langkah wizard.
+  const daftarMulaiRef = useRef(false)
+  useEffect(() => {
+    if (!daftarMulaiRef.current) { daftarMulaiRef.current = true; track('daftar_mulai') }
+    track('daftar_langkah', { langkah: step + 1, nama_langkah: STEPS[step] })
+  }, [step])
   const [confirmBelowQuota, setConfirmBelowQuota] = useState(false)
   // M7: guard double-submit yang berlaku seketika (ref, bukan hanya state
   // `submitting` yang baru mematikan tombol setelah re-render).
@@ -813,6 +820,7 @@ export function Daftar() {
       // baru dipakai) — peserta tidak perlu mengetik nomor lagi.
       saveLastRegistration({ whatsapp: whatsapp.trim(), eventId: event.id, at: new Date().toISOString() })
       setSubmitted(true)
+      track('daftar_submit_sukses')
       toast('Pendaftaran terkirim! Simpan ringkasan ini, lalu cek statusmu.')
     } finally {
       submittingRef.current = false

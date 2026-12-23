@@ -14,6 +14,7 @@ import { OfflineBanner } from './OfflineBanner'
 import { isRegistrationOpen, publicEventFor } from '../../lib/publicEvent'
 import { upgradeMaxAdditionalPhotos } from '../../lib/packageUpgrade'
 import { readLastRegistration } from '../../lib/lastRegistration'
+import { track } from '../../lib/analytics'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
 import type { Registration } from '../../types'
 
@@ -514,7 +515,7 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
             </div>
           )}
           <div className="mt-2.5 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => void onShare()} disabled={busy}>
+            <Button size="sm" onClick={() => { track('klik_bagikan_ig'); void onShare() }} disabled={busy}>
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
               {busy ? 'Menyiapkan frame…' : 'Bagikan Frame'}
             </Button>

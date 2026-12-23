@@ -4,6 +4,7 @@ import App from './App'
 // Font Inter dimuat SATU kali lewat @font-face di ./index.css (woff2
 // @fontsource, self-hosted) — jangan tambah impor @fontsource di sini.
 import './index.css'
+import { initAnalytics } from './lib/analytics'
 
 /** Error Boundary (M10): satu throw saat render tidak boleh membuat
  *  seluruh aplikasi layar putih tanpa jalan keluar. Fallback memakai gaya
@@ -49,6 +50,8 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
     return this.props.children
   }
 }
+
+initAnalytics()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
