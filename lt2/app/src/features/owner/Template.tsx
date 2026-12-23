@@ -11,7 +11,7 @@ import { buildRowsDetailed, loadMasterBytes, valuesOf, type AssetRow } from '../
 import { bytesToDataUrl, downloadDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
 import { generateDesign, readPsdLayers, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
-import { gasDeleteMaster, gasUploadMaster } from '../../lib/gas'
+import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadMaster } from '../../lib/gas'
 import { loadFontRegistry } from '../../lib/fonts'
 import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
@@ -503,6 +503,35 @@ export function Template() {
   const [deployPending, setDeployPending] = useState<{ file: string; url: string } | null>(null)
   const [checkingDeploy, setCheckingDeploy] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  // Token GitHub upload master/font: status boolean dari backend; kolom
+  // token hanya tampil bila belum tersimpan. Token tidak pernah disimpan
+  // di browser (tanpa localStorage) dan kolom dikosongkan sesudah simpan.
+  const [githubPatSet, setGithubPatSet] = useState<boolean | null>(null)
+  const [githubPatInput, setGithubPatInput] = useState('')
+  const [savingGithubPat, setSavingGithubPat] = useState(false)
+
+  useEffect(() => {
+    if (!uploadFile) return
+    let hidup = true
+    gasGetGithubPatStatus()
+      .then((r) => { if (hidup) setGithubPatSet(!!r.githubPatSet) })
+      .catch(() => { if (hidup) setGithubPatSet(null) })
+    return () => { hidup = false }
+  }, [uploadFile])
+
+  const saveGithubPat = async () => {
+    const token = githubPatInput.trim()
+    if (!token) { toast('Isi token GitHub dulu.', 'error'); return }
+    setSavingGithubPat(true)
+    try {
+      const r = await gasSetGithubPat(token)
+      setGithubPatSet(!!r.githubPatSet)
+      setGithubPatInput('')
+      toast(r.message || 'Token GitHub tersimpan.')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Gagal menyimpan token GitHub.', 'error')
+    } finally { setSavingGithubPat(false) }
+  }
 
   /** Pesan bila nama file sudah dipakai desain bawaan (server menolaknya)
    *  — dicek lokal supaya gagal cepat dengan pesan jelas, bukan dikirim
@@ -1279,8 +1308,23 @@ export function Template() {
                   <span className="text-[11px] font-semibold text-slate-600">Nama desain</span>
                   <Input className="mt-1 w-full" value={uploadName} onChange={(e) => setUploadName(e.target.value)} placeholder="mis. Biru Langit" />
                 </label>
+                {githubPatSet === false && (
+                  <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2">
+                    <p className="text-[11px] leading-relaxed text-amber-800">Token GitHub belum diatur — unggah master butuh token sekali simpan. Buat fine-grained token di GitHub (hanya repo lakshatuah.github.io, Contents: Read and write), lalu tempel di sini.</p>
+                    <label className="mt-2 block">
+                      <span className="text-[11px] font-semibold text-slate-600">Token GitHub</span>
+                      <Input className="mt-1 w-full" type="password" autoComplete="off" value={githubPatInput} onChange={(e) => setGithubPatInput(e.target.value)} placeholder="github_pat_…" />
+                    </label>
+                    <div className="mt-2">
+                      <Button size="sm" onClick={() => void saveGithubPat()} disabled={savingGithubPat || !githubPatInput.trim()}>{savingGithubPat ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan Token</Button>
+                    </div>
+                  </div>
+                )}
+                {githubPatSet === true && (
+                  <p className="mt-2 text-[11px] font-semibold text-emerald-700">Token GitHub tersimpan — siap Unggah &amp; Pasang.</p>
+                )}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => void confirmUploadMaster()} disabled={uploadingMaster || !uploadName.trim()}>{uploadingMaster ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />} Unggah &amp; Pasang</Button>
+                  <Button size="sm" onClick={() => void confirmUploadMaster()} disabled={uploadingMaster || !uploadName.trim() || githubPatSet === false}>{uploadingMaster ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />} Unggah &amp; Pasang</Button>
                   <Button size="sm" variant="ghost" onClick={() => { setUploadFile(null); setUploadName('') }} disabled={uploadingMaster}>Batal</Button>
                 </div>
                 <p className="mt-2 text-[10px] leading-relaxed text-slate-500">File PSD di-commit ke situs (lt2/app/public/templates/) dan tercatat sebagai opsi desain baru di template ini. Desain hasil upload di-generate dari master PSD + pemetaan layer, dan pratinjaunya memakai mini editor terbaru yang sama.</p>

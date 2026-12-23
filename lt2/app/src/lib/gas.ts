@@ -475,6 +475,21 @@ export const gasUploadMaster = async (
 /** Hapus master PSD hasil upload (deleteMaster — Owner saja, butuh sesi).
  *  Backend menolak bila file masih dipakai template mana pun; file master
  *  bawaan tidak bisa dihapus lewat jalur ini. */
+/**
+ * Status token GitHub upload (getGithubPatStatus — Owner saja).
+ * Backend hanya mengembalikan boolean; nilai token tidak pernah keluar.
+ */
+export const gasGetGithubPatStatus = async (): Promise<{ githubPatSet: boolean }> =>
+  gas<{ githubPatSet: boolean }>('getGithubPatStatus', {}, { withSession: true })
+
+/**
+ * Simpan token GitHub upload (setGithubPat — Owner saja) ke Script
+ * Property backend. Token hanya lewat sekali di request ini; frontend
+ * tidak menyimpannya di mana pun.
+ */
+export const gasSetGithubPat = async (githubPat: string): Promise<{ githubPatSet: boolean; message: string }> =>
+  gas<{ githubPatSet: boolean; message: string }>('setGithubPat', { githubPat }, { withSession: true })
+
 export const gasDeleteMaster = async (fileName: string): Promise<{ message: string }> =>
   gas<{ message: string }>(
     'deleteMaster',
