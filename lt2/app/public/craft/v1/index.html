@@ -359,6 +359,24 @@ function fontFromPsd(name){
 function fontString(el,size){
   return (el.italic?'italic ':'')+(el.bold?700:(el.fontWeight||400))+' '+(size||el.fontSize)+'px "'+el.fontFamily+'",sans-serif';
 }
+/* Sembuhkan fontFamily basi dari cache roots lama: roots hasil parse
+   Craft versi lama (sebelum font desain masuk registry, mis. Yellowtail)
+   tersimpan di IndexedDB dengan fontFamily pengganti (Plus Jakarta Sans)
+   padahal psdFont-nya benar. Kunci cache = hash byte PSD, jadi master
+   yang sama terus memakai roots basi itu dan font desain tidak pernah
+   tampil, tanpa peringatan pula (psdFont dikenal + font termuat).
+   fontFamily selalu diturunkan ulang dari psdFont lewat registry. */
+function healElementFonts(roots){
+  walkEls(roots,function(e){
+    if(e.kind!=='text'||!e.psdFont)return;
+    var f=fontFromPsd(e.psdFont);
+    var base=String(e.psdFont).replace(/-(Regular|Bold|SemiBold|Medium|Light|Italic|Black|ExtraBold).*$/,'');
+    var known=f.psd===e.psdFont||f.psd.indexOf(base)===0;
+    if(!known)return;
+    e.fontFamily=f.css;
+    e.fontWeight=/semibold/i.test(e.psdFont)?600:(/extrabold/i.test(e.psdFont)?800:(/bold/i.test(e.psdFont)?700:(f.weight||400)));
+  });
+}
 /* ================= state ================= */
 var doc=null; /* {name,w,h,psd,roots} */
 var selIds=[]; var multiMode=false;
@@ -498,7 +516,7 @@ var psdMemCache=new Map();
 function psdHashKey(buf){
   if(window.crypto&&crypto.subtle&&crypto.subtle.digest){
     return crypto.subtle.digest('SHA-256',buf).then(function(h){
-      return 'sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
+      return 'v2-sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
     }).catch(function(){return psdSampleKey(buf)});
   }
   return Promise.resolve(psdSampleKey(buf));
@@ -510,7 +528,7 @@ function psdSampleKey(buf){
     var off=Math.floor(i*(u.length-size)/chunks);
     for(var j=0;j<size;j+=16){h^=u[off+j];h=Math.imul(h,0x01000193)}
   }
-  return 'fnv-'+u.length+'-'+(h>>>0).toString(16);
+  return 'v2-fnv-'+u.length+'-'+(h>>>0).toString(16);
 }
 function cloneCachedValue(v,key){
   if(v===null||typeof v!=='object')return v;
@@ -660,7 +678,7 @@ function loadFromIdbCache(key){
         if(v&&typeof v==='object'&&typeof v.__bmp==='number')return canvases[v.__bmp];
         return v;
       });
-      walkEls(roots,function(e){e.id=newId()});
+      walkEls(roots,function(e){e.id=newId()});healElementFonts(roots);
       return{w:rec.w,h:rec.h,psdMeta:rec.psdMeta,roots:roots};
     });
   }).catch(function(){return null});
@@ -734,6 +752,7 @@ function newBlank(w,h){
   afterDocLoad();
 }
 function afterDocLoad(){
+  if(doc&&doc.roots)healElementFonts(doc.roots);
   selIds=[];multiMode=false;sheetName=null;adjustState=null;
   view.zoom=1;view.panX=0;view.panY=0;
   historyReset();updateDocTitle();closeSheet();fitView();renderToolbar();updateUndoBtns();
