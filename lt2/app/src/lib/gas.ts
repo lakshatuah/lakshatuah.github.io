@@ -465,10 +465,14 @@ export const gasUploadMaster = async (
   designName: string,
   templateType: string,
   base64: string,
-): Promise<{ design: UploadedMasterDesign; pagesUrl: string; status: string }> =>
-  gas<{ design: UploadedMasterDesign; pagesUrl: string; status: string }>(
+  opts?: { overwrite?: boolean; replaceFileName?: string },
+): Promise<{ design: UploadedMasterDesign; pagesUrl: string; status: string; overwritten?: boolean }> =>
+  gas<{ design: UploadedMasterDesign; pagesUrl: string; status: string; overwritten?: boolean }>(
     'uploadMaster',
-    { fileName, designName, templateType, base64 },
+    {
+      fileName, designName, templateType, base64,
+      ...(opts?.overwrite ? { overwrite: true, replaceFileName: opts.replaceFileName ?? '' } : {}),
+    },
     { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
   )
 

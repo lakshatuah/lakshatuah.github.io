@@ -4,6 +4,7 @@ import { resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetSto
 import { recordAssetEvent } from './assetAudit'
 import { withDpi } from './canvasEngine'
 import { bytesToDataUrl, getEvent, uid } from './utils'
+import { fontPagesUrl, loadFontRegistry } from './fonts'
 
 /**
  * Mesin editor Craft (2026-12-17) — jembatan (bridge) postMessage antara
@@ -103,6 +104,44 @@ export interface CraftLoadMessage {
   tokenMap?: CraftTokenMap | null
   /** Byte master/template: hasil parse boleh di-cache IndexedDB editor. */
   psdCacheable?: boolean
+  /** Font registry (bawaan + upload Owner) untuk didaftarkan bridge ke
+   *  editor Craft — font desain yang sama dengan jalur psdEngine,
+   *  tidak ada penggantian diam-diam di generate. */
+  fonts?: CraftFontPayload[]
+}
+
+/** Satu font yang dikirim ke editor Craft lewat bridge. */
+export interface CraftFontPayload {
+  family: string
+  /** Nama PostScript tebakan dari family+bobot (cocok fontFromPsd editor). */
+  psd: string
+  weight: string
+  url: string
+}
+
+const WEIGHT_NAMES: Record<string, string> = {
+  '100': 'Thin', '200': 'ExtraLight', '300': 'Light', '400': 'Regular',
+  '500': 'Medium', '600': 'SemiBold', '700': 'Bold', '800': 'ExtraBold', '900': 'Black',
+}
+
+/** Payload font registry untuk editor Craft (URL absolut same-origin). */
+export const craftFontsPayload = async (): Promise<CraftFontPayload[]> => {
+  try {
+    const entries = await loadFontRegistry()
+    return entries.map((e) => {
+      const weight = e.variable ? '400' : (e.weight || '400')
+      return {
+        family: e.family,
+        psd: `${e.family.replace(/[^A-Za-z0-9]/g, '')}-${WEIGHT_NAMES[weight] ?? 'Regular'}`,
+        weight,
+        url: typeof window !== 'undefined'
+          ? new URL(fontPagesUrl(e.file), window.location.href).href
+          : fontPagesUrl(e.file),
+      }
+    })
+  } catch {
+    return []
+  }
 }
 export interface CraftAckMessage { type: 'laksha:ack'; requestId: string; index: number }
 export type CraftParentMessage = CraftLoadMessage | CraftAckMessage
@@ -303,6 +342,8 @@ export const runCraftGenerateBridge = (opts: CraftGenerateBridgeOptions): Promis
     const sendLoad = () => {
       if (loadSent || settled) return
       loadSent = true
+      void craftFontsPayload().then((fonts) => {
+        if (settled) return
       // Salin byte master: buffer aslinya milik cache loadRenderSetup dan
       // tidak boleh ter-detach oleh transfer.
       const bytesCopy = opts.psdBytes.slice(0)
@@ -315,9 +356,11 @@ export const runCraftGenerateBridge = (opts: CraftGenerateBridgeOptions): Promis
         psdCacheable: true,
         participants: opts.participants,
         tokenMap: opts.tokenMap ?? null,
+        fonts,
       }
       postToChild(message, [bytesCopy])
       armIdleTimer()
+      })
     }
 
     const onMessage = (event: MessageEvent) => {

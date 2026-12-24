@@ -9,10 +9,15 @@ import { saveArtwork } from '../../lib/assetStore'
 import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { buildRowsDetailed, loadMasterBytes, valuesOf, type AssetRow } from '../../lib/assetGenerator'
 import { bytesToDataUrl, downloadDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
-import { generateDesign, readPsdLayers, type PsdLayer } from '../../lib/psdEngine'
+import { generateDesign, readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, TOKEN_TOGGLES, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
-import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadMaster } from '../../lib/gas'
-import { loadFontRegistry } from '../../lib/fonts'
+import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadFont, gasUploadMaster } from '../../lib/gas'
+import { detectVariableFont, loadFontRegistry, registerLocalFont, validateFontFile, type FontEntry, type FontFormat } from '../../lib/fonts'
+import {
+  TEMPLATE_TYPE_LABELS, biayaAutoFromDisabled, bulkForceTargets, checkDesignFonts,
+  disabledWithBiayaAuto, findDesignClash, guessTemplateType, templateProblems,
+  type DesignFontStatus,
+} from '../../lib/tambahTemplate'
 import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
 import { awardInputFromRow, formatTanggalSertifikat } from '../../lib/protoEngine/generateAward'
@@ -260,7 +265,7 @@ function Fold({ title, summary, children }: { title: string; summary?: string; c
 export function Template() {
   const location = useLocation()
   useFokusSorot(parseDeepLink(location.search).fokus)
-  const { state, setActiveEvent, saveTemplate } = useStore()
+  const { state, setActiveEvent, saveTemplate, forceRegenerateEventFrames } = useStore()
   const toast = useToast()
   // Pilihan event satu sumber global (activeEventId) — pemilih halaman
   // ini dan pemilih header selalu sinkron, tidak reset sendiri.
@@ -502,6 +507,7 @@ export function Template() {
   // lain setelah deploy Pages (~2 menit). Menggantikan alur lama
   // (setMaster/onMaster) yang hanya menyimpan PSD di browser ini.
   const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [easyFile, setEasyFile] = useState<File | null>(null)
   const [uploadName, setUploadName] = useState('')
   const [uploadingMaster, setUploadingMaster] = useState(false)
   const [deployPending, setDeployPending] = useState<{ file: string; url: string } | null>(null)
@@ -515,13 +521,13 @@ export function Template() {
   const [savingGithubPat, setSavingGithubPat] = useState(false)
 
   useEffect(() => {
-    if (!uploadFile) return
+    if (!uploadFile && !easyFile) return
     let hidup = true
     gasGetGithubPatStatus()
       .then((r) => { if (hidup) setGithubPatSet(!!r.githubPatSet) })
       .catch(() => { if (hidup) setGithubPatSet(null) })
     return () => { hidup = false }
-  }, [uploadFile])
+  }, [uploadFile, easyFile])
 
   const saveGithubPat = async () => {
     const token = githubPatInput.trim()
@@ -625,6 +631,216 @@ export function Template() {
     } finally { setCheckingDeploy(false) }
   }
 
+  // --- Tambah Template mudah (2026-12-24) ---
+  // Satu tombol: pilih PSD → jenis ditebak dari layer + preview data
+  // contoh + cek font kedua jalur → Pasang (langsung aktif) → tawaran
+  // generate ulang massal. Istilah token tidak tampil kecuali masalah.
+  const easyRef = useRef<HTMLInputElement>(null)
+  const easyFontRef = useRef<HTMLInputElement>(null)
+  const [easyOpen, setEasyOpen] = useState(false)
+  const [easyBytes, setEasyBytes] = useState<ArrayBuffer | null>(null)
+  const [easyLayers, setEasyLayers] = useState<PsdLayer[]>([])
+  const [easyMapping, setEasyMapping] = useState<Record<string, string>>({})
+  const [easyType, setEasyType] = useState<EventTemplate['templateType']>('PARTICIPANT_FRAME')
+  const [easyName, setEasyName] = useState('')
+  const [easyBiayaAuto, setEasyBiayaAuto] = useState(true)
+  const [easyPreview, setEasyPreview] = useState('')
+  const [easyPreviewBusy, setEasyPreviewBusy] = useState(false)
+  const [easyFonts, setEasyFonts] = useState<DesignFontStatus[]>([])
+  const [easyFontTarget, setEasyFontTarget] = useState<DesignFontStatus | null>(null)
+  const [easyInstalling, setEasyInstalling] = useState(false)
+  const [easyConfirm, setEasyConfirm] = useState<'timpa' | 'font' | null>(null)
+  const [easyStep, setEasyStep] = useState<'pilih' | 'preview' | 'regen' | 'selesai'>('pilih')
+  const [regenProgress, setRegenProgress] = useState<{ done: number; total: number; name: string } | null>(null)
+  const [regenResult, setRegenResult] = useState('')
+  const regenCancelRef = useRef(false)
+
+  const easyBaseTemplate = (): EventTemplate => {
+    if (easyType === type) return draft
+    const existing = state.events.find((e) => e.id === eventId)?.templates.find((t) => t.templateType === easyType)
+    return existing ? JSON.parse(JSON.stringify(existing)) as EventTemplate : newDraft(eventId, easyType)
+  }
+  const easyClash = easyFile ? findDesignClash(easyBaseTemplate().layoutConfig?.customDesigns, easyName.trim(), easyFile.name) : undefined
+  const easyProblems = easyFile ? templateProblems(easyType, easyMapping) : []
+  const easyMissingFonts = easyFonts.filter((f) => !f.ready)
+
+  const refreshEasyFonts = async (layers: PsdLayer[]) => {
+    const registry: FontEntry[] = await loadFontRegistry(true).catch(() => [])
+    setEasyFonts(checkDesignFonts(layers.map((l) => l.font ?? ''), registry))
+  }
+
+  const onEasyFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!/\.psd$/i.test(file.name)) { toast('Gunakan file PSD.', 'error'); return }
+    if (file.size > MAX_MASTER_BYTES) { toast('Ukuran file maksimal 20 MB.', 'error'); return }
+    setBusy(true)
+    try {
+      const bytes = await file.arrayBuffer()
+      const head = new Uint8Array(bytes.slice(0, 4))
+      if (!(head[0] === 0x38 && head[1] === 0x42 && head[2] === 0x50 && head[3] === 0x53)) {
+        toast('File bukan PSD asli.', 'error'); return
+      }
+      const result = readPsdLayers(bytes)
+      if (!result.layers.length) { toast('PSD tidak berisi layer.', 'error'); return }
+      const bundledMsg = bundledFileClashMessage(file.name)
+      if (bundledMsg) { toast(bundledMsg, 'error'); setStatus(bundledMsg); return }
+      const mapped = autoMap(result.layers)
+      const guessed = guessTemplateType(mapped, result.width, result.height)
+      const name = file.name.replace(/\.psd$/i, '').replace(/[-_]+/g, ' ').trim() || 'Desain Baru'
+      const base = guessed === type ? draft
+        : state.events.find((ev) => ev.id === eventId)?.templates.find((t) => t.templateType === guessed)
+      const clash = findDesignClash(base?.layoutConfig?.customDesigns, name, file.name)
+      setEasyFile(file)
+      setEasyBytes(bytes)
+      setEasyLayers(result.layers)
+      setEasyMapping(mapped)
+      setEasyType(guessed)
+      setEasyName(name)
+      // Biaya: pertahankan pengaturan desain lama yang tertimpa; desain
+      // baru mengikuti default (frame hijau mati, lain hidup).
+      setEasyBiayaAuto(biayaAutoFromDisabled(
+        clash?.disabledTokens ?? disabledTokensForDesign({ name, file: file.name }),
+      ))
+      setEasyStep('preview')
+      void refreshEasyFonts(result.layers)
+    } catch {
+      toast('Gagal membaca file PSD.', 'error')
+    } finally { setBusy(false) }
+  }
+
+  // Preview data contoh dengan font asli desain; biaya mati = tulisan
+  // contoh master tampil apa adanya.
+  useEffect(() => {
+    if (!easyOpen || easyStep !== 'preview' || !easyBytes) return
+    let alive = true
+    setEasyPreviewBusy(true)
+    void (async () => {
+      try {
+        const ev = state.events.find((e2) => e2.id === eventId)
+        const fee = ev?.packages?.length ? Math.min(...ev.packages.map((p) => p.price)) : 20000
+        const sample: Record<string, string> = {
+          nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
+          predikat_juara: 'Best of the Best', tema_event: ev?.theme ?? 'Tema Event',
+          tagline: '', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
+          biaya_daftar: formatBiayaRibu(fee),
+        }
+        const values: Record<string, string> = {}
+        for (const [token, layer] of Object.entries(easyMapping)) {
+          if (token === 'foto' || token.startsWith('foto_') || !layer) continue
+          if (sample[token] !== undefined) values[layer] = sample[token]
+        }
+        if (values.kategori === undefined) values.kategori = 'KIDS'
+        const photos = Object.entries(easyMapping)
+          .filter(([token]) => token === 'foto' || token.startsWith('foto_'))
+          .map(([, layer]) => ({ layerName: layer, dataUrl: SAMPLE_PHOTO }))
+        const disabledLayers = !easyBiayaAuto && easyMapping.biaya_daftar ? [easyMapping.biaya_daftar] : []
+        const png = await renderPsdPng(easyBytes.slice(0), values, photos, { disabledLayers })
+        if (alive) setEasyPreview(png)
+      } catch {
+        if (alive) setEasyPreview('')
+      } finally {
+        if (alive) setEasyPreviewBusy(false)
+      }
+    })()
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [easyOpen, easyStep, easyBytes, easyMapping, easyBiayaAuto, eventId])
+
+  const onEasyFontFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    const target = easyFontTarget
+    setEasyFontTarget(null)
+    if (!file || !target) return
+    const err = validateFontFile(file.name, file.size)
+    if (err) { toast(err, 'error'); return }
+    const weight = /extrabold|ultrabold/i.test(target.psdName) ? '800'
+      : /semibold|demibold/i.test(target.psdName) ? '600'
+        : /bold/i.test(target.psdName) ? '700'
+          : /medium/i.test(target.psdName) ? '500' : '400'
+    setBusy(true)
+    try {
+      const arrayBuf = await file.arrayBuffer()
+      const format = (file.name.split('.').pop() ?? '').toLowerCase() as FontFormat
+      const variable = detectVariableFont(new Uint8Array(arrayBuf), format)
+      const res = await gasUploadFont(file.name, target.label, weight, bytesToBase64(new Uint8Array(arrayBuf)))
+      await registerLocalFont({ ...res.font, variable }, arrayBuf)
+      toast(`Font ${target.label} tersimpan — desain memakai font aslinya. Perangkat lain menyusul sesudah deploy (~2 menit).`)
+      await refreshEasyFonts(easyLayers)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Gagal menyimpan font.', 'error')
+    } finally { setBusy(false) }
+  }
+
+  const closeEasy = () => {
+    setEasyOpen(false)
+    setEasyFile(null)
+    setEasyBytes(null)
+    setEasyPreview('')
+    setEasyStep('pilih')
+    setRegenProgress(null)
+    setRegenResult('')
+  }
+
+  const doEasyInstall = async () => {
+    if (!easyFile || !easyBytes) return
+    const designName = easyName.trim()
+    if (!designName) { toast('Isi nama desain dulu.', 'error'); return }
+    const base = easyBaseTemplate()
+    const clash = findDesignClash(base.layoutConfig?.customDesigns, designName, easyFile.name)
+    setEasyInstalling(true)
+    try {
+      const res = await gasUploadMaster(
+        easyFile.name, designName, easyType,
+        bytesToBase64(new Uint8Array(easyBytes)),
+        clash ? { overwrite: true, replaceFileName: clash.file } : undefined,
+      )
+      const preserved = clash?.disabledTokens ?? disabledTokensForDesign({ name: designName, file: easyFile.name })
+      const disabled = easyMapping.biaya_daftar
+        ? disabledWithBiayaAuto(preserved, easyBiayaAuto)
+        : preserved
+      const ok = await installDesign(
+        { id: res.design.id, name: res.design.name, file: res.design.file, custom: true },
+        base, false, easyBytes.slice(0), { disabledTokensOverride: disabled },
+      )
+      setDeployPending({ file: res.design.file, url: res.pagesUrl })
+      if (!ok) return
+      setType(easyType)
+      const targets = easyType === 'PARTICIPANT_FRAME' ? bulkForceTargets(state, eventId) : []
+      if (targets.length) {
+        setRegenResult('')
+        setEasyStep('regen')
+      } else {
+        setStatus(`Template "${designName}" terpasang dan langsung aktif untuk ${TEMPLATE_TYPE_LABELS[easyType]} event ini.`)
+        closeEasy()
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gagal memasang template.'
+      toast(message, 'error')
+      setStatus(`Gagal memasang template: ${message}`)
+    } finally { setEasyInstalling(false) }
+  }
+
+  const startEasyInstall = () => {
+    if (easyProblems.length) { toast(easyProblems[0], 'error'); return }
+    if (easyClash) { setEasyConfirm('timpa'); return }
+    if (easyMissingFonts.length) { setEasyConfirm('font'); return }
+    void doEasyInstall()
+  }
+
+  const runBulkRegen = async () => {
+    regenCancelRef.current = false
+    setRegenProgress({ done: 0, total: bulkForceTargets(state, eventId).length, name: '' })
+    const res = await forceRegenerateEventFrames(eventId, {
+      onProgress: (done, total, name) => setRegenProgress({ done, total, name }),
+      shouldContinue: () => !regenCancelRef.current,
+    })
+    setRegenResult(res.message)
+    setEasyStep('selesai')
+  }
+
   // Pasang master PSD desain HASIL UPLOAD untuk jenis template yang
   // sedang dipilih: berkas diambil dari situs itu sendiri
   // (public/templates/<file>), layer dibaca, token dinamis dipetakan
@@ -633,14 +849,14 @@ export function Template() {
   // `bundled:<namaFile>` stabil lintas browser; byte-nya diambil dari
   // situs saat generate). Desain bawaan resmi TIDAK dipasang lewat
   // sini — ia mesin prototipe tanpa master PSD.
-  const installDesign = async (design: { id: string; name: string; file: string; custom?: boolean }, base: EventTemplate, auto: boolean, bytesOverride?: ArrayBuffer) => {
+  const installDesign = async (design: { id: string; name: string; file: string; custom?: boolean }, base: EventTemplate, auto: boolean, bytesOverride?: ArrayBuffer, opts?: { disabledTokensOverride?: string[] }): Promise<boolean> => {
     if (!design.custom || !design.file) {
       toast('Desain bawaan resmi tidak memakai master PSD.', 'error')
-      return
+      return false
     }
     setBusy(true)
     const fileName = design.file
-    const label = TYPES.find((t) => t.id === type)?.label ?? type
+    const label = TYPES.find((t) => t.id === base.templateType)?.label ?? base.templateType
     const designName = designLabelFor(design, base.layoutConfig)
     let step = 'mengunduh master desain upload dari situs'
     try {
@@ -702,7 +918,7 @@ export function Template() {
         layoutConfig: {
           ...base.layoutConfig, photoBox: box, designId: design.id,
           ...(design.custom
-            ? { customDesigns: [...(base.layoutConfig.customDesigns ?? []).filter((c) => c.id !== design.id), { id: design.id, name: design.name, file: design.file, mapping: mapped, disabledTokens: (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.disabledTokens ?? disabledTokensForDesign(design) }] }
+            ? { customDesigns: [...(base.layoutConfig.customDesigns ?? []).filter((c) => c.id !== design.id), { id: design.id, name: design.name, file: design.file, mapping: mapped, disabledTokens: opts?.disabledTokensOverride ?? (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.disabledTokens ?? disabledTokensForDesign(design) }] }
             : {}),
         },
         updatedAt: new Date().toISOString(),
@@ -714,14 +930,16 @@ export function Template() {
       if (!saveRes.ok) {
         setStatus(`Desain ${designName} (${label}) terpasang di browser, tetapi gagal tersimpan ke server: ${saveRes.message}`)
         toast(saveRes.message, 'error')
-        return
+        return false
       }
       setStatus(`Desain ${designName} (${label}) terpasang — ${result.width}×${result.height}px, ${result.layers.length} layer terbaca, ${Object.keys(mapped).length} token terpetakan & template tersimpan. ${bytesOverride ? 'Master tersimpan di browser ini; deploy ke situs menyusul (~2 menit).' : 'Master tersimpan di situs, jadi Admin di perangkat lain bisa langsung generate tanpa unggah.'}`)
       toast(auto ? `Desain ${designName} terpasang otomatis.` : `Desain ${designName} terpasang & tersimpan.`)
+      return true
     } catch (error) {
       const detail = (error as { detail?: string } | null)?.detail
       setStatus(`Gagal memasang desain ${designName} (${label}) pada tahap ${step}: ${error instanceof Error ? error.message : 'kesalahan tidak dikenal'}${detail ? ` (${detail})` : ''}`)
       toast(`Gagal memasang desain ${designName}.`, 'error')
+      return false
     } finally { setBusy(false) }
   }
 
@@ -1312,13 +1530,180 @@ export function Template() {
       </Card>
 
 
+      <Card dense>
+        {!easyOpen ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-700">Tambah Template</p>
+              <p className="text-[11px] leading-relaxed text-slate-500">Pilih file PSD, lihat contohnya, tekan Pasang. Selesai — langsung aktif.</p>
+            </div>
+            <Button onClick={() => { setEasyOpen(true); setEasyStep('pilih') }} disabled={busy}><FileUp size={15} /> Tambah Template</Button>
+          </div>
+        ) : (
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-700">Tambah Template</p>
+              <Button size="sm" variant="ghost" onClick={closeEasy} disabled={easyInstalling || !!regenProgress}>Tutup</Button>
+            </div>
+            <input ref={easyRef} type="file" accept=".psd" hidden onChange={onEasyFile} />
+            <input ref={easyFontRef} type="file" accept=".ttf,.otf,.woff,.woff2" hidden onChange={onEasyFontFile} />
+            {easyStep === 'pilih' && (
+              <div className="mt-2">
+                <p className="text-[11px] leading-relaxed text-slate-500">Langkah 1 dari 3 — pilih file PSD desain yang sudah editable. Jenis template-nya ditebak otomatis dari isinya.</p>
+                <Button className="mt-2 w-full" onClick={() => easyRef.current?.click()} disabled={busy}>
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <FileUp size={15} />} Pilih File PSD
+                </Button>
+              </div>
+            )}
+            {easyStep === 'preview' && easyFile && (
+              <div className="mt-2 space-y-2">
+                <p className="text-[11px] leading-relaxed text-slate-500">Langkah 2 dari 3 — ini contoh tampilannya dengan data peserta contoh. Periksa, lalu tekan Pasang.</p>
+                <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  {easyPreview
+                    ? <img src={easyPreview} alt="Contoh tampilan template" className="mx-auto max-h-[52dvh] w-auto max-w-full object-contain" />
+                    : <p className="px-3 py-10 text-center text-xs text-slate-500">{easyPreviewBusy ? 'Menyiapkan contoh…' : 'Contoh belum bisa ditampilkan.'}</p>}
+                  {easyMissingFonts.length > 0 && (
+                    <p className="absolute inset-x-0 bottom-0 bg-amber-500/95 px-3 py-1.5 text-center text-[11px] font-bold text-white">Font belum ada — tampilan contoh ini belum final</p>
+                  )}
+                </div>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-600">Nama desain</span>
+                  <Input className="mt-1 w-full" value={easyName} onChange={(e) => setEasyName(e.target.value)} placeholder="mis. Hijau Candid" />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-slate-600">Jenis template</span>
+                  <Select className="mt-1 w-full" value={easyType} onChange={(e) => setEasyType(e.target.value as EventTemplate['templateType'])}>
+                    {TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </Select>
+                  <span className="mt-1 block text-[10px] text-slate-500">Ditebak otomatis dari isi file — ganti bila keliru.</span>
+                </label>
+                {easyMapping.biaya_daftar && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
+                    <span className="text-[11px] font-semibold text-slate-700">Biaya berubah otomatis mengikuti harga paket?</span>
+                    <span className="flex shrink-0 gap-1">
+                      <Button size="sm" variant={easyBiayaAuto ? undefined : 'ghost'} onClick={() => setEasyBiayaAuto(true)}>Ya</Button>
+                      <Button size="sm" variant={!easyBiayaAuto ? undefined : 'ghost'} onClick={() => setEasyBiayaAuto(false)}>Tidak</Button>
+                    </span>
+                  </div>
+                )}
+                {easyFonts.length > 0 && (
+                  <div className="rounded-lg bg-slate-50 px-2.5 py-2">
+                    <p className="text-[11px] font-semibold text-slate-700">Font desain</p>
+                    <div className="mt-1 space-y-1">
+                      {easyFonts.map((f) => (
+                        <div key={f.psdName} className="flex flex-wrap items-center gap-2">
+                          <span className="min-w-0 flex-1 text-[11px] text-slate-600">
+                            {f.label} — {f.ready
+                              ? <span className="font-semibold text-emerald-700">siap, tampil seperti aslinya</span>
+                              : <span className="font-semibold text-amber-700">belum ada, akan diganti {f.substitute}</span>}
+                          </span>
+                          {!f.ready && (
+                            <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setEasyFontTarget(f); easyFontRef.current?.click() }}>
+                              Tambah font ini
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {easyMissingFonts.length > 0 && (
+                      <p className="mt-1 text-[10px] leading-relaxed text-amber-700">Upload file font aslinya (.ttf/.otf/.woff2) supaya desain tidak berubah. Font tersimpan dan dipakai di semua hasil generate.</p>
+                    )}
+                  </div>
+                )}
+                {easyProblems.map((problem) => (
+                  <p key={problem} className="rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] leading-relaxed text-rose-700">
+                    {problem} Perbaiki lewat bagian Petakan Token di bawah, atau kirim file-nya untuk dibikin editable dulu.
+                  </p>
+                ))}
+                {easyClash && (
+                  <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
+                    Desain “{easyClash.name}” sudah ada — Pasang akan menimpa versi lamanya. Pengaturan yang sudah ada dipertahankan, tidak jadi desain dobel.
+                  </p>
+                )}
+                {githubPatSet === false && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                    <p className="text-[11px] leading-relaxed text-amber-800">Token GitHub belum diatur — pasang template butuh token sekali simpan.</p>
+                    <label className="mt-2 block">
+                      <span className="text-[11px] font-semibold text-slate-600">Token GitHub</span>
+                      <Input className="mt-1 w-full" type="password" autoComplete="off" value={githubPatInput} onChange={(e) => setGithubPatInput(e.target.value)} placeholder="github_pat_…" />
+                    </label>
+                    <div className="mt-2">
+                      <Button size="sm" onClick={() => void saveGithubPat()} disabled={savingGithubPat || !githubPatInput.trim()}>{savingGithubPat ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan Token</Button>
+                    </div>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Button className="min-w-0 flex-1" onClick={startEasyInstall} disabled={easyInstalling || !easyName.trim() || easyProblems.length > 0 || githubPatSet === false}>
+                    {easyInstalling ? <Loader2 size={15} className="animate-spin" /> : null} Pasang
+                  </Button>
+                  <Button variant="ghost" onClick={() => easyRef.current?.click()} disabled={easyInstalling || busy}>Ganti file</Button>
+                </div>
+              </div>
+            )}
+            {easyStep === 'regen' && (
+              <div className="mt-2 space-y-2">
+                <p className="text-sm font-semibold text-slate-700">Template terpasang dan langsung aktif.</p>
+                {!regenProgress ? (
+                  <>
+                    <p className="text-[11px] leading-relaxed text-slate-500">
+                      Generate ulang frame {bulkForceTargets(state, eventId).length} peserta lama pakai template ini? Frame lama mereka ditimpa hasil baru, status posting tidak berubah.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button className="min-w-0 flex-1" onClick={() => void runBulkRegen()}>Ya, generate ulang</Button>
+                      <Button variant="ghost" onClick={closeEasy}>Tidak</Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[11px] text-slate-600">
+                      Membuat ulang {regenProgress.done} dari {regenProgress.total} peserta{regenProgress.name ? ` — ${regenProgress.name}` : ''}…
+                    </p>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full bg-emerald-600 transition-all" style={{ width: `${regenProgress.total ? Math.round((regenProgress.done / regenProgress.total) * 100) : 0}%` }} />
+                    </div>
+                    <Button variant="ghost" className="w-full" onClick={() => { regenCancelRef.current = true }}>Batalkan</Button>
+                  </>
+                )}
+              </div>
+            )}
+            {easyStep === 'selesai' && (
+              <div className="mt-2 space-y-2">
+                <p className="rounded-lg bg-emerald-50 px-2.5 py-2 text-[11px] leading-relaxed text-emerald-800">{regenResult}</p>
+                <Button className="w-full" onClick={closeEasy}>Selesai</Button>
+              </div>
+            )}
+            <ConfirmDialog
+              open={easyConfirm === 'timpa'}
+              title="Timpa desain lama?"
+              message={easyClash ? `Desain "${easyClash.name}" versi lama diganti file baru ini. Pengaturan yang sudah ada dipertahankan.` : ''}
+              confirmLabel="Ya, timpa"
+              onConfirm={() => {
+                setEasyConfirm(null)
+                if (easyMissingFonts.length) setEasyConfirm('font')
+                else void doEasyInstall()
+              }}
+              onClose={() => setEasyConfirm(null)}
+            />
+            <ConfirmDialog
+              open={easyConfirm === 'font'}
+              title="Font desain belum ada"
+              message={`Font ${easyMissingFonts.map((f) => f.label).join(', ')} belum tersedia, jadi tulisan akan diganti ${easyMissingFonts[0]?.substitute ?? 'font pengganti'} dan desain berubah dari aslinya. Tambah font aslinya dulu, atau tetap pasang dengan font pengganti?`}
+              confirmLabel="Tetap pasang, ganti font"
+              danger
+              onConfirm={() => { setEasyConfirm(null); void doEasyInstall() }}
+              onClose={() => setEasyConfirm(null)}
+            />
+          </div>
+        )}
+      </Card>
+
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-2">
           <Card dense>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-slate-700">Master Desain</p>
               <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="ghost" onClick={() => masterRef.current?.click()} disabled={busy || uploadingMaster}><FileUp size={14} /> Unggah Master PSD</Button>
+                <Button size="sm" variant="ghost" onClick={() => masterRef.current?.click()} disabled={busy || uploadingMaster}><FileUp size={14} /> Cara lama</Button>
                 {!hideMasterTools && (
                   <>
                     <Button size="sm" variant="ghost" onClick={useSample} disabled={busy}><FileUp size={14} /> Pasang Master Upload</Button>
@@ -1364,16 +1749,26 @@ export function Template() {
                 <Button size="sm" variant="ghost" onClick={() => void checkDeploy()} disabled={checkingDeploy}>{checkingDeploy ? <Loader2 size={14} className="animate-spin" /> : null} Periksa deploy</Button>
               </div>
             )}
-            {allDesigns.length > 1 && (
-              <label className="mb-2 block">
-                <span className="text-[11px] font-semibold text-slate-600">Pilih desain</span>
-                <Select className="mt-1 w-full" value={activeDesign?.id ?? ''} onChange={(e) => void selectDesign(e.target.value)} disabled={busy}>
-                  {visibleDesigns.map((d) => (
-                    <option key={d.id} value={d.id}>{designLabelFor(d, draft.layoutConfig)}</option>
-                  ))}
-                </Select>
-                <span className="mt-1 block text-[10px] leading-relaxed text-slate-500">Dipilih sekali per event — pratinjau, uji & generate memakai desain ini.</span>
-              </label>
+            {allDesigns.length > 1 && activeDesign && (
+              <div className="mb-2">
+                <p className="text-[11px] text-slate-600">Desain aktif: <strong className="text-slate-800">{activeDesignLabel}</strong></p>
+                {visibleDesigns.filter((d) => d.id !== activeDesign.id).length > 0 && (
+                  <details className="group mt-1">
+                    <summary className="flex cursor-pointer list-none select-none items-center gap-1 text-[11px] font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
+                      Desain lain ({visibleDesigns.filter((d) => d.id !== activeDesign.id).length})
+                      <ChevronDown size={13} className="text-slate-400 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-1.5 space-y-1.5">
+                      {visibleDesigns.filter((d) => d.id !== activeDesign.id).map((d) => (
+                        <div key={d.id} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5">
+                          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-700">{designLabelFor(d, draft.layoutConfig)}</span>
+                          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
             )}
             {isProtoActive || (type === 'PARTICIPANT_FRAME' && activeDesign?.custom) ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">

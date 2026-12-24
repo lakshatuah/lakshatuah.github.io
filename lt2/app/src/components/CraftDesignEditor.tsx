@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, useToast } from './ui'
 import {
-  craftExpectedOrigin, getDesignPsdBytes, isCraftMessageFrom,
+  craftExpectedOrigin, craftFontsPayload, getDesignPsdBytes, isCraftMessageFrom,
   participantFromRow, saveCraftEditedDesign, tokenMapFromMapping,
   type CraftChildMessage, type CraftLoadMessage, type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
@@ -158,7 +158,7 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
   const closeEditorRef = useRef(closeEditor)
   closeEditorRef.current = closeEditor
 
-  const sendLoad = () => {
+  const sendLoad = async () => {
     const payload = payloadRef.current
     const target = iframeRef.current?.contentWindow
     const origin = craftExpectedOrigin()
@@ -187,6 +187,7 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
         participant = payload.participant
       }
     }
+    const fonts = await craftFontsPayload().catch(() => [])
     const message: CraftLoadMessage = {
       type: 'laksha:load',
       requestId: requestIdRef.current,
@@ -196,6 +197,7 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
       ...(participant ? { participant } : {}),
       tokenMap: payload.tokenMap,
       psdCacheable: payload.psdCacheable,
+      fonts,
     }
     target.postMessage(message, origin, transfer)
   }

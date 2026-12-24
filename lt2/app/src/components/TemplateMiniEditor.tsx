@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Lock, LockOpen, Maximize2, Minimize2 } from 'lucide-react'
 import {
-  craftExpectedOrigin, craftIframeUrl, isCraftMessageFrom,
+  craftExpectedOrigin, craftFontsPayload, craftIframeUrl, isCraftMessageFrom,
   type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
 import { ensureCraftWarm } from '../lib/craftWarm'
@@ -53,14 +53,15 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     if (!payload || !target || !origin || loadSentRef.current) return
     loadSentRef.current = true
     const bytesCopy = payload.bytes.slice(0)
-    target.postMessage({
+    void craftFontsPayload().then((fonts) => target.postMessage({
       type: 'laksha:load', requestId: requestIdRef.current, mode: 'edit',
       psdName: `${latestRef.current.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
       psdBytes: bytesCopy,
       ...(payload.participant ? { participant: payload.participant } : {}),
       tokenMap: payload.tokenMap ?? null,
       psdCacheable: !!payload.psdCacheable,
-    }, origin, [bytesCopy])
+      fonts,
+    }, origin, [bytesCopy]))
   }
   const sendLoadRef = useRef(sendLoad)
   sendLoadRef.current = sendLoad

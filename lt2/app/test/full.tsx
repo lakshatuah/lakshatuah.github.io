@@ -8286,6 +8286,57 @@ test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () =
   assert.deepEqual(disabledTokensForDesign({ name: 'PSD frame peserta hijau Candid', file: 'x.psd', disabledTokens: [] }), [], 'pilihan Owner tersimpan menang atas default')
 })
 
+test('Tambah Template mudah: tebak jenis, masalah awam, saklar biaya, timpa nama sama, sasaran massal, cek font dua jalur', async () => {
+  const {
+    guessTemplateType, templateProblems, biayaAutoFromDisabled, disabledWithBiayaAuto,
+    findDesignClash, bulkForceTargets, checkDesignFonts,
+  } = await import('../src/lib/tambahTemplate')
+  const { BUILTIN_FONT_FILES } = await import('../src/lib/fonts')
+  const frameHijau = { foto: 'foto', nama_anak: 'nama_anak', nomor_peserta: 'nomor_peserta', tema_event: 'tema_event', tagline: 'tagline', usia: 'usia', domisili: 'domisili', biaya_daftar: 'biaya_daftar' }
+  assert.equal(guessTemplateType(frameHijau, 1600, 1600), 'PARTICIPANT_FRAME', 'frame hijau tertebak Frame Peserta')
+  assert.equal(guessTemplateType({ foto: 'foto', nama_anak: 'nama_anak', predikat_juara: 'predikat_juara' }, 1080, 1350), 'WINNER_SINGLE_FRAME')
+  assert.equal(guessTemplateType({ nama_anak: 'nama_anak', predikat_juara: 'predikat_juara' }, 2480, 1754), 'E_CERTIFICATE')
+  assert.equal(guessTemplateType(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`foto_${i + 1}`, `foto_${i + 1}`])), 1080, 1350), 'GRID_20_GOLDEN_TICKET')
+  assert.deepEqual(templateProblems('PARTICIPANT_FRAME', frameHijau), [], 'frame lengkap tanpa masalah')
+  assert.ok(templateProblems('PARTICIPANT_FRAME', { nama_anak: 'nama_anak' }).some((m) => m.includes('area foto')), 'masalah bahasa awam menyebut area foto')
+  assert.equal(biayaAutoFromDisabled(['biaya_daftar']), false)
+  assert.equal(biayaAutoFromDisabled([]), true)
+  assert.deepEqual(disabledWithBiayaAuto(['tema_event'], false), ['tema_event', 'biaya_daftar'])
+  assert.deepEqual(disabledWithBiayaAuto(['tema_event', 'biaya_daftar'], true), ['tema_event'])
+  const customs = [{ id: 'custom-hijau-candid', name: 'Hijau Candid', file: 'hijau.psd', disabledTokens: ['biaya_daftar'] }]
+  assert.equal(findDesignClash(customs, 'Hijau Candid', 'baru.psd')?.id, 'custom-hijau-candid', 'nama sama = timpa')
+  assert.equal(findDesignClash(customs, 'Lain', 'HIJAU.psd')?.id, 'custom-hijau-candid', 'file sama = timpa')
+  assert.equal(findDesignClash(customs, 'Lain', 'lain.psd'), undefined)
+  // Massal: hanya peserta event itu yang sudah punya frame + foto.
+  const reg = (id: string, eventId: number, n: number, photos = 1) => ({
+    id, eventId, participantNumber: n, photos: Array.from({ length: photos }, (_, i) => ({ id: `${id}-p${i}` })),
+  }) as any
+  const stateMas = {
+    registrations: [reg('a', 4, 2), reg('b', 4, 1), reg('c', 4, 3), reg('d', 5, 1), reg('e', 4, 4, 0)],
+    generatedDesigns: [
+      { templateType: 'PARTICIPANT_FRAME', registrationId: 'a', variant: 'a-foto-1' },
+      { templateType: 'PARTICIPANT_FRAME', registrationId: 'b', variant: 'b-foto-1' },
+      { templateType: 'PARTICIPANT_FRAME', registrationId: 'd', variant: 'd-foto-1' },
+      { templateType: 'PARTICIPANT_FRAME', registrationId: 'e', variant: 'e-foto-1' },
+      { templateType: 'WINNER_SINGLE_FRAME', registrationId: 'c', variant: 'c-poster' },
+    ],
+  } as any
+  assert.deepEqual(bulkForceTargets(stateMas, 4).map((r: any) => r.id), ['b', 'a'], 'massal hanya ber-frame+berfoto event ini, urut nomor')
+  // Font frame hijau v3 siap dua jalur; font asing belum ada + pengganti disebut.
+  const fontsHijau = checkDesignFonts(['Yellowtail-Regular', 'PlayfairDisplay-Bold', 'Montserrat-Bold', 'Montserrat-SemiBold'], BUILTIN_FONT_FILES)
+  assert.ok(fontsHijau.every((f) => f.ready), `font hijau siap dua jalur: ${JSON.stringify(fontsHijau)}`)
+  const fontsAsing = checkDesignFonts(['Gladiola-Bold'], BUILTIN_FONT_FILES)
+  assert.equal(fontsAsing[0].ready, false, 'font tak dikenal terdeteksi belum ada')
+  assert.equal(fontsAsing[0].label, 'Gladiola')
+  assert.ok(fontsAsing[0].substitute.length > 0, 'pengganti disebut namanya')
+  // Font upload Owner: siap app + Craft (bridge memuatnya).
+  const fontsUpload = checkDesignFonts(['Gladiola-Bold'], [
+    ...BUILTIN_FONT_FILES,
+    { family: 'Gladiola', file: 'Gladiola.ttf', format: 'ttf' as const, weight: '700', source: 'uploaded' as const, status: 'active' as const },
+  ])
+  assert.equal(fontsUpload[0].ready, true, 'font upload Owner siap dua jalur')
+})
+
 test('sinkron \u00a7B10 + Craft: generateType desain kustom lewat bridge editor Craft (load/result/ack/done)', async () => {
   await withMasterFetch(async () => {
     resetDemo()
@@ -8724,7 +8775,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v121'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v122'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9121,7 +9172,7 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   // Live menulis '&' mentah di JSX (dirender React menjadi '&' juga) —
   // bukan '&amp;' seperti lt2 lama; yang diassert adalah keberadaan tombol.
   assert.ok(src.includes('Simpan, Uji & Unduh 1 Peserta'))
-  assert.ok(src.includes('Unggah Master PSD'), 'tombol Unggah Master PSD tidak ada')
+  assert.ok(src.includes('Tambah Template'), 'tombol Tambah Template tidak ada')
   assert.ok(src.includes('Pratinjau Langsung'), 'seksi Pratinjau Langsung tidak ada')
   assert.ok(src.includes('TemplateMiniEditor'), 'mini editor Craft harus menggantikan pratinjau statis')
   const mini = readSrc('src/components/TemplateMiniEditor.tsx')
@@ -9441,11 +9492,15 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     remountWith(withCustom)
     r = await mountDesigner()
     await flushLayerHydration()
-    assert.ok(designSelect(), 'pemilih muncul bila ada desain upload di samping resmi')
-    assert.deepEqual(selectOptionValues(designSelect()), ['resmi', 'custom-biru'])
+    // Desain tidak aktif tidak memenuhi daftar utama: ada di lipatan
+    // "Desain lain" dengan tombol Pakai (Tambah Template mudah).
+    assert.equal(designSelect(), undefined, 'tidak ada pemilih desain di daftar utama')
+    assert.ok(flatText(r.toJSON()).includes('Desain lain'), 'lipatan Desain lain tampil')
+    const pakaiBtn = () => r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Pakai desain ini'))
+    assert.ok(pakaiBtn(), 'tombol Pakai desain ini ada di Desain lain')
     await withRecordedFetch(async (fetched) => {
       await act(async () => {
-        designSelect().props.onChange({ target: { value: 'custom-biru' } })
+        pakaiBtn().props.onClick()
         await new Promise((resolve) => setTimeout(resolve, 800))
       })
       await flushLayerHydration()
@@ -9457,7 +9512,7 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     assert.equal(savedFrame?.layoutConfig?.designId, 'custom-biru')
     assert.equal(savedFrame?.photopea?.fileName, 'biru-langit.psd')
     await act(async () => {
-      designSelect().props.onChange({ target: { value: 'resmi' } })
+      pakaiBtn().props.onClick()
       await new Promise((resolve) => setTimeout(resolve, 800))
     })
     await flushLayerHydration()
@@ -11337,7 +11392,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v121'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v122'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
