@@ -195,7 +195,80 @@ export const craftIframeUrl = (): string => {
   } catch {
     // Bukan lingkungan Vite — pakai root.
   }
-  return `${base}craft/v1/index.html?embed=1&v=v132`
+  return `${base}craft/v1/index.html?embed=1&v=v133`
+}
+
+/** Nama cache SW versi ini (samakan dengan CACHE di public/sw.js). */
+export const editorCacheName = (): string => 'laksha-tuah-v133'
+
+/** URL kode editor yang wajib ada terverifikasi di cache versi ini. */
+export const craftCodeUrls = (): { url: string; marker: string }[] => {
+  const index = craftIframeUrl()
+  const bridge = index.replace('index.html?embed=1&v=v133', 'assets/bridge.js?v=v133')
+  return [
+    { url: index, marker: 'bridge.js?v=v133' },
+    { url: bridge, marker: '__lakshaBridge' },
+  ]
+}
+
+/**
+ * Pastikan editor versi ini BENAR-BENAR ada di Cache Storage sebelum
+ * iframe dimuat ulang (kasus tombol Muat ulang editor tidak mempan,
+ * 2026-12-24): ambil index+bridge dari jaringan, verifikasi penanda
+ * versi, simpan exact-URL ke cache versi ini. Jaringan mati tapi cache
+ * exact sudah ada = tetap true (editor baru dari precache yang tampil).
+ */
+export const warmCraftEditorCache = async (): Promise<boolean> => {
+  if (typeof caches === 'undefined') return false
+  try {
+    const cache = await caches.open(editorCacheName())
+    let ok = true
+    for (const { url, marker } of craftCodeUrls()) {
+      const exact = await cache.match(url)
+      if (exact) {
+        const text = await exact.clone().text().catch(() => '')
+        if (text.includes(marker)) continue
+      }
+      try {
+        const res = await fetch(url, { cache: 'no-store' })
+        if (!res.ok) { ok = false; continue }
+        const text = await res.clone().text()
+        if (!text.includes(marker)) { ok = false; continue }
+        await cache.put(url, res)
+      } catch {
+        ok = false
+      }
+    }
+    return ok
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Aktifkan SW menunggu (bila ada) supaya iframe berikutnya dikendalikan
+ * SW versi ini, bukan SW lama yang menyajikan editor lama. Menunggu
+ * controllerchange berbatas waktu; gagal pun muat ulang tetap jalan
+ * karena cache exact sudah dihangatkan warmCraftEditorCache.
+ */
+export const activateWaitingSw = async (timeoutMs = 4000): Promise<void> => {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+  try {
+    const reg = await navigator.serviceWorker.getRegistration()
+    if (!reg) return
+    await reg.update().catch(() => {})
+    const worker = reg.waiting || reg.installing
+    if (!worker) return
+    const changed = new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, timeoutMs)
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        clearTimeout(t)
+        resolve()
+      }, { once: true })
+    })
+    worker.postMessage({ type: 'SKIP_WAITING' })
+    await changed
+  } catch { /* abaikan — warm cache tetap jalan */ }
 }
 
 /**

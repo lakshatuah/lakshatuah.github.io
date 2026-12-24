@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Lock, LockOpen, Maximize2, Minimize2 } from 'lucide-react'
 import {
-  cleanFontOverrides, craftExpectedOrigin, fontOverrideSadarLayers, craftFontsPayload, craftIframeUrl, isCraftMessageFrom,
+  activateWaitingSw, cleanFontOverrides, craftExpectedOrigin, fontOverrideSadarLayers, craftFontsPayload, craftIframeUrl, isCraftMessageFrom, warmCraftEditorCache,
   type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
 import { ensureCraftWarm } from '../lib/craftWarm'
@@ -46,6 +46,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   const [diagTimeout, setDiagTimeout] = useState(false)
   const [iframeKey, setIframeKey] = useState(0)
   const [editorStuck, setEditorStuck] = useState(false)
+  const [reloadingEditor, setReloadingEditor] = useState(false)
   const freshReloadRef = useRef(0)
   const iframeReloadedRef = useRef(false)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
@@ -81,6 +82,33 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   }
   const sendLoadRef = useRef(sendLoad)
   sendLoadRef.current = sendLoad
+
+  // Muat ulang editor yang BENAR-BENAR mengganti editor lama: hangatkan
+  // cache exact editor versi ini + aktifkan SW menunggu DULU, baru
+  // remount iframe URL berversi yang sama (tanpa parameter fresh yang
+  // dulu diabaikan cache ignoreSearch sehingga editor lama tampil lagi).
+  const reloadEditor = async () => {
+    if (reloadingEditor) return
+    setReloadingEditor(true)
+    try {
+      await Promise.race([
+        (async () => { await warmCraftEditorCache(); await activateWaitingSw() })(),
+        new Promise((r) => setTimeout(r, 8000)),
+      ])
+    } finally {
+      freshReloadRef.current = 0
+      childReadyRef.current = false
+      loadSentRef.current = false
+      setEditorStuck(false)
+      setDiag(null)
+      setDiagTimeout(false)
+      setPhase('loading')
+      setIframeKey((k) => k + 1)
+      setReloadingEditor(false)
+    }
+  }
+  const reloadEditorRef = useRef(reloadEditor)
+  reloadEditorRef.current = reloadEditor
 
   // Panaskan editor layar-penuh + font di latar: cache SW/HTTP yang
   // sama membuat iframe mini ini (dan Edit berikutnya) tidak lagi
@@ -184,10 +212,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       // iframe sekali dengan URL segar; masih gagal = pesan + tombol.
       if (ticks === 6 && freshReloadRef.current < 1) {
         freshReloadRef.current += 1
-        childReadyRef.current = false
-        loadSentRef.current = false
-        setPhase('loading')
-        setIframeKey((k) => k + 1)
+        void reloadEditorRef.current()
       } else if (ticks >= 16) {
         setEditorStuck(true)
         setDiagTimeout(true)
@@ -260,9 +285,9 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       {editorStuck && (
         <p className="flex items-center gap-2 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
           <span className="min-w-0 flex-1">Editor tidak nyambung (versi lama/jaringan lambat). Muat ulang editor untuk mengambil versi terbaru.</span>
-          <button type="button" className="shrink-0 rounded-lg bg-brand-600 px-3 py-2 font-bold text-white"
-            onClick={() => { freshReloadRef.current = 0; childReadyRef.current = false; loadSentRef.current = false; setEditorStuck(false); setDiag(null); setPhase('loading'); setIframeKey((k) => k + 1) }}>
-            Muat ulang editor
+          <button type="button" disabled={reloadingEditor} className="shrink-0 rounded-lg bg-brand-600 px-3 py-2 font-bold text-white disabled:opacity-60"
+            onClick={() => void reloadEditor()}>
+            {reloadingEditor ? 'Mengambil editor baru…' : 'Muat ulang editor'}
           </button>
         </p>
       )}
@@ -270,7 +295,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
         <iframe
           key={iframeKey}
           ref={iframeRef}
-          src={iframeKey ? `${craftIframeUrl()}&fresh=${iframeKey}` : craftIframeUrl()}
+          src={craftIframeUrl()}
           title={`Mini editor template — ${title}`}
           className={`h-full w-full border-0 ${locked ? 'pointer-events-none' : ''}`}
         />

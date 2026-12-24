@@ -1,14 +1,14 @@
-const CACHE = 'laksha-tuah-v132'
+const CACHE = 'laksha-tuah-v133'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
 // Nama berkas tidak ber-hash, tapi setiap deploy menaikkan CACHE dan
 // activate menghapus cache lama — salinan basi tidak bertahan.
 const CRAFT = [
-  './craft/v1/index.html?embed=1&v=v132',
+  './craft/v1/index.html?embed=1&v=v133',
   './craft/v1/assets/ag-psd.js',
   './craft/v1/assets/txt2-port.js',
-  './craft/v1/assets/bridge.js?v=v132',
+  './craft/v1/assets/bridge.js?v=v133',
   './craft/v1/assets/fonts/Cinzel-Regular.woff2',
   './craft/v1/assets/fonts/EBGaramond-Regular.woff2',
   './craft/v1/assets/fonts/Montserrat-Bold.woff2',
@@ -21,14 +21,15 @@ const CRAFT = [
 ]
 
 self.addEventListener('install', (event) => {
+  // AKTIF DULU, precache menyusul (2026-12-24, kasus tombol Muat ulang
+  // editor tidak mempan): dulu skipWaiting di-await SESUDAH precache
+  // addAll shell+aset; di jaringan HP sangat lambat satu berkas gagal/
+  // lama = install gagal, SW baru tidak pernah aktif, SW lama terus
+  // menyajikan editor lama dari cache dan tombol muat ulang sia-sia.
+  self.skipWaiting()
   event.waitUntil(
     caches.open(CACHE)
       .then(async (cache) => {
-        // Precache JS/CSS entry hasil build (daftar dari
-        // precache-manifest.json yang ditulis Vite) + shell, supaya
-        // kunjungan berikutnya tidak menunggu unduhan bundle. Gagal
-        // membaca manifest tidak boleh menggagalkan install — shell
-        // saja tetap dipasang, aset ter-cache runtime seperti dulu.
         let assets = []
         try {
           const res = await fetch('./precache-manifest.json', { cache: 'no-store' })
@@ -39,16 +40,33 @@ self.addEventListener('install', (event) => {
             }
           }
         } catch (e) { /* manifest tidak ada — shell saja */ }
-        await cache.addAll(SHELL.concat(assets).map((url) => new Request(url, { cache: 'reload' })))
-        // Editor Craft di-precache terpisah: gagal satu berkas editor
-        // tidak boleh menggagalkan install SW aplikasi.
-        await Promise.allSettled(CRAFT.map((url) => cache.add(new Request(url, { cache: 'reload' }))))
+        // Satu per satu, bukan addAll atomik: satu berkas gagal tidak
+        // boleh menggagalkan seluruh precache/install.
+        await Promise.allSettled(SHELL.concat(assets).map((url) => cache.add(new Request(url, { cache: 'reload' }))))
+        // Editor Craft: index+bridge TERVERIFIKASI isinya memuat penanda
+        // versi ini, dicoba ulang — precache editor baru wajib sudah ada
+        // sebelum dibutuhkan, supaya muat ulang editor bekerja walau
+        // jaringan mati. Berkas lain (ag-psd/font) best-effort.
+        const kritis = [
+          ['./craft/v1/index.html?embed=1&v=v133', 'bridge.js?v=v133'],
+          ['./craft/v1/assets/bridge.js?v=v133', '__lakshaBridge'],
+        ]
+        for (const [url, marker] of kritis) {
+          for (let coba = 0; coba < 3; coba++) {
+            try {
+              const res = await fetch(url, { cache: 'reload' })
+              if (!res.ok) continue
+              const text = await res.clone().text()
+              if (!text.includes(marker)) continue
+              await cache.put(url, res)
+              break
+            } catch (e) { /* coba lagi */ }
+          }
+        }
+        const sisa = CRAFT.filter((url) => !kritis.some(([k]) => k === url))
+        await Promise.allSettled(sisa.map((url) => cache.add(new Request(url, { cache: 'reload' }))))
       })
-      // Update OTOMATIS (2026-12-17): prompt "Perbarui" yang tidak
-      // diketuk membuat HP terjebak bundle lama berhari-hari (grid foto
-      // gagal padahal perbaikan sudah live). Versi baru langsung aktif;
-      // halaman memuat ulang sekali lewat controllerchange (main.tsx).
-      await self.skipWaiting()
+      .catch(() => { /* precache gagal total pun SW tetap aktif */ }),
   )
 })
 
@@ -79,30 +97,41 @@ self.addEventListener('fetch', (event) => {
     // Yellowtail/roots basi). Font woff2 stale-while-revalidate.
     // Offline tetap jalan dari precache.
     const isFont = url.pathname.endsWith('.woff2')
-    const network = fetch(event.request, { cache: 'no-store' })
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone()
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy))
-        }
-        return response
-      })
-      .catch(() => null)
     if (isFont) {
+      const network = fetch(event.request, { cache: 'no-store' })
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone()
+            caches.open(CACHE).then((cache) => cache.put(event.request, copy))
+          }
+          return response
+        })
+        .catch(() => null)
       event.waitUntil(network)
       event.respondWith(
         caches.match(event.request, { ignoreSearch: true })
           .then((cached) => cached || network.then((response) => response || caches.match(event.request, { ignoreSearch: true }))),
       )
     } else {
-      // Kode editor berversi (?v=v132): cache lama TIDAK boleh menjawab
-      // bila jaringan gagal — bridge lama tanpa diag/heal membuat tema
-      // salah diam-diam di HP jaringan lambat (kasus 2026-12-24).
-      // Tanpa versi / versi sama: cache cadangan offline tetap jalan.
-      const wantV = url.searchParams.get('v')
-      const cacheOk = !wantV || CACHE.endsWith(wantV)
+      // Kode editor berversi (?v=v133): CACHE EXACT dulu — salinan
+      // precache terverifikasi versi ini yang menjawab, walau jaringan
+      // mati/lambat. TIDAK PERNAH ignoreSearch: dulu parameter fresh
+      // diabaikan cache dan editor lama yang tampil lagi (kasus tombol
+      // Muat ulang editor 2026-12-24). Belum ada di cache = jaringan,
+      // simpan exact; jaringan gagal = exact saja, bukan versi lain.
       event.respondWith(
-        network.then((response) => response || (cacheOk ? caches.match(event.request, { ignoreSearch: true }) : null)),
+        caches.match(event.request).then((exact) => {
+          if (exact) return exact
+          return fetch(event.request, { cache: 'no-store' })
+            .then((response) => {
+              if (response.ok) {
+                const copy = response.clone()
+                caches.open(CACHE).then((cache) => cache.put(event.request, copy))
+              }
+              return response
+            })
+            .catch(() => caches.match(event.request))
+        }),
       )
     }
     return
