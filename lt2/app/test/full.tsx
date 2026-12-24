@@ -7836,6 +7836,17 @@ test('adaptNomorPesertaValue: # dibuang hanya bila contoh master polos', () => {
   assert.equal(adaptNomorPesertaValue('#001', '#001'), '#001')
 })
 
+test('participantFrameTodoVariants: paksa melewati dedupe, biasa tetap dedupe', async () => {
+  const { participantFrameTodoVariants } = await import('../src/lib/autoGenerate')
+  const reg = { id: 'reg-uji', photos: Array.from({ length: 10 }, (_, i) => ({ id: `foto-${i + 1}` })) } as never
+  const lengkap = { generatedDesigns: Array.from({ length: 10 }, (_, i) => ({ templateType: 'PARTICIPANT_FRAME', registrationId: 'reg-uji', variant: `reg-uji-foto-${i + 1}` })) } as never
+  assert.deepEqual(participantFrameTodoVariants(lengkap, reg), [], 'biasa: 10/10 lengkap dilewati (dedupe)')
+  assert.equal(participantFrameTodoVariants(lengkap, reg, true).length, 10, 'paksa: 10/10 tetap generate semua')
+  assert.equal(new Set(participantFrameTodoVariants(lengkap, reg, true)).size, 10, 'paksa: variant tidak dobel')
+  const sebagian = { generatedDesigns: [{ templateType: 'PARTICIPANT_FRAME', registrationId: 'reg-uji', variant: 'reg-uji-foto-1' }] } as never
+  assert.equal(participantFrameTodoVariants(sebagian, reg).length, 9, 'biasa: hanya yang belum ada')
+})
+
 test('adaptLabelValue: gaya titik dua mengikuti contoh master', () => {
   assert.equal(adaptLabelValue('usia', 'Usia: 5 tahun 6 bulan', 'Usia : 1 tahun 5 bulan'), 'Usia: 1 tahun 5 bulan')
   assert.equal(adaptLabelValue('domisili', 'Domisili: Jember', 'Domisili : Uji'), 'Domisili: Uji')
@@ -8713,7 +8724,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v120'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v121'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -11326,7 +11337,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v120'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v121'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

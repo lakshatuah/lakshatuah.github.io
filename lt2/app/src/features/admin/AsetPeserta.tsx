@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart, Image as ImageIcon, Loader2, MessageCircle, MoreVertical, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Badge, Button, Card, EmptyState, Input, Modal, Select } from '../../components/ui'
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus, padNumber, totalEngagement } from '../../lib/utils'
 import { buildParticipantCaption } from '../../lib/publication'
@@ -59,7 +59,7 @@ const extOf = (dataUrl: string): string => {
  * ke Instagram / mengisi caption otomatis.
  */
 export function AsetPeserta() {
-  const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement } = useStore()
+  const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, forceRegenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement } = useStore()
   const toast = useToast()
   const eventId = state.activeEventId ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[0]?.id ?? 0
   const setEventId = setActiveEvent
@@ -76,6 +76,7 @@ export function AsetPeserta() {
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [listMenuOpen, setListMenuOpen] = useState(false)
   const [folderMenuOpen, setFolderMenuOpen] = useState(false)
+  const [forceRegenOpen, setForceRegenOpen] = useState(false)
   const [showEngagement, setShowEngagement] = useState(false)
   const [showOrphans, setShowOrphans] = useState(false)
   const [page, setPage] = useState(1)
@@ -410,8 +411,11 @@ export function AsetPeserta() {
                   <button type="button" role="menuitem" className={menuItemClass} disabled={busy === reg.id} onClick={() => { setFolderMenuOpen(false); void downloadAll(reg) }}>
                     {busy === reg.id ? <Loader2 size={15} className="animate-spin" /> : <Package size={15} />} Unduh ZIP ber-frame
                   </button>
-                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
-                    <RefreshCw size={15} /> Generate ulang frame
+                  <button type="button" role="menuitem" className={menuItemClass} disabled={jobRunning} onClick={() => { setFolderMenuOpen(false); const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                    <RefreshCw size={15} /> Generate frame yang belum ada
+                  </button>
+                  <button type="button" role="menuitem" className={menuItemClass} disabled={jobRunning} onClick={() => { setFolderMenuOpen(false); setForceRegenOpen(true) }}>
+                    <RefreshCw size={15} /> Generate ulang paksa
                   </button>
                   <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); setShowEngagement((v) => !v) }}>
                     <Heart size={15} /> Interaksi IG (like/komentar)
@@ -577,6 +581,15 @@ export function AsetPeserta() {
             </div>
           </Modal>
         )}
+        <ConfirmDialog
+          open={forceRegenOpen}
+          onClose={() => setForceRegenOpen(false)}
+          title="Generate ulang paksa?"
+          message={`${reg.photos.length} frame ${reg.childFullName} dibuat ulang dengan template aktif terbaru dan menimpa frame lama. Status ${folder.posted ? 'Sudah posting' : 'posting'} tidak berubah, foto mentah tidak disentuh. Bila sebagian gagal, frame lama foto itu tetap ada.`}
+          confirmLabel="Ya, generate ulang"
+          confirmDisabled={jobRunning}
+          onConfirm={() => { const res = forceRegenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}
+        />
         <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
       </div>
     )
