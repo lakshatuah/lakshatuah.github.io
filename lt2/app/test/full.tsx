@@ -8248,7 +8248,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v134'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v135'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8412,6 +8412,49 @@ test('Geser posisi editor: langkah 1px/10px, arah benar, riwayat undo digabung',
   assert.deepEqual(r.stack, ['awal', 'geser2'], 'ketukan beruntun digabung, undo sekali kembali ke awal')
   r = riwayatGeser(r.stack, 'geser3', r.lastAt + GESER_GABUNG_MS + 1, r.lastAt)
   assert.deepEqual(r.stack, ['awal', 'geser2', 'geser3'], 'sesudah jeda jadi langkah undo baru')
+})
+
+test('Simpan edit di tempat: desain tambahan ditimpa, resmi jadi varian, entri (edit) rusak dibersihkan', async () => {
+  const { rencanaSimpanEdit, desainEditRusak, bersihkanDesainRusak } = await import('../src/lib/simpelTemplate')
+  // Desain tambahan aktif: simpan menimpa file+nama yang sama, bukan baru.
+  const tempat = rencanaSimpanEdit(
+    { name: 'PSD frame hijau Candid v3', file: 'PSD frame hijau Candid v3.psd', custom: true },
+    'PSD frame hijau Candid v3', 123, 'PARTICIPANT_FRAME',
+  )
+  assert.deepEqual(tempat, { mode: 'tempat', name: 'PSD frame hijau Candid v3', file: 'PSD frame hijau Candid v3.psd', overwrite: true })
+  // Desain resmi: varian tambahan "(edit)".
+  const varian = rencanaSimpanEdit({ name: 'Resmi', file: '', custom: false }, 'Resmi', 123, 'PARTICIPANT_FRAME')
+  assert.equal(varian.mode, 'varian')
+  assert.equal(varian.name, 'Resmi (edit)')
+  assert.equal(varian.file, 'edit-participant-frame-123.psd')
+  // Entri rusak bug lama dikenali persis; desain bagus tidak ikut.
+  assert.equal(desainEditRusak({ name: 'Hijau (edit)', file: 'edit-participant-frame-1798130147452.psd', custom: true }), true)
+  assert.equal(desainEditRusak({ name: 'PSD frame hijau Candid v3', file: 'PSD frame hijau Candid v3.psd', custom: true }), false)
+  assert.equal(desainEditRusak({ name: 'Hijau (edit)', file: 'hijau.psd', custom: true }), false)
+  const daftar = [
+    { id: 'bagus', name: 'Hijau v3', file: 'hijau.psd', custom: true },
+    { id: 'rusak', name: 'Hijau (edit)', file: 'edit-participant-frame-1.psd', custom: true },
+    { id: 'rusak-aktif', name: 'Pink (edit)', file: 'edit-participant-frame-2.psd', custom: true },
+    { id: 'edit-ada', name: 'Biru (edit)', file: 'edit-participant-frame-3.psd', custom: true },
+  ]
+  const hasil = bersihkanDesainRusak(daftar, 'rusak-aktif', (f) => f === 'edit-participant-frame-3.psd')
+  assert.deepEqual(hasil.dibuang.map((d) => d.id), ['rusak'], 'rusak tidak aktif dibuang')
+  assert.deepEqual(hasil.ditandai.map((d) => d.id), ['rusak-aktif'], 'rusak aktif ditandai, tidak dibuang diam-diam')
+  assert.deepEqual(hasil.sisa.map((d) => d.id), ['bagus', 'rusak-aktif', 'edit-ada'], 'desain bagus + file yang ada tetap')
+  // Permukaan: simpan tidak lagi memasang lokal saat unggah gagal.
+  const src = readSrc('src/features/owner/Template.tsx')
+  assert.ok(src.includes('rencanaSimpanEdit'), 'simpan editor memakai rencana simpan di tempat')
+  assert.ok(src.includes('Hasil edit BELUM tersimpan'), 'unggah gagal = pesan jelas, desain lama utuh')
+  assert.equal(src.includes('Mode lokal/backend tidak terjangkau: pasang lokal'), false, 'tidak ada pasang lokal menunjuk file 404')
+  assert.ok(src.includes('Desain resmi tidak bisa ditimpa'), 'varian resmi dijelaskan sebelum simpan')
+  assert.ok(src.includes('break-words text-[15px] font-bold'), 'nama desain aktif terbaca utuh')
+  assert.equal(src.includes('min-w-0 flex-1 truncate text-[12px]'), false, 'nama desain lain tidak kepotong R.../P...')
+  // Panel editor melayang, kanvas tidak shrink.
+  const craft = readSrc('public/craft/v1/index.html')
+  assert.ok(craft.includes('#sheet{position:fixed'), 'sheet melayang di atas kanvas')
+  assert.ok(craft.includes('#adjustBar{position:fixed'), 'panel Atur foto melayang')
+  assert.ok(craft.includes('#ctxBar{position:fixed'), 'bar konteks melayang')
+  assert.ok(craft.includes('tidak mengecilkan layar kerja'), 'aturan panel tidak shrink tercatat')
 })
 
 test('Preview foto Aset: navigasi antar foto berhenti di ujung + indikator jujur', async () => {
@@ -8887,7 +8930,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v134'), 'CACHE sw.js belum naik ke v134')
+  assert.ok(sw.includes('laksha-tuah-v135'), 'CACHE sw.js belum naik ke v135')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8906,7 +8949,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v134')
+  assert.equal(APP_VERSION, 'v135')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8929,21 +8972,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v134'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v135'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v134') && sw.includes('bridge.js?v=v134'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v135') && sw.includes('bridge.js?v=v135'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v134'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v135'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v134'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v135'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -11579,7 +11622,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v134'), 'CACHE sw.js belum naik ke v134')
+  assert.ok(sw.includes('laksha-tuah-v135'), 'CACHE sw.js belum naik ke v135')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

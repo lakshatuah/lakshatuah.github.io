@@ -180,3 +180,65 @@ export const navigasiPreview = (
 
 export const indikatorPreview = (index: number, total: number): string =>
   total <= 0 ? '0 / 0' : `${Math.max(0, Math.min(total - 1, index)) + 1} / ${total}`
+
+/**
+ * Simpan hasil edit mini editor (keputusan user 2026-12-24): tweak kecil
+ * di editor lalu Simpan harus tersimpan DI TEMPLATE ITU SENDIRI, bukan
+ * jadi template baru "(edit)" — supaya generate massal memakai hasil
+ * tweak. Desain tambahan (custom + file master): timpa file yang sama,
+ * nama/id/pengaturan tetap. Desain resmi tidak boleh ditimpa: simpan
+ * sebagai varian tambahan, dan itu dijelaskan ke Owner SEBELUM simpan.
+ */
+export interface RencanaSimpanEdit {
+  mode: 'tempat' | 'varian'
+  name: string
+  file: string
+  overwrite: boolean
+}
+export const rencanaSimpanEdit = (
+  design: { name?: string; file?: string; custom?: boolean } | null | undefined,
+  labelAktif: string,
+  stamp: number,
+  type: string,
+): RencanaSimpanEdit => {
+  if (design?.custom && design.file && design.name) {
+    return { mode: 'tempat', name: design.name, file: design.file, overwrite: true }
+  }
+  return {
+    mode: 'varian',
+    name: `${labelAktif} (edit)`,
+    file: `edit-${type.toLowerCase().replace(/_/g, '-')}-${stamp}.psd`,
+    overwrite: false,
+  }
+}
+
+/**
+ * Desain "(edit)" hasil bug lama: simpan editor dulu membuat desain baru
+ * menunjuk file edit-*.psd; bila unggah gagal, desain tetap dipasang
+ * lokal menunjuk file yang tidak ada di situs (404 saat dipilih lagi).
+ * Kenali bentuknya persis supaya hanya entri rusak itu yang dibersihkan.
+ */
+export const desainEditRusak = (
+  design: { name?: string; file?: string; custom?: boolean } | null | undefined,
+): boolean => !!design?.custom
+  && /^edit-[a-z0-9-]+\.psd$/i.test(design.file ?? '')
+  && /\(edit\)\s*$/.test(design.name ?? '')
+
+/**
+ * Bersihkan entri rusak yang filenya terbukti tidak ada di situs:
+ * yang tidak aktif dibuang dari daftar, yang sedang aktif ditandai
+ * (tidak dibuang diam-diam — Owner memilih desain lain dulu).
+ */
+export const bersihkanDesainRusak = <T extends { id: string; name?: string; file?: string; custom?: boolean }>(
+  customDesigns: T[],
+  activeId: string | undefined,
+  fileAda: (file: string) => boolean,
+): { sisa: T[]; dibuang: T[]; ditandai: T[] } => {
+  const dibuang: T[] = []; const ditandai: T[] = []; const sisa: T[] = []
+  for (const d of customDesigns) {
+    if (desainEditRusak(d) && d.file && !fileAda(d.file)) {
+      if (d.id === activeId) { ditandai.push(d); sisa.push(d) } else dibuang.push(d)
+    } else sisa.push(d)
+  }
+  return { sisa, dibuang, ditandai }
+}

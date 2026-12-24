@@ -10,7 +10,7 @@ import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { buildRowsDetailed, loadMasterBytes, valuesOf, type AssetRow } from '../../lib/assetGenerator'
 import { bytesToDataUrl, downloadDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
 import { generateDesign, readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
-import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, siteMasterUrl, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadFont, gasUploadMaster } from '../../lib/gas'
 import { detectVariableFont, loadFontRegistry, registerLocalFont, validateFontFile, type FontEntry, type FontFormat } from '../../lib/fonts'
 import {
@@ -18,7 +18,7 @@ import {
   disabledWithBiayaAuto, findDesignClash, guessTemplateType, templateProblems,
   type DesignFontStatus,
 } from '../../lib/tambahTemplate'
-import { PENGATURAN_BAGIAN, bagianUntukDesain, disabledDariPengaturan, pengaturanUntukDesain } from '../../lib/simpelTemplate'
+import { PENGATURAN_BAGIAN, bagianUntukDesain, bersihkanDesainRusak, desainEditRusak, disabledDariPengaturan, pengaturanUntukDesain, rencanaSimpanEdit } from '../../lib/simpelTemplate'
 import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
 import { awardInputFromRow, formatTanggalSertifikat } from '../../lib/protoEngine/generateAward'
@@ -484,21 +484,44 @@ export function Template() {
   // yang sama, termasuk deploy ke situs + pemetaan token otomatis).
   const saveTemplateEditorPsd = async (psdBytes: ArrayBuffer) => {
     const label = TYPES.find((t) => t.id === type)?.label ?? type
-    const designName = `${activeDesignLabel || label} (edit)`
-    const fileName = `edit-${type.toLowerCase().replace(/_/g, '-')}-${Date.now()}.psd`
-    try {
-      const res = await gasUploadMaster(fileName, designName, type, bytesToBase64(new Uint8Array(psdBytes)))
-      const custom: CustomDesign = { id: res.design.id, name: res.design.name, file: res.design.file }
-      await installDesign({ ...custom, custom: true }, draft, false, psdBytes)
-      setDeployPending({ file: res.design.file, url: res.pagesUrl })
-    } catch {
-      // Mode lokal/backend tidak terjangkau: pasang lokal di browser ini.
-      const custom: CustomDesign = {
-        id: customDesignIdFromName(designName), name: designName, file: fileName,
-      }
-      await installDesign({ ...custom, custom: true }, draft, false, psdBytes)
+    // Simpan DI TEMPLATE ITU SENDIRI (keputusan user 2026-12-24): tweak
+    // kecil di editor menimpa master desain aktif yang sama — nama, id,
+    // dan Pengaturan tetap, generate massal memakai hasil tweak. Bukan
+    // template baru "(edit)". Desain resmi tidak boleh ditimpa: varian
+    // tambahan, dijelaskan + dikonfirmasi SEBELUM simpan.
+    const rencana = rencanaSimpanEdit(activeDesign, activeDesignLabel || label, Date.now(), type)
+    if (rencana.mode === 'varian') {
+      const ok = window.confirm(
+        `Desain resmi tidak bisa ditimpa. Hasil edit disimpan sebagai desain tambahan "${rencana.name}" dan langsung dipakai. Lanjutkan?`,
+      )
+      if (!ok) { toast('Simpan dibatalkan — desain resmi tidak berubah.'); return }
     }
-    toast('Hasil edit tersimpan ke template.')
+    try {
+      // File hasil edit WAJIB benar-benar terunggah dulu sebelum desain
+      // menunjuknya. Unggah gagal = berhenti dengan pesan jelas, TIDAK
+      // memasang desain lokal menunjuk file yang tidak ada (akar error
+      // 404 master edit-*.psd).
+      const res = await gasUploadMaster(
+        rencana.file, rencana.name, type,
+        bytesToBase64(new Uint8Array(psdBytes)),
+        rencana.overwrite ? { overwrite: true, replaceFileName: rencana.file } : undefined,
+      )
+      const custom: CustomDesign = { id: res.design.id, name: res.design.name, file: res.design.file }
+      const ok = await installDesign(
+        { ...custom, custom: true }, draft, false, psdBytes,
+        { disabledTokensOverride: disabledTokensForDesign(activeDesign) },
+      )
+      setDeployPending({ file: res.design.file, url: res.pagesUrl })
+      if (ok) {
+        toast(rencana.mode === 'tempat'
+          ? `Perubahan tersimpan di desain "${rencana.name}" — generate berikutnya memakai hasil edit ini.`
+          : `Hasil edit tersimpan sebagai desain tambahan "${rencana.name}".`)
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unggah hasil edit gagal.'
+      setStatus(`Hasil edit BELUM tersimpan: ${message} Desain lama tidak berubah — periksa koneksi lalu tekan Simpan lagi.`)
+      toast(`Hasil edit belum tersimpan: ${message}`, 'error')
+    }
   }
 
   // Menambah desain HANYA lewat "Tambah Template" (2026-12-24, cara
@@ -1081,6 +1104,49 @@ export function Template() {
       return next
     })
   }
+
+  // Bersihkan entri "(edit)" rusak hasil bug simpan lama: desain yang
+  // menunjuk file edit-*.psd yang terbukti tidak ada di situs (404)
+  // dibuang dari daftar (yang aktif ditandai, tidak dibuang diam-diam).
+  const [desainRusakIds, setDesainRusakIds] = useState<string[]>([])
+  const bersihRusakRef = useRef('')
+  useEffect(() => {
+    const customs = draft.layoutConfig?.customDesigns ?? []
+    const kandidat = customs.filter((c) => desainEditRusak(c))
+    if (!kandidat.length) return
+    const kunci = `${eventId}|${type}|${kandidat.map((c) => c.id).join(',')}`
+    if (bersihRusakRef.current === kunci) return
+    bersihRusakRef.current = kunci
+    let hidup = true
+    void (async () => {
+      const ada = new Set<string>()
+      for (const c of kandidat) {
+        // Byte lokal masih ada di browser ini = bukan rusak di sini.
+        if (draft.photopea?.fileName === c.file && draft.photopea.assetKey && !isBundledAssetKey(draft.photopea.assetKey)) { ada.add(c.file); continue }
+        try {
+          const res = await fetch(siteMasterUrl(c.file), { method: 'HEAD' })
+          if (res.ok) ada.add(c.file)
+        } catch { ada.add(c.file) } // jaringan gagal: jangan buang apa pun
+      }
+      if (!hidup) return
+      const { sisa, dibuang, ditandai } = bersihkanDesainRusak(customs, activeDesign?.id, (f) => ada.has(f))
+      if (ditandai.length) setDesainRusakIds(ditandai.map((d) => d.id))
+      if (dibuang.length) {
+        const next: EventTemplate = {
+          ...draft,
+          layoutConfig: { ...draft.layoutConfig, customDesigns: sisa },
+          updatedAt: new Date().toISOString(),
+        }
+        setDraft(next)
+        const res = await saveTemplate(next)
+        setStatus(res.ok
+          ? `Desain rusak hasil simpan lama dibersihkan: ${dibuang.map((d) => `"${d.name}"`).join(', ')} (file-nya tidak ada di situs). Desain lain tidak berubah.`
+          : `Desain rusak terdeteksi (${dibuang.map((d) => d.name).join(', ')}) tapi gagal dibersihkan dari server: ${res.message}`)
+      }
+    })()
+    return () => { hidup = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, type, draft.layoutConfig?.customDesigns])
 
   // --- Pengaturan per desain (2026-12-24) ---
   // Tiap bagian Berubah otomatis / Tetap seperti desain, tersimpan per
@@ -1712,15 +1778,12 @@ export function Template() {
               </div>
             )}
             {activeDesign && (
-              <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="min-w-0 flex-1 text-sm font-semibold text-slate-800">
-                    {activeDesignLabel} <Badge tone="green">Aktif</Badge>
-                    {activeDesign.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
-                  </p>
-                  <Button size="sm" onClick={() => setPengaturanId(activeDesign.id)}>
-                    <Settings2 size={14} /> Pengaturan
-                  </Button>
+              <div className="mt-2 rounded-xl border-2 border-emerald-200 bg-emerald-50/60 p-3">
+                <p className="break-words text-[15px] font-bold leading-snug text-slate-800">{activeDesignLabel}</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <Badge tone="green">Aktif dipakai</Badge>
+                  {activeDesign.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
+                  {desainRusakIds.includes(activeDesign.id) && <Badge tone="red">Rusak — file tidak ada</Badge>}
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
                   {activeDesign.custom
@@ -1734,10 +1797,13 @@ export function Template() {
                     <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
                   </div>
                 ) : (
-                  <div className="mt-2 flex flex-wrap gap-2">
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <Button size="sm" onClick={() => setPengaturanId(activeDesign.id)}>
+                      <Settings2 size={14} /> Pengaturan
+                    </Button>
                     <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(activeDesign.id); setRenameValue(activeDesignLabel) }} disabled={busy}>Ganti nama</Button>
                     {activeDesign.custom && (
-                      <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(activeDesign.id)} disabled={busy}><Trash2 size={14} /> Hapus desain</Button>
+                      <Button size="sm" variant="ghost" className="col-span-2" onClick={() => setDeleteTarget(activeDesign.id)} disabled={busy}><Trash2 size={14} /> Hapus desain</Button>
                     )}
                   </div>
                 )}
@@ -1749,22 +1815,17 @@ export function Template() {
                   Desain lain ({allDesigns.filter((d) => d.id !== activeDesign?.id).length})
                   <ChevronDown size={14} className="text-slate-400 transition-transform group-open:rotate-180" />
                 </summary>
-                <div className="mt-1.5 space-y-1.5">
+                <div className="mt-2 space-y-2">
                   {allDesigns.filter((d) => d.id !== activeDesign?.id).map((d) => {
                     const hidden = !!d.custom && (draft.layoutConfig?.hiddenDesigns?.includes(d.id) ?? false)
                     const label = designLabelFor(d, draft.layoutConfig)
                     return (
-                      <div key={d.id} className="rounded-lg bg-slate-50 px-2.5 py-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-700">
-                            {label} {hidden && <Badge tone="slate">Disembunyikan</Badge>}
-                          </span>
-                          {!hidden && (
-                            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
-                          )}
-                          <Button size="sm" variant="ghost" onClick={() => setPengaturanId(d.id)}>
-                            <Settings2 size={13} /> Pengaturan
-                          </Button>
+                      <div key={d.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <p className="break-words text-sm font-bold leading-snug text-slate-800">{label}</p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {d.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
+                          {hidden && <Badge tone="slate">Disembunyikan</Badge>}
+                          {desainRusakIds.includes(d.id) && <Badge tone="red">Rusak — file tidak ada</Badge>}
                         </div>
                         {renameTarget === d.id ? (
                           <div className="mt-2 flex gap-2">
@@ -1773,12 +1834,18 @@ export function Template() {
                             <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
                           </div>
                         ) : (
-                          <div className="mt-1 flex flex-wrap gap-1.5">
+                          <div className="mt-2.5 grid grid-cols-2 gap-2">
+                            {!hidden && (
+                              <Button size="sm" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
+                            )}
+                            <Button size="sm" variant="ghost" onClick={() => setPengaturanId(d.id)}>
+                              <Settings2 size={13} /> Pengaturan
+                            </Button>
                             <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(d.id); setRenameValue(label) }} disabled={busy}>Ganti nama</Button>
                             {d.custom && (hidden
                               ? <Button size="sm" variant="ghost" onClick={() => void restoreDesign(d.id)} disabled={busy}>Tampilkan lagi</Button>
                               : <Button size="sm" variant="ghost" onClick={() => void hideDesign(d.id)} disabled={busy || visibleDesigns.length <= 1}>Sembunyikan</Button>)}
-                            {d.custom && <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(d.id)} disabled={busy}><Trash2 size={13} /> Hapus</Button>}
+                            {d.custom && <Button size="sm" variant="ghost" className="col-span-2" onClick={() => setDeleteTarget(d.id)} disabled={busy}><Trash2 size={13} /> Hapus desain</Button>}
                           </div>
                         )}
                       </div>
@@ -1843,7 +1910,7 @@ export function Template() {
               loadPsd={loadTemplateEditorPsd}
               onSavePsd={saveTemplateEditorPsd}
             />
-            <p className="mt-1 text-center text-[10px] text-slate-400">Pratinjau memakai editor terbaru versi mini dan tergembok — buka gembok untuk edit, Full screen untuk layar penuh, lalu Simpan ke Laksha untuk memasangnya sebagai desain aktif template ini.</p>
+            <p className="mt-1 text-center text-[10px] text-slate-400">Pratinjau memakai editor terbaru versi mini dan tergembok — buka gembok untuk edit, Full screen untuk layar penuh, lalu Simpan ke Laksha — perubahan tersimpan di desain aktif ini sendiri (desain resmi disimpan sebagai varian tambahan sesudah konfirmasi).</p>
             {allDesigns.length > 1 && activeDesign && (
               <p className="mt-2 text-[11px] font-semibold text-slate-600">Desain: {activeDesignLabel}</p>
             )}
