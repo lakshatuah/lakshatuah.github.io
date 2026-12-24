@@ -1,6 +1,6 @@
 // Auto-update webapp (2026-12-24): versi baru tidak boleh nyangkut.
 // Naikkan APP_VERSION bersama CACHE di public/sw.js setiap deploy.
-export const APP_VERSION = 'v127'
+export const APP_VERSION = 'v128'
 export const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000
 // Anti-loop: reload otomatis maksimal sekali per jendela ini. Dulu
 // guard-nya "sekali per sesi tab" sehingga deploy kedua dst dalam tab

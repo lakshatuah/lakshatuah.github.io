@@ -108,6 +108,23 @@ export interface CraftLoadMessage {
    *  editor Craft — font desain yang sama dengan jalur psdEngine,
    *  tidak ada penggantian diam-diam di generate. */
   fonts?: CraftFontPayload[]
+  /** Override font sadar Owner per nama layer (panel Font tulisan).
+   *  Kosong/default tidak dikirim — font desain yang berlaku. */
+  fontOverrides?: Record<string, string>
+}
+
+/** Saring override font tersimpan: hanya nilai family non-kosong yang
+ *  benar-benar dipilih Owner. Entri kosong/default dari keadaan lama
+ *  tidak boleh menimpa font desain di editor/generate. */
+export const cleanFontOverrides = (
+  layerFonts?: Record<string, string> | null,
+): Record<string, string> | undefined => {
+  if (!layerFonts) return undefined
+  const out: Record<string, string> = {}
+  for (const [layer, family] of Object.entries(layerFonts)) {
+    if (typeof family === 'string' && family.trim()) out[layer] = family.trim()
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 /** Satu font yang dikirim ke editor Craft lewat bridge. */
@@ -276,6 +293,7 @@ export interface CraftGenerateBridgeOptions {
   psdBytes: ArrayBuffer
   participants: CraftParticipant[]
   tokenMap?: CraftTokenMap | null
+  fontOverrides?: Record<string, string>
   /** Simpan satu hasil; ack dikirim hanya sesudah promise ini selesai. */
   onResult: (index: number, pngBlob: Blob, psdBytes: ArrayBuffer) => Promise<void>
   onProgress?: (done: number, total: number, title: string) => void
@@ -356,6 +374,7 @@ export const runCraftGenerateBridge = (opts: CraftGenerateBridgeOptions): Promis
         psdCacheable: true,
         participants: opts.participants,
         tokenMap: opts.tokenMap ?? null,
+        fontOverrides: cleanFontOverrides(opts.fontOverrides),
         fonts,
       }
       postToChild(message, [bytesCopy])
@@ -552,6 +571,7 @@ export const generateCraftRows = async (
         psdBytes: setup.masterBytes,
         participants: eligible.map(({ row }) => participantFromRow(row)),
         tokenMap: tokenMapFromMapping(setup.mapping, setup.disabledTokens),
+        fontOverrides: template.layoutConfig?.layerFonts,
         onResult: saveResult,
         onLoaded: (info) => { warnings.push(...warningsFromInfo(info)) },
         onProgress: (done, _total, title) => {

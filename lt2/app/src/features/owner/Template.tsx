@@ -239,7 +239,7 @@ export const pickPreviewPhotos = (
  */
 export const previewCacheKey = (parts: {
   type: string; designId: string; eventId: number; previewRegId: string; extra: string
-}): string => ['preview-v2', parts.type, parts.designId, parts.eventId, parts.previewRegId, parts.extra].join('|')
+}): string => ['preview-v3', parts.type, parts.designId, parts.eventId, parts.previewRegId, parts.extra].join('|')
 
 const previewCache = new Map<string, string>()
 export const getCachedPreview = (key: string): string | undefined => previewCache.get(key)
@@ -475,7 +475,7 @@ export function Template() {
     if (!key || !fileName) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
     const bytes = await loadMasterBytes(key, fileName)
     const effectiveMapping = Object.keys(mapping).length ? mapping : (design?.mapping ?? {})
-    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping, disabledTokensForDesign(design)), psdCacheable: true }
+    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping, disabledTokensForDesign(design)), fontOverrides: draft.layoutConfig?.layerFonts, psdCacheable: true }
   }
 
   // Simpan hasil edit mini editor kembali ke template: PSD hasil edit
