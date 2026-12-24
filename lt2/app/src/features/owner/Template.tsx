@@ -10,7 +10,7 @@ import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { buildRowsDetailed, loadMasterBytes, valuesOf, type AssetRow } from '../../lib/assetGenerator'
 import { bytesToDataUrl, downloadDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
 import { generateDesign, readPsdLayers, type PsdLayer } from '../../lib/psdEngine'
-import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, TOKEN_TOGGLES, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadMaster } from '../../lib/gas'
 import { loadFontRegistry } from '../../lib/fonts'
 import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
@@ -64,6 +64,7 @@ const TOKENS: { key: TextKey | 'foto'; label: string }[] = [
   { key: 'kategori', label: 'Kategori' },
   { key: 'predikat_juara', label: 'Predikat Juara' },
   { key: 'tema_event', label: 'Tema Event' },
+  { key: 'tagline', label: 'Tagline' },
   { key: 'usia', label: 'Usia' },
   { key: 'domisili', label: 'Domisili' },
   { key: 'biaya_daftar', label: 'Biaya Daftar' },
@@ -109,6 +110,7 @@ const autoMap = (layers: PsdLayer[]): Record<string, string> => {
     ['kategori', ['kategori', 'category']],
     ['predikat_juara', ['predikat_juara', 'predikat', 'juara', 'award']],
     ['tema_event', ['tema_event', 'tema', 'theme']],
+    ['tagline', ['tagline']],
     ['usia', ['usia', 'age', 'umur']],
     ['domisili', ['domisili', 'domisile', 'kota', 'alamat']],
     ['biaya_daftar', ['biaya_daftar', 'biaya', 'fee', 'harga']],
@@ -407,8 +409,10 @@ export function Template() {
     )
     const participant = {
       id: 'preview', nama: data.nama_anak, nomor: data.nomor_peserta,
-      kategori: data.kategori, predikat: data.predikat_juara, tema: data.tema_event,
-      usia: data.usia, domisili: data.domisili, biaya: data.biaya_daftar,
+      kategori: data.kategori, predikat: data.predikat_juara, tema: data.tema_event, tagline: '',
+      usia: String(data.usia ?? '').replace(/^usia\s*:\s*/i, ''),
+      domisili: String(data.domisili ?? '').replace(/^domisili\s*:\s*/i, ''),
+      biaya: data.biaya_daftar,
       fotoDataUrl: SAMPLE_PHOTO,
     }
     const design = designForTemplate(draft)
@@ -465,7 +469,7 @@ export function Template() {
     if (!key || !fileName) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
     const bytes = await loadMasterBytes(key, fileName)
     const effectiveMapping = Object.keys(mapping).length ? mapping : (design?.mapping ?? {})
-    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping), psdCacheable: true }
+    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping, disabledTokensForDesign(design)), psdCacheable: true }
   }
 
   // Simpan hasil edit mini editor kembali ke template: PSD hasil edit
@@ -698,7 +702,7 @@ export function Template() {
         layoutConfig: {
           ...base.layoutConfig, photoBox: box, designId: design.id,
           ...(design.custom
-            ? { customDesigns: [...(base.layoutConfig.customDesigns ?? []).filter((c) => c.id !== design.id), { id: design.id, name: design.name, file: design.file, mapping: mapped }] }
+            ? { customDesigns: [...(base.layoutConfig.customDesigns ?? []).filter((c) => c.id !== design.id), { id: design.id, name: design.name, file: design.file, mapping: mapped, disabledTokens: (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.disabledTokens ?? disabledTokensForDesign(design) }] }
             : {}),
         },
         updatedAt: new Date().toISOString(),
@@ -936,6 +940,30 @@ export function Template() {
       else delete next[token]
       return next
     })
+  }
+
+  // Saklar token per desain upload: token mati = mesin tidak mengganti
+  // nilainya, teks contoh master tampil apa adanya. Disimpan bersama
+  // desain di layoutConfig.customDesigns[].disabledTokens (pola sama
+  // dengan mapping) dan langsung disimpan ke server saat saklar diubah.
+  const disabledTokens = disabledTokensForDesign(activeDesign)
+  const toggleToken = async (token: string, enabled: boolean) => {
+    if (!activeDesign?.custom) return
+    const nextDisabled = enabled
+      ? disabledTokens.filter((t) => t !== token)
+      : [...new Set([...disabledTokens, token])]
+    const customDesigns = (draft.layoutConfig?.customDesigns ?? []).map((c) =>
+      c.id === activeDesign.id ? { ...c, disabledTokens: nextDisabled } : c)
+    const next: EventTemplate = {
+      ...draft,
+      layoutConfig: { ...draft.layoutConfig, customDesigns },
+      updatedAt: new Date().toISOString(),
+    }
+    setDraft(next)
+    const res = await saveTemplate(next)
+    toast(res.ok
+      ? `Token ${TOKEN_TOGGLES.find((t) => t.token === token)?.label ?? token} ${enabled ? 'dihidupkan — diganti data peserta' : 'dimatikan — teks contoh master tampil apa adanya'}.`
+      : res.message, res.ok ? 'success' : 'error')
   }
 
   // A2: simpan template menunggu konfirmasi server sebelum toast sukses —
@@ -1459,6 +1487,29 @@ export function Template() {
                 </label>
               ))}
             </div>
+            {activeDesign?.custom && (
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <p className="text-[11px] font-semibold text-slate-700">Saklar Token</p>
+                <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">Hidup = diganti data peserta saat generate. Mati = teks contoh di master tampil apa adanya (tetap bisa diedit di PSD).</p>
+                <div className="mt-2 space-y-1.5">
+                  {TOKEN_TOGGLES.map(({ token, label }) => {
+                    const enabled = !disabledTokens.includes(token)
+                    return (
+                      <label key={token} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
+                        <span className="text-[11px] font-semibold text-slate-700">{label} <span className={enabled ? 'text-emerald-700' : 'text-slate-400'}>· {enabled ? 'Hidup' : 'Mati'}</span></span>
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-emerald-700"
+                          checked={enabled}
+                          onChange={(e) => void toggleToken(token, e.target.checked)}
+                          aria-label={`Saklar token ${label}`}
+                        />
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </Fold>
 
           <Fold title="Font per Layer Teks" summary={textLayers.length ? `${textLayers.length} layer teks` : 'Belum ada layer teks'}>

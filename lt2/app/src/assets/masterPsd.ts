@@ -35,6 +35,7 @@ export const MASTER_PSD_DEFAULT_LAYERS: Record<string, string> = {
   kategori: "kategori",
   predikat_juara: "predikat_juara",
   tema_event: "tema_event",
+  tagline: "tagline",
   usia: "usia",
   domisili: "domisili",
   biaya_daftar: "biaya_daftar",
@@ -79,13 +80,40 @@ export interface TemplateDesign {
   /** Mapping layer master → token untuk desain kustom (dari layoutConfig
    *  customDesigns.mapping). Kosong = defaultMappingForLayers saat generate. */
   mapping?: Record<string, string>
+  /** Token teks mati (saklar Template Designer) — lihat CustomDesign. */
+  disabledTokens?: string[]
+}
+
+/** Token teks yang punya saklar hidup/mati di Template Designer.
+ *  `craftKey` = kunci token editor Craft (tokenMap bridge). */
+export const TOKEN_TOGGLES: { token: string; label: string; craftKey: string }[] = [
+  { token: 'tema_event', label: 'Tema Event', craftKey: 'tema' },
+  { token: 'tagline', label: 'Tagline', craftKey: 'tagline' },
+  { token: 'biaya_daftar', label: 'Biaya Daftar', craftKey: 'biaya' },
+  { token: 'nomor_peserta', label: 'Nomor Peserta', craftKey: 'nomor' },
+  { token: 'nama_anak', label: 'Nama Anak', craftKey: 'nama' },
+  { token: 'usia', label: 'Usia', craftKey: 'usia' },
+  { token: 'domisili', label: 'Domisili', craftKey: 'domisili' },
+]
+
+/** Token mati efektif sebuah desain: daftar tersimpan Owner menang;
+ *  belum pernah diatur → semua hidup, KECUALI frame hijau Candid yang
+ *  biaya_daftar-nya mati secara default (biaya tetap "20rbu" contoh
+ *  master, keputusan user 2026-12-24). */
+export const disabledTokensForDesign = (
+  design?: { name?: string; file?: string; disabledTokens?: string[] } | null,
+): string[] => {
+  if (!design) return []
+  if (design.disabledTokens) return design.disabledTokens
+  const hay = `${design.name ?? ''} ${design.file ?? ''}`.toLowerCase()
+  return hay.includes('hijau') ? ['biaya_daftar'] : []
 }
 
 /** Desain kustom (hasil upload) sebuah kategori sebagai TemplateDesign.
  *  Diurutkan setelah desain bawaan resmi — picker menampilkan resmi dulu. */
 export const customDesignsForType = (layoutConfig?: { customDesigns?: CustomDesign[] }): TemplateDesign[] =>
   (layoutConfig?.customDesigns ?? []).map((c) => ({
-    id: c.id, name: c.name, file: c.file, custom: true, engine: 'master' as const, mapping: c.mapping,
+    id: c.id, name: c.name, file: c.file, custom: true, engine: 'master' as const, mapping: c.mapping, disabledTokens: c.disabledTokens,
   }))
 
 /** true bila desain hasil upload master PSD (bukan bawaan resmi). */

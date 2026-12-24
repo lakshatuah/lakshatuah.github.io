@@ -93,7 +93,7 @@ import { bannerInputFromRow } from '../src/lib/protoEngine/generateBanner'
 import { layerLabel, moveUnit, canMoveUnit, sanitizeOrder, mergeOrder, reorderStack, unitObjs } from '../src/lib/protoEngine/layerModel'
 import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
 import { BUILTIN_FONT_FILES, detectStyleFromFileName, detectVariableFont, detectWeightFromFileName, fontFamilyError, fontFileNameFor, fontPagesUrl, fontStackFor, countFontFamilies, fontUsageByFamily, formatFontBytes, genericFallbackForFamily, normalizeFamilyName, registryFamilies, resolveRegistryFamily, suggestFamilyName, validateFontFile } from '../src/lib/fonts'
-import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, disabledTokensForDesign, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
 import { makeDefaultPreset, DEFAULT_ENABLED_CATEGORIES } from '../src/lib/defaultPreset'
 import { normalizePaymentMethodType, paymentMethodTypeLabel } from '../src/lib/paymentMethod'
 import { costItemToGasRow, mapGasCostItemToLocal, mapGasPaymentMethodToLocal } from '../src/lib/gasMap'
@@ -8246,6 +8246,8 @@ test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () =
   assert.equal(participant.predikat, 'Cinta Aulia')
   assert.equal(participant.tema, 'Bebas')
   assert.equal(participant.biaya, '20rbu')
+  assert.equal(participant.usia, '1,5 th', 'prefix Usia dibuang (editor menambah dari contoh layer)')
+  assert.equal(participant.domisili, 'Surabaya', 'prefix Domisili dibuang')
   assert.equal(participant.fotoDataUrl, 'data:image/png;base64,AAAA')
   const tokenMap = tokenMapFromMapping({
     nama_anak: 'Nama Anak', nomor_peserta: 'Nomor', foto_2: 'Foto 2', foto_1: 'Foto 1',
@@ -8254,6 +8256,17 @@ test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () =
   assert.equal(tokenMap.nomor, 'Nomor')
   assert.equal(tokenMap.foto, 'Foto 1', 'foto_1 menang atas foto_2')
   assert.equal(tokenMap.kategori, null, 'kunci tak terpetakan = null, bukan hilang')
+  const tokenMapMati = tokenMapFromMapping(
+    { tema_event: 'tema_event', tagline: 'tagline', biaya_daftar: 'biaya_daftar', nama_anak: 'nama_anak' },
+    ['biaya_daftar'],
+  )
+  assert.equal(tokenMapMati.biaya, null, 'saklar token mati = null (contoh master tampil)')
+  assert.equal(tokenMapMati.tema, 'tema_event')
+  assert.equal(tokenMapMati.tagline, 'tagline')
+  assert.equal(tokenMapMati.nama, 'nama_anak')
+  assert.deepEqual(disabledTokensForDesign({ name: 'PSD frame peserta hijau Candid', file: 'PSD frame peserta hijau Candid.psd' }), ['biaya_daftar'], 'frame hijau: biaya mati default')
+  assert.deepEqual(disabledTokensForDesign({ name: 'Frame Biru', file: 'frame-biru.psd' }), [], 'desain lain: semua token hidup default')
+  assert.deepEqual(disabledTokensForDesign({ name: 'PSD frame peserta hijau Candid', file: 'x.psd', disabledTokens: [] }), [], 'pilihan Owner tersimpan menang atas default')
 })
 
 test('sinkron \u00a7B10 + Craft: generateType desain kustom lewat bridge editor Craft (load/result/ack/done)', async () => {
@@ -8694,7 +8707,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v118'), 'CACHE sw.js belum naik ke v118')
+  assert.ok(sw.includes('laksha-tuah-v119'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -11307,7 +11320,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v118'), 'CACHE sw.js belum naik ke v118')
+  assert.ok(sw.includes('laksha-tuah-v119'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

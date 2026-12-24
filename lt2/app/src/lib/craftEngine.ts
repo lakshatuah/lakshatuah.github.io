@@ -42,7 +42,7 @@ import { bytesToDataUrl, getEvent, uid } from './utils'
 
 /** Kunci token editor Craft (skema participant/tokenMap). */
 export type CraftTokenKey =
-  | 'nama' | 'nomor' | 'kategori' | 'predikat' | 'tema'
+  | 'nama' | 'nomor' | 'kategori' | 'predikat' | 'tema' | 'tagline'
   | 'usia' | 'domisili' | 'biaya' | 'foto'
 
 /** tokenMap editor: kunci token → nama layer PSD (null = tidak terpetakan). */
@@ -56,6 +56,7 @@ export interface CraftParticipant {
   nomor: string
   kategori: string
   tema: string
+  tagline: string
   predikat: string
   usia: string
   domisili: string
@@ -171,9 +172,15 @@ export const participantFromRow = (row: AssetRow): CraftParticipant => {
     nomor,
     kategori: v['kategori'] ?? '',
     tema: v['tema_event'] ?? '',
+    tagline: v['tagline'] ?? '',
     predikat: v['predikat_juara'] ?? '',
-    usia: v['usia'] ?? '',
-    domisili: v['domisili'] ?? '',
+    // Prefix "Usia :"/"Domisili :" dibuang di sini: editor Craft
+    // menambahkan prefix dari teks contoh layer master (formatTokenValue),
+    // jadi mengirim nilai berprefix membuat prefix dobel di hasil
+    // (bug frame hijau 2026-12-24). Layer tanpa prefix di contohnya
+    // tetap benar: nilai polos tampil apa adanya.
+    usia: String(v['usia'] ?? '').replace(/^usia\s*:\s*/i, ''),
+    domisili: String(v['domisili'] ?? '').replace(/^domisili\s*:\s*/i, ''),
     biaya: v['biaya_daftar'] ?? '',
     fotoDataUrl: row.photos?.find(Boolean) ?? '',
   }
@@ -187,7 +194,11 @@ export const participantFromRow = (row: AssetRow): CraftParticipant => {
  */
 export const tokenMapFromMapping = (
   mapping: Record<string, string> | null | undefined,
+  disabledTokens: string[] = [],
 ): CraftTokenMap => {
+  // Saklar token Template Designer: token mati → null, editor tidak
+  // mengganti layer-nya dan teks contoh master tampil apa adanya.
+  const off = new Set(disabledTokens)
   const m = mapping ?? {}
   const pick = (...keys: string[]): string | null => {
     for (const key of keys) {
@@ -204,14 +215,15 @@ export const tokenMapFromMapping = (
       return na - nb
     })
   return {
-    nama: pick('nama_anak', 'nama'),
-    nomor: pick('nomor_peserta', 'nomor'),
+    nama: off.has('nama_anak') ? null : pick('nama_anak', 'nama'),
+    nomor: off.has('nomor_peserta') ? null : pick('nomor_peserta', 'nomor'),
     kategori: pick('kategori'),
     predikat: pick('predikat_juara', 'predikat'),
-    tema: pick('tema_event', 'tema'),
-    usia: pick('usia'),
-    domisili: pick('domisili'),
-    biaya: pick('biaya_daftar', 'biaya'),
+    tema: off.has('tema_event') ? null : pick('tema_event', 'tema'),
+    tagline: off.has('tagline') ? null : pick('tagline'),
+    usia: off.has('usia') ? null : pick('usia'),
+    domisili: off.has('domisili') ? null : pick('domisili'),
+    biaya: off.has('biaya_daftar') ? null : pick('biaya_daftar', 'biaya'),
     foto: pick('foto', 'foto_1', ...fotoKeys),
   }
 }
@@ -496,7 +508,7 @@ export const generateCraftRows = async (
         psdName: template.photopea?.fileName ?? `${template.templateType.toLowerCase()}.psd`,
         psdBytes: setup.masterBytes,
         participants: eligible.map(({ row }) => participantFromRow(row)),
-        tokenMap: tokenMapFromMapping(setup.mapping),
+        tokenMap: tokenMapFromMapping(setup.mapping, setup.disabledTokens),
         onResult: saveResult,
         onLoaded: (info) => { warnings.push(...warningsFromInfo(info)) },
         onProgress: (done, _total, title) => {

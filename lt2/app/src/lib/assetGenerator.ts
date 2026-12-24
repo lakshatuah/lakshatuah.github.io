@@ -13,7 +13,7 @@ import { isGridType } from './protoEngine/gridDesign'
 import { generateBannerRows } from './protoEngine/generateBanner'
 import { isBannerType } from './protoEngine/bannerDesign'
 import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, PosterArtworkLoader } from './protoEngine/render'
-import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, isBundledAssetKey, loadSiteMasterBytes } from '../assets/masterPsd'
+import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
 import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
 
@@ -396,11 +396,14 @@ export interface GenerateTypeOptions {
   loadBannerArtwork?: BannerArtworkLoader
 }
 
-const buildPsdValues = (row: AssetRow, mapping: Record<string, string>): { values: Record<string, string>; missingTokens: string[] } => {
+const buildPsdValues = (row: AssetRow, mapping: Record<string, string>, disabledTokens: string[] = []): { values: Record<string, string>; missingTokens: string[] } => {
   const values: Record<string, string> = {}
   const missingTokens: string[] = []
+  const off = new Set(disabledTokens)
   for (const [token, layer] of Object.entries(mapping)) {
     if (/^foto(_\d+)?$/i.test(token) || !layer) continue
+    // Saklar token mati: nilai tidak dikirim, teks contoh master tampil.
+    if (off.has(token)) continue
     const value = row.values[token as TextKey] ?? row.values[token]
     if (value === undefined) missingTokens.push(token)
     else values[layer] = value
@@ -431,6 +434,8 @@ export interface RenderSetup {
   /** Id + label varian aktif (sudah termasuk override rename). */
   designId?: string
   designLabel?: string
+  /** Token teks mati (saklar Template Designer) untuk desain aktif. */
+  disabledTokens: string[]
   /** Kotak foto efektif slot pertama (untuk pemetaan drag di editor). */
   photoBox?: { x: number; y: number; width: number; height: number }
 }
@@ -476,6 +481,7 @@ export const loadRenderSetup = async (template: EventTemplate): Promise<RenderSe
   return {
     masterBytes, master, mapping, slots,
     designId: activeDesignId, designLabel: activeDesignLabel,
+    disabledTokens: disabledTokensForDesign(design),
     photoBox: firstLayer ? photoBoxOf(master, firstLayer) : undefined,
   }
 }
@@ -486,14 +492,15 @@ export const renderRowPng = async (
   template: EventTemplate,
   row: AssetRow,
 ): Promise<PsdRenderDetail> => {
-  const { values, missingTokens } = buildPsdValues(row, setup.mapping)
+  const { values, missingTokens } = buildPsdValues(row, setup.mapping, setup.disabledTokens)
   if (missingTokens.length) {
     // A9: token yang dipetakan tapi tak punya nilai → gagalkan baris
     // dengan pesan, JANGAN render dengan teks contoh master.
     throw new Error(`Token belum terpetakan nilainya: ${missingTokens.join(', ')} — perbaiki mapping template sebelum generate.`)
   }
   const photos = buildPsdPhotos(row, setup.slots)
-  return renderPsdPngFromParsedDetailed(setup.master, values, photos, { fontOverrides: template.layoutConfig?.layerFonts })
+  const disabledLayers = setup.disabledTokens.map((t) => setup.mapping[t]).filter(Boolean)
+  return renderPsdPngFromParsedDetailed(setup.master, values, photos, { fontOverrides: template.layoutConfig?.layerFonts, disabledLayers })
 }
 
 export const generateType = async (

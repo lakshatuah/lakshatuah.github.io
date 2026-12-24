@@ -1621,6 +1621,8 @@ export interface PaintDesignOpts {
   fontOverrides?: Record<string, string>
   /** Family override yang GAGAL dimuat (dinormalisasi) — dicatat di fontWarnings. */
   failedOverrideFonts?: Set<string>
+  /** Layer token mati (saklar Template Designer): contoh master utuh. */
+  disabledLayers?: string[]
 }
 
 const paintDesign = async (
@@ -1719,6 +1721,10 @@ const paintDesign = async (
     // Huruf lengkung + definisinya ditangani langkah arc di bawah — bukan
     // sebagai teks biasa (nama layer-nya bukan key values).
     if (isArcLetterLayer(name) || isArcDefLayer(name)) continue
+    if (opts.disabledLayers?.includes(name)) {
+      // Saklar token mati: jangan hapus/ganti — contoh master tampil.
+      continue
+    }
     if (Object.prototype.hasOwnProperty.call(values, name)) {
       // A9/A10: hapus teks lama lalu gambar teks baru; catat bila latar
       // tidak solid atau font disubstitusi — JANGAN diam-diam.
@@ -1844,7 +1850,7 @@ export const renderPsdPngFromParsedDetailed = async (
   psd: Psd,
   values: PsdValues,
   photos: PsdPhoto[] = [],
-  opts: { fontOverrides?: Record<string, string> } = {},
+  opts: { fontOverrides?: Record<string, string>; disabledLayers?: string[] } = {},
 ): Promise<PsdRenderDetail> => {
   const composite = psd.canvas
   if (!composite) {
@@ -1868,7 +1874,7 @@ export const renderPsdPngFromParsedDetailed = async (
   canvas.height = psd.height
   const ctx = canvas.getContext('2d')!
   ctx.drawImage(composite, 0, 0)
-  const detail = await paintDesign(ctx, psd, values, photos, { fontOverrides: opts.fontOverrides, failedOverrideFonts })
+  const detail = await paintDesign(ctx, psd, values, photos, { fontOverrides: opts.fontOverrides, failedOverrideFonts, disabledLayers: opts.disabledLayers })
   return { dataUrl: canvas.toDataURL('image/png'), ...detail }
 }
 
@@ -1876,7 +1882,7 @@ export const renderPsdPngFromParsed = async (
   psd: Psd,
   values: PsdValues,
   photos: PsdPhoto[] = [],
-  opts: { fontOverrides?: Record<string, string> } = {},
+  opts: { fontOverrides?: Record<string, string>; disabledLayers?: string[] } = {},
 ): Promise<string> => (await renderPsdPngFromParsedDetailed(psd, values, photos, opts)).dataUrl
 
 /** Render PNG lokal penuh dari master PSD (parse sekali via cache) + nilai teks + foto. */
@@ -1884,7 +1890,7 @@ export const renderPsdPng = async (
   bytes: ArrayBuffer,
   values: PsdValues,
   photos: PsdPhoto[] = [],
-  opts: { fontOverrides?: Record<string, string> } = {},
+  opts: { fontOverrides?: Record<string, string>; disabledLayers?: string[] } = {},
 ): Promise<string> => renderPsdPngFromParsed(loadMasterPsd(bytes), values, photos, opts)
 
 /* ============================================================================

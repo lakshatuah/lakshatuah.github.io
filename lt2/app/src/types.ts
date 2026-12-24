@@ -90,7 +90,7 @@ export type TemplateType =
   | 'GIVEAWAY_POSTER'
   | 'CLOSE_BANNER'
 
-export type TextKey = 'nama_anak' | 'nomor_peserta' | 'kategori' | 'predikat_juara' | 'tema_event' | 'usia' | 'domisili' | 'biaya_daftar'
+export type TextKey = 'nama_anak' | 'nomor_peserta' | 'kategori' | 'predikat_juara' | 'tema_event' | 'tagline' | 'usia' | 'domisili' | 'biaya_daftar'
 
 export interface BoxConfig {
   x: number
@@ -165,6 +165,12 @@ export interface CustomDesign {
    *  jalur mesin lama saat generate; diisi otomatis dari layer PSD saat
    *  upload (auto-map + MASTER_PSD_DEFAULT_LAYERS). */
   mapping?: Record<string, string>
+  /** Token teks yang DIMATIKAN Owner di Template Designer (saklar per
+   *  token): mesin tidak mengganti nilainya, teks contoh master tampil
+   *  apa adanya (tetap editable di PSD). Kosong/tidak ada = semua token
+   *  hidup, kecuali desain frame hijau Candid (biaya_daftar mati secara
+   *  default — lihat disabledTokensForDesign di masterPsd.ts). */
+  disabledTokens?: string[]
 }
 
 export interface PhotopeaTemplate {

@@ -126,14 +126,16 @@ export function AsetPeserta() {
       const setup = await loadRenderSetup(tpl)
       const tokenValues = valuesOf(reg, state, reg.childFullName)
       const values: Record<string, string> = {}
+      const off = new Set(setup.disabledTokens)
       for (const [token, layer] of Object.entries(setup.mapping)) {
-        if (token !== 'foto' && layer && tokenValues[token] !== undefined) values[layer] = tokenValues[token]
+        if (token !== 'foto' && layer && !off.has(token) && tokenValues[token] !== undefined) values[layer] = tokenValues[token]
       }
       // Kategori diteruskan walau master tanpa layer kategori (nomor "001-K").
       if (values.kategori === undefined) values.kategori = tokenValues.kategori
       const photoSlot = setup.slots[0]
       const photoList = photoSlot?.layer ? [{ layerName: photoSlot.layer, dataUrl: photoUrl }] : []
-      const dataUrl = (await renderPsdPngFromParsedDetailed(setup.master, values, photoList, { fontOverrides: tpl.layoutConfig?.layerFonts })).dataUrl
+      const disabledLayers = setup.disabledTokens.map((t) => setup.mapping[t]).filter(Boolean)
+      const dataUrl = (await renderPsdPngFromParsedDetailed(setup.master, values, photoList, { fontOverrides: tpl.layoutConfig?.layerFonts, disabledLayers })).dataUrl
       return { dataUrl, photoFailed: false, usedGenericFallback: false }
     }
     // Desain resmi: input dari baris bersama (frameInputFromRow) —
