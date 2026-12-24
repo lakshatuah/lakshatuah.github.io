@@ -195,18 +195,18 @@ export const craftIframeUrl = (): string => {
   } catch {
     // Bukan lingkungan Vite — pakai root.
   }
-  return `${base}craft/v1/index.html?embed=1&v=v135`
+  return `${base}craft/v1/index.html?embed=1&v=v136`
 }
 
 /** Nama cache SW versi ini (samakan dengan CACHE di public/sw.js). */
-export const editorCacheName = (): string => 'laksha-tuah-v135'
+export const editorCacheName = (): string => 'laksha-tuah-v136'
 
 /** URL kode editor yang wajib ada terverifikasi di cache versi ini. */
 export const craftCodeUrls = (): { url: string; marker: string }[] => {
   const index = craftIframeUrl()
-  const bridge = index.replace('index.html?embed=1&v=v135', 'assets/bridge.js?v=v135')
+  const bridge = index.replace('index.html?embed=1&v=v136', 'assets/bridge.js?v=v136')
   return [
-    { url: index, marker: 'bridge.js?v=v135' },
+    { url: index, marker: 'bridge.js?v=v136' },
     { url: bridge, marker: '__lakshaBridge' },
   ]
 }

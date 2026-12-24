@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useLocation } from 'react-router-dom'
 import { parseDeepLink } from '../../lib/deepLink'
-import { ChevronDown, Eye, FileUp, Loader2, Save, Settings2, Trash2 } from 'lucide-react'
+import { FileUp, Loader2, MoreVertical, Pencil, Save, Settings2, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, Select, useFokusSorot } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { saveArtwork } from '../../lib/assetStore'
-import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
-import { buildRowsDetailed, loadMasterBytes, valuesOf, type AssetRow } from '../../lib/assetGenerator'
-import { bytesToDataUrl, downloadDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
-import { generateDesign, readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
+import { buildRowsDetailed, loadMasterBytes, type AssetRow } from '../../lib/assetGenerator'
+import { bytesToDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
+import { readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, siteMasterUrl, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadFont, gasUploadMaster } from '../../lib/gas'
 import { detectVariableFont, loadFontRegistry, registerLocalFont, validateFontFile, type FontEntry, type FontFormat } from '../../lib/fonts'
@@ -19,16 +18,16 @@ import {
   type DesignFontStatus,
 } from '../../lib/tambahTemplate'
 import { PENGATURAN_BAGIAN, bagianUntukDesain, bersihkanDesainRusak, desainEditRusak, disabledDariPengaturan, pengaturanUntukDesain, rencanaSimpanEdit } from '../../lib/simpelTemplate'
-import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
-import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
-import { awardInputFromRow, formatTanggalSertifikat } from '../../lib/protoEngine/generateAward'
+import { createProtoFrame, createProtoPoster, createProtoAward, createProtoGrid, createProtoBanner } from '../../lib/protoEngine/render'
+import { awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
+import { awardInputFromRow } from '../../lib/protoEngine/generateAward'
 import { frameInputFromRow } from '../../lib/protoEngine/generateFrame'
 import { posterInputFromRow } from '../../lib/protoEngine/generatePoster'
 import { gridInputFromRow } from '../../lib/protoEngine/generateGrid'
 import { bannerInputFromRow } from '../../lib/protoEngine/generateBanner'
 import { buildProtoPsd, buildPosterPsd, buildAwardPsd, buildGridPsd, buildBannerPsd } from '../../lib/protoEngine/psdWriter'
 import { bannerTextUnits, isBannerType } from '../../lib/protoEngine/bannerDesign'
-import { GRID_DEFS, gridTextUnits, isGridType } from '../../lib/protoEngine/gridDesign'
+import { gridTextUnits, isGridType } from '../../lib/protoEngine/gridDesign'
 import { defaultLayout } from '../../data/seed'
 import { TemplateMiniEditor, type TemplateEditorPayload } from '../../components/TemplateMiniEditor'
 import { participantFromRow, tokenMapFromMapping } from '../../lib/craftEngine'
@@ -259,18 +258,6 @@ export const setCachedPreview = (key: string, dataUrl: string): void => {
  *  scroll panjang. Konten tetap ada di DOM saat tertutup (bukan
  *  di-unmount), jadi tes renderToString tetap menemukannya dan tidak ada
  *  fitur yang hilang — hanya dilipat. */
-function Fold({ title, summary, children }: { title: string; summary?: string; children: ReactNode }) {
-  return (
-    <details className="card group">
-      <summary className="flex cursor-pointer list-none select-none items-center gap-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1 truncate">{title}{summary && <span className="ml-2 text-[11px] font-normal text-slate-500">{summary}</span>}</span>
-        <ChevronDown size={16} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="mt-3">{children}</div>
-    </details>
-  )
-}
-
 export function Template() {
   const location = useLocation()
   useFokusSorot(parseDeepLink(location.search).fokus)
@@ -284,7 +271,6 @@ export function Template() {
   const [draft, setDraft] = useState<EventTemplate>(() => newDraft(eventId, 'PARTICIPANT_FRAME'))
   const [layers, setLayers] = useState<PsdLayer[]>([])
   const [mapping, setMapping] = useState<Record<string, string>>({})
-  const [preview, setPreview] = useState('')
   const [previewError, setPreviewError] = useState('')
   // Penghitung percobaan preview: tombol "Coba lagi" menaikkannya,
   // efek render bergantung padanya sehingga render benar-benar diulang
@@ -333,14 +319,23 @@ export function Template() {
     () => [...TOKENS, ...photoSlots.map((name) => ({ key: name, label: name }))],
     [photoSlots],
   )
+  // Font tulisan diatur dari panel Pengaturan desain aktif dan langsung
+  // tersimpan (tidak ada bar simpan lagi di permukaan bersih).
   const setLayerFont = (layerName: string, family: string) => {
-    setDraft((d) => {
-      const layerFonts = { ...(d.layoutConfig?.layerFonts ?? {}) }
-      const fontIntent = { ...(d.layoutConfig?.fontIntent ?? {}) }
-      if (family) { layerFonts[layerName] = family; fontIntent[layerName] = Date.now() }
-      else { delete layerFonts[layerName]; delete fontIntent[layerName] }
-      return { ...d, layoutConfig: { ...d.layoutConfig, layerFonts, fontIntent } }
-    })
+    const layerFonts = { ...(draft.layoutConfig?.layerFonts ?? {}) }
+    const fontIntent = { ...(draft.layoutConfig?.fontIntent ?? {}) }
+    if (family) { layerFonts[layerName] = family; fontIntent[layerName] = Date.now() }
+    else { delete layerFonts[layerName]; delete fontIntent[layerName] }
+    const next: EventTemplate = {
+      ...draft,
+      layoutConfig: { ...draft.layoutConfig, layerFonts, fontIntent },
+      updatedAt: new Date().toISOString(),
+    }
+    setDraft(next)
+    void (async () => {
+      const res = await saveTemplate(next)
+      if (!res.ok) toast(res.message, 'error')
+    })()
   }
   // Desain kategori yang dipilih (lihat TEMPLATE_DESIGNS): desain
   // aktif = designForTemplate(draft) — sudah memperhitungkan hiddenDesigns
@@ -353,7 +348,6 @@ export function Template() {
   // Desain aktif mesin prototipe (desain bawaan resmi):
   // tanpa Baca Layer + mapping token. Frame kustom tetap seperti semula.
   const isProtoActive = !!activeDesign && designEngine(activeDesign) === 'proto'
-  const hideMasterTools = isProtoActive
 
   useEffect(() => {
     const existing = state.events.find((e) => e.id === eventId)?.templates.find((t) => t.templateType === type)
@@ -941,7 +935,11 @@ export function Template() {
 
   // --- Desain lain: ganti nama / sembunyikan / pulihkan / hapus ---
   // Semua perubahan disimpan langsung ke server (layoutConfig baris
-  // template event ini) — tidak menunggu tombol Simpan Template.
+  // template event ini) — tidak menunggu tombol simpan.
+  const [menuDesignId, setMenuDesignId] = useState<string | null>(null)
+  const [editorOpenSignal, setEditorOpenSignal] = useState(0)
+  const previewRef = useRef<HTMLDivElement | null>(null)
+  const [designThumbs, setDesignThumbs] = useState<Record<string, string>>({})
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
 
@@ -1153,6 +1151,56 @@ export function Template() {
   // desain ke disabledTokens yang sudah ada dan langsung berlaku pada
   // generate berikutnya. Bisa dibuka dari desain aktif maupun Desain
   // lain, kapan saja sesudah pasang — bukan hanya saat Tambah Template.
+  // Edit = preview sekaligus editor: desain belum aktif dipasang dulu,
+  // lalu mini editor contoh dibuka fullscreen + gembok dibuka. Simpan di
+  // editor tersimpan di desain itu sendiri dan langsung dipakai generate.
+  const editDesign = async (designId: string) => {
+    setMenuDesignId(null)
+    if (designId !== activeDesign?.id) await selectDesign(designId)
+    previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setEditorOpenSignal((n) => n + 1)
+  }
+
+  // Preview kecil kartu desain tambahan: render data contoh yang sama
+  // dengan panel Pengaturan, sekali per desain+file, gagal = tile inisial.
+  useEffect(() => {
+    let alive = true
+    const targets = allDesigns.filter((d) => d.custom && d.file && !(d.id in designThumbs))
+    if (!targets.length) return
+    void (async () => {
+      for (const design of targets) {
+        if (!alive) return
+        try {
+          const bytes = await loadMasterBytes(bundledAssetKeyForFile(design.file), design.file)
+          const mappingDesain = design.mapping ?? {}
+          const sample: Record<string, string> = {
+            nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
+            predikat_juara: 'Best of the Best',
+            tema_event: state.events.find((e) => e.id === eventId)?.theme ?? 'Tema Event',
+            tagline: 'Abadikan momen terbaik si kecil!', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
+            biaya_daftar: '20rbu',
+          }
+          const values: Record<string, string> = {}
+          for (const [token, layer] of Object.entries(mappingDesain)) {
+            if (token === 'foto' || token.startsWith('foto_') || !layer) continue
+            if (sample[token] !== undefined) values[layer] = sample[token]
+          }
+          const disabledLayers = disabledTokensForDesign(design)
+            .map((t) => mappingDesain[t]).filter(Boolean)
+          const photos = Object.entries(mappingDesain)
+            .filter(([token]) => token === 'foto' || token.startsWith('foto_'))
+            .map(([, layer]) => ({ layerName: layer, dataUrl: SAMPLE_PHOTO }))
+          const png = await renderPsdPng(bytes.slice(0), values, photos, { disabledLayers })
+          if (alive) setDesignThumbs((prev) => ({ ...prev, [design.id]: png }))
+        } catch {
+          if (alive) setDesignThumbs((prev) => ({ ...prev, [design.id]: '' }))
+        }
+      }
+    })()
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, draft.layoutConfig?.customDesigns])
+
   const [pengaturanId, setPengaturanId] = useState<string | null>(null)
   const [pengaturanPreview, setPengaturanPreview] = useState('')
   const pengaturanDesign = pengaturanId
@@ -1224,6 +1272,29 @@ export function Template() {
   const masalahBagian = activeDesign?.custom && layers.length
     ? templateProblems(type, mapping)
     : []
+  // Unit font untuk panel Pengaturan desain aktif (pengganti lipatan
+  // lipatan font lama yang dicabut dari permukaan).
+  const fontUnits: { unit: string; label: string; psdFont?: string }[] = textLayers.length
+    ? textLayers.map(({ layer, psdFont }) => ({ unit: layer, label: layer, psdFont }))
+    : type === 'PARTICIPANT_FRAME'
+      ? [
+        { unit: 'name', label: 'Nama peserta' }, { unit: 'sub', label: 'Nomor peserta' },
+        { unit: 'title', label: 'Judul' }, { unit: 'titleSub', label: 'Subjudul' },
+        { unit: 'bandText', label: 'Teks pita' },
+      ]
+      : type === 'WINNER_SINGLE_FRAME'
+        ? [
+          { unit: 'nama_anak', label: 'Nama pemenang' }, { unit: 'predikat_juara', label: 'Predikat melengkung' },
+          { unit: 'judul', label: 'Judul Laksha Tuah' }, { unit: 'subjudul', label: 'Subjudul' },
+        ]
+        : isAwardType(type)
+          ? awardTextUnits(type).map((unit) => ({ unit, label: unit.replace(/_/g, ' ') }))
+          : isGridType(type)
+            ? gridTextUnits(type).map((unit) => ({ unit, label: unit.replace(/_/g, ' ') }))
+            : isBannerType(type)
+              ? bannerTextUnits(type).map((unit) => ({ unit, label: unit.replace(/_/g, ' ') }))
+              : []
+
   const simpanPerbaikanBagian = async () => {
     if (!activeDesign?.custom) return
     const customDesigns = (draft.layoutConfig?.customDesigns ?? []).map((c) =>
@@ -1239,331 +1310,10 @@ export function Template() {
     toast(res.ok ? 'Perbaikan tersimpan — bagian desain sudah ketemu.' : res.message, res.ok ? 'success' : 'error')
   }
 
-  // A2: simpan template menunggu konfirmasi server sebelum toast sukses —
-  // klaim "dipublikasikan ke ruang Admin" hanya tampil bila server
-  // mengonfirmasi (mode GAS) atau penyimpanan lokal berhasil.
-  // Frame Peserta (mesin prototipe): simpan draft apa adanya — tanpa
-  // photopea/mapping (tidak ada master; layoutConfig membawa designId,
-  // layerFonts per unit, dan photoBox 1254×1254).
-  const save = async () => {
-    if (type === 'PARTICIPANT_FRAME' || (designForTemplate(draft) && designEngine(designForTemplate(draft)!) === 'proto')) {
-      const next: EventTemplate = { ...draft, updatedAt: new Date().toISOString() }
-      setDraft(next)
-      const res = await saveTemplate(next)
-      toast(res.message, res.ok ? 'success' : 'error')
-      return
-    }
-    const photoLayer = mapping.foto
-    const photoBox = layers.find((l) => l.name === photoLayer)?.bounds
-    // Persen, bukan piksel mentah (lihat installDesign di atas).
-    const box = photoBox
-      ? {
-        x: Math.round((photoBox.x / draft.canvasWidth) * 10000) / 100,
-        y: Math.round((photoBox.y / draft.canvasHeight) * 10000) / 100,
-        width: Math.round((photoBox.width / draft.canvasWidth) * 10000) / 100,
-        height: Math.round((photoBox.height / draft.canvasHeight) * 10000) / 100,
-        shape: draft.layoutConfig.photoBox.shape,
-      }
-      : draft.layoutConfig.photoBox
-    const next: EventTemplate = {
-      ...draft,
-      artworkKey: draft.photopea?.assetKey ?? draft.artworkKey,
-      customBackground: true,
-      photopea: { ...(draft.photopea ?? { assetKey: draft.artworkKey ?? '' }), layers: mapping, photoBounds: box },
-      layoutConfig: { ...draft.layoutConfig, photoBox: box },
-      updatedAt: new Date().toISOString(),
-    }
-    setDraft(next)
-    const res = await saveTemplate(next)
-    toast(res.message, res.ok ? 'success' : 'error')
-  }
-
-  const testOne = async () => {
-    // BUG-6 (uji live 2026-12-05): guard lama menggabungkan dua syarat
-    // dalam satu pesan ("Butuh master + 1 peserta approved.") — padahal
-    // master sudah ada dan peserta approved pun ada, hanya saja tidak ada
-    // yang berfoto (data uji tanpa foto). Pesan kini menyebut syarat yang
-    // sebenarnya kurang (lihat testOneBlocker).
-    // Frame Peserta (mesin prototipe): tanpa master — cukup 1 peserta
-    // approved berfoto; render PNG + PSD lewat mesin baru, lalu unduh.
-    // Desain hasil upload (§B10) memakai jalur lama di bawah (master PSD).
-    const frameDesign = designForTemplate(draft)
-    if (type === 'PARTICIPANT_FRAME' && (!frameDesign || designEngine(frameDesign) === 'proto')) {
-      const approved = state.registrations.filter((r) => r.eventId === eventId && isApprovedStatus(r.status))
-      const withPhoto = approved.filter((r) => r.photos.length).length
-      const blocker = testOneBlocker(true, approved.length, withPhoto)
-      if (blocker) { toast(blocker, 'error'); return }
-      const registration = approved.find((r) => r.photos.length)!
-      await save()
-      setBusy(true); setStatus('Menguji generate 1 peserta...')
-      try {
-        const [resolvedReg] = await resolveRegistrationPhotos([registration])
-        const reg = resolvedReg ?? registration
-        const firstPhoto = reg.photos[0]
-        if (!firstPhoto?.rawPhotoUrl) throw new Error('Foto peserta tidak bisa dimuat.')
-        const testEvent = state.events.find((e) => e.id === eventId) ?? null
-        // Input dari baris bersama — token uji sama persis generate.
-        const handle = await createProtoFrame(document.createElement('canvas'), frameInputFromRow(draft, {
-          key: reg.id, registrationId: reg.id, title: reg.childFullName,
-          values: valuesOf(reg, state, reg.childFullName),
-          photos: [firstPhoto.rawPhotoUrl],
-        }, {
-          eventLabel: testEvent ? `Event Ke-${testEvent.eventNumber}` : undefined,
-          prizes: state.prizes.filter((p) => p.eventId === eventId),
-          event: testEvent,
-        }))
-        let pngDataUrl: string
-        let psdBytes: ArrayBuffer
-        try {
-          pngDataUrl = exportProtoPng(handle)
-          psdBytes = buildProtoPsd(handle)
-        } finally {
-          handle.dispose()
-        }
-        const safeName = registration.childFullName.replace(/[^a-z0-9]+/gi, '-')
-        setPreview(pngDataUrl)
-        downloadDataUrl(pngDataUrl, `uji-${safeName}.png`)
-        downloadDataUrl(bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop'), `uji-${safeName}.psd`)
-        setStatus(`Uji selesai — unduhan PNG & PSD untuk ${registration.childFullName} sudah dimulai. Cek folder unduhan perangkat ini.`)
-        toast('Uji generate selesai — unduhan PNG & PSD dimulai.')
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Gagal menguji generate.')
-        toast('Gagal menguji generate.', 'error')
-      } finally { setBusy(false) }
-      return
-    }
-    // Poster Pemenang bawaan (Fase 2): uji mesin baru tanpa master.
-    if (type === 'WINNER_SINGLE_FRAME' && frameDesign && designEngine(frameDesign) === 'proto') {
-      const approved = state.registrations.filter((r) => r.eventId === eventId && isApprovedStatus(r.status))
-      const withPhoto = approved.filter((r) => r.photos.length).length
-      const blocker = testOneBlocker(true, approved.length, withPhoto)
-      if (blocker) { toast(blocker, 'error'); return }
-      const registration = approved.find((r) => r.photos.length)!
-      await save()
-      setBusy(true); setStatus('Menguji generate poster 1 peserta...')
-      try {
-        const [resolvedReg] = await resolveRegistrationPhotos([registration])
-        const reg = resolvedReg ?? registration
-        const firstPhoto = reg.photos[0]
-        if (!firstPhoto?.rawPhotoUrl) throw new Error('Foto peserta tidak bisa dimuat.')
-        const testEvent = state.events.find((e) => e.id === eventId) ?? null
-        const handle = await createProtoPoster(document.createElement('canvas'), {
-          photoDataUrl: firstPhoto.rawPhotoUrl,
-          name: reg.childFullName,
-          predicate: 'Best of the Best',
-          nomor: `#${padNumber(reg.participantNumber ?? 0)}`,
-          kategori: reg.category,
-          tema: testEvent?.theme ?? '',
-          usia: reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
-          domisili: reg.domicile ? `Domisili : ${reg.domicile}` : '',
-          layerFonts: draft.layoutConfig?.layerFonts,
-        })
-        let pngDataUrl: string
-        let psdBytes: ArrayBuffer
-        try {
-          pngDataUrl = exportPosterPng(handle)
-          psdBytes = buildPosterPsd(handle)
-        } finally {
-          handle.dispose()
-        }
-        const safeName = registration.childFullName.replace(/[^a-z0-9]+/gi, '-')
-        setPreview(pngDataUrl)
-        downloadDataUrl(pngDataUrl, `uji-poster-${safeName}.png`)
-        downloadDataUrl(bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop'), `uji-poster-${safeName}.psd`)
-        setStatus(`Uji poster selesai — unduhan PNG & PSD untuk ${registration.childFullName} sudah dimulai.`)
-        toast('Uji generate poster selesai — unduhan PNG & PSD dimulai.')
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Gagal menguji generate poster.')
-        toast('Gagal menguji generate poster.', 'error')
-      } finally { setBusy(false) }
-      return
-    }
-    // Grid 20 bawaan (Fase 3 Tahap B): uji mesin baru tanpa master —
-    // foto peserta approved mengisi sel maks 20 (kurang dari 20 = sel
-    // kosong, bukan foto contoh master).
-    if (isGridType(type) && frameDesign && designEngine(frameDesign) === 'proto') {
-      const gridType = type
-      const approved = state.registrations.filter((r) => r.eventId === eventId && isApprovedStatus(r.status))
-      const withPhoto = approved.filter((r) => r.photos.length).length
-      const blocker = testOneBlocker(true, approved.length, withPhoto)
-      if (blocker) { toast(blocker, 'error'); return }
-      await save()
-      setBusy(true); setStatus('Menguji generate grid...')
-      try {
-        const resolved = await resolveRegistrationPhotos(approved.filter((r) => r.photos.length).slice(0, 20))
-        const photoDataUrls = resolved.map((r) => r.photos[0]?.rawPhotoUrl ?? '').filter(Boolean)
-        if (!photoDataUrls.length) throw new Error('Foto peserta tidak bisa dimuat.')
-        const testEvent = state.events.find((e) => e.id === eventId) ?? null
-        const { rows: gridRows } = buildRowsDetailed(state, eventId, gridType)
-        const gridRow: AssetRow = gridRows[0]
-          ? { ...gridRows[0], photos: photoDataUrls }
-          : { key: gridType, title: GRID_DEFS[gridType].defaultTitle, values: { tema_event: testEvent?.theme ?? '' }, photos: photoDataUrls }
-        const { handle } = await createProtoGrid(document.createElement('canvas'), gridType,
-          gridInputFromRow(gridType, gridRow, { event: testEvent }, draft))
-        let pngDataUrl: string
-        let psdBytes: ArrayBuffer
-        try {
-          pngDataUrl = exportGridPng(handle)
-          psdBytes = buildGridPsd(handle)
-        } finally {
-          handle.dispose()
-        }
-        const base = gridType === 'GRID_20_VOUCHER' ? 'uji-grid-voucher' : 'uji-grid-golden-ticket'
-        setPreview(pngDataUrl)
-        downloadDataUrl(pngDataUrl, `${base}.png`)
-        downloadDataUrl(bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop'), `${base}.psd`)
-        setStatus(`Uji grid selesai (${photoDataUrls.length} foto) — unduhan PNG & PSD sudah dimulai.`)
-        toast('Uji generate grid selesai — unduhan PNG & PSD dimulai.')
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Gagal menguji generate grid.')
-        toast('Gagal menguji generate grid.', 'error')
-      } finally { setBusy(false) }
-      return
-    }
-    // E-Sertifikat + Stiker Piala bawaan (Fase 3): uji mesin baru tanpa
-    // master. Sertifikat boleh tanpa foto; stiker wajib foto.
-    if (isAwardType(type) && frameDesign && designEngine(frameDesign) === 'proto') {
-      const awardType = type
-      const approved = state.registrations.filter((r) => r.eventId === eventId && isApprovedStatus(r.status))
-      const withPhoto = approved.filter((r) => r.photos.length).length
-      const blocker = testOneBlocker(true, approved.length, AWARD_DEFS[awardType].photoRequired ? withPhoto : approved.length)
-      if (blocker) { toast(blocker, 'error'); return }
-      const registration = (AWARD_DEFS[awardType].photoRequired ? approved.find((r) => r.photos.length) : approved[0])!
-      await save()
-      setBusy(true); setStatus('Menguji generate 1 peserta...')
-      try {
-        const [resolvedReg] = await resolveRegistrationPhotos([registration])
-        const reg = resolvedReg ?? registration
-        const firstPhoto = reg.photos[0]
-        if (AWARD_DEFS[awardType].photoRequired && !firstPhoto?.rawPhotoUrl) throw new Error('Foto peserta tidak bisa dimuat.')
-        const testEvent = state.events.find((e) => e.id === eventId) ?? null
-        const handle = await createProtoAward(document.createElement('canvas'), awardType, {
-          photoDataUrl: firstPhoto?.rawPhotoUrl,
-          name: reg.childFullName,
-          predicate: awardType === 'E_CERTIFICATE' ? 'Peserta' : 'Juara Umum',
-          nomor: `#${padNumber(reg.participantNumber ?? 0)}`,
-          kategori: reg.category,
-          tema: testEvent?.theme ?? '',
-          usia: reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
-          domisili: reg.domicile ? `Domisili : ${reg.domicile}` : '',
-          tanggal: formatTanggalSertifikat(testEvent?.announcementDate),
-          eventLabel: testEvent ? `Event Ke-${testEvent.eventNumber}` : undefined,
-          layerFonts: draft.layoutConfig?.layerFonts,
-        })
-        let pngDataUrl: string
-        let psdBytes: ArrayBuffer
-        try {
-          pngDataUrl = exportAwardPng(handle)
-          psdBytes = buildAwardPsd(handle)
-        } finally {
-          handle.dispose()
-        }
-        const safeName = registration.childFullName.replace(/[^a-z0-9]+/gi, '-')
-        setPreview(pngDataUrl)
-        downloadDataUrl(pngDataUrl, `uji-${awardType.toLowerCase()}-${safeName}.png`)
-        downloadDataUrl(bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop'), `uji-${awardType.toLowerCase()}-${safeName}.psd`)
-        setStatus(`Uji selesai — unduhan PNG & PSD untuk ${registration.childFullName} sudah dimulai.`)
-        toast('Uji generate selesai — unduhan PNG & PSD dimulai.')
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Gagal menguji generate.')
-        toast('Gagal menguji generate.', 'error')
-      } finally { setBusy(false) }
-      return
-    }
-    // Banner/slide bawaan (Fase 3 Tahap C): uji mesin baru tanpa
-    // master dan tanpa peserta — data event asli.
-    if (isBannerType(type) && frameDesign && designEngine(frameDesign) === 'proto') {
-      const bannerType = type
-      await save()
-      setBusy(true); setStatus('Menguji generate banner/slide...')
-      try {
-        const testEvent = state.events.find((e) => e.id === eventId) ?? null
-        const { rows: bannerRows } = buildRowsDetailed(state, eventId, bannerType)
-        const bannerRow: AssetRow = bannerRows[0] ?? {
-          key: bannerType, title: bannerType, values: { tema_event: testEvent?.theme ?? '' }, photos: [],
-        }
-        const handle = await createProtoBanner(document.createElement('canvas'), bannerType,
-          bannerInputFromRow(bannerType, bannerRow, {
-            event: testEvent, prizes: state.prizes.filter((p) => p.eventId === eventId),
-          }, draft))
-        let pngDataUrl: string
-        let psdBytes: ArrayBuffer
-        try {
-          pngDataUrl = exportBannerPng(handle)
-          psdBytes = buildBannerPsd(handle)
-        } finally {
-          handle.dispose()
-        }
-        const base = `uji-${bannerType.toLowerCase().replace(/_/g, '-')}`
-        setPreview(pngDataUrl)
-        downloadDataUrl(pngDataUrl, `${base}.png`)
-        downloadDataUrl(bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop'), `${base}.psd`)
-        setStatus('Uji banner/slide selesai — unduhan PNG & PSD sudah dimulai.')
-        toast('Uji generate banner/slide selesai — unduhan PNG & PSD dimulai.')
-      } catch (error) {
-        setStatus(error instanceof Error ? error.message : 'Gagal menguji generate banner/slide.')
-        toast('Gagal menguji generate banner/slide.', 'error')
-      } finally { setBusy(false) }
-      return
-    }
-    const key = draft.photopea?.assetKey ?? draft.artworkKey
-    const approved = state.registrations.filter((r) => r.eventId === eventId && isApprovedStatus(r.status))
-    const withPhoto = approved.filter((r) => r.photos.length).length
-    const blocker = testOneBlocker(!!key, approved.length, withPhoto)
-    if (blocker) { toast(blocker, 'error'); return }
-    // Tidak terjangkau: testOneBlocker sudah menolak master kosong — baris
-    // ini hanya penyempitan tipe agar `key` terbaca `string` di bawah.
-    if (!key) return
-    const registration = approved.find((r) => r.photos.length)!
-    await save()
-    setBusy(true); setStatus('Menguji generate 1 peserta (render lokal, tanpa Photopea)...')
-    try {
-      const values: Record<string, string> = {}
-      for (const [token, layer] of Object.entries(mapping)) {
-        if (token === 'foto' || !layer) continue
-        if (token === 'nama_anak') values[layer] = registration.childFullName
-        else if (token === 'nomor_peserta') values[layer] = `#${String(registration.participantNumber ?? 0).padStart(3, '0')}`
-        else if (token === 'kategori') values[layer] = registration.category
-        else if (token === 'predikat_juara') values[layer] = 'Peserta'
-        else if (token === 'tema_event') values[layer] = state.events.find((e) => e.id === eventId)?.theme ?? ''
-        else if (token === 'usia') values[layer] = registration.ageDisplay ? `Usia : ${registration.ageDisplay}` : ''
-        else if (token === 'domisili') values[layer] = registration.domicile ? `Domisili : ${registration.domicile}` : ''
-        else if (token === 'biaya_daftar') values[layer] = formatBiayaRibu(
-          state.events.find((e) => e.id === eventId)?.packages.find((p) => p.id === registration.packageId)?.price
-            ?? registration.finalAmount ?? registration.originalAmount ?? 0,
-        )
-      }
-      if (values.kategori === undefined) values.kategori = registration.category // nomor berkode "001-K"
-      // C3: foto di-resolve dulu lewat proksi getPhoto (mode GAS:
-      // rawPhotoUrl kosong) sebelum dipakai generate uji.
-      const [resolvedReg] = await resolveRegistrationPhotos([registration])
-      const reg = resolvedReg ?? registration
-      const firstPhoto = reg.photos[0]
-      const photoList = photoSlots.length
-        ? photoSlots.map((slot, i) => ({ layerName: mapping[slot] ?? slot, dataUrl: reg.photos[i]?.rawPhotoUrl ?? firstPhoto?.rawPhotoUrl ?? '' }))
-        : mapping.foto && firstPhoto
-          ? [{ layerName: mapping.foto, dataUrl: firstPhoto.rawPhotoUrl }]
-          : []
-      // Satu parse master menghasilkan PNG (dirender lokal) + PSD editable;
-      // keduanya langsung diunduh sebagai bukti uji berhasil sampai download.
-      // §B10: PSD desain upload disintesis Txt2-nya (seperti mesin prototipe).
-      const { psdBytes, pngBytes } = await generateDesign(await loadMasterBytes(key, draft.photopea?.fileName ?? (frameDesign?.custom ? frameDesign.file : undefined)), values, photoList, { fontOverrides: draft.layoutConfig?.layerFonts, ...(designForTemplate(draft)?.custom ? { synthesizeTxt2: true } : {}) })
-      const safeName = registration.childFullName.replace(/[^a-z0-9]+/gi, '-')
-      setPreview(bytesToDataUrl(pngBytes, 'image/png'))
-      downloadDataUrl(bytesToDataUrl(pngBytes, 'image/png'), `uji-${safeName}.png`)
-      downloadDataUrl(bytesToDataUrl(psdBytes, 'image/vnd.adobe.photoshop'), `uji-${safeName}.psd`)
-      setStatus(`Uji selesai — unduhan PNG & PSD untuk ${registration.childFullName} sudah dimulai. Cek folder unduhan perangkat ini.`)
-      toast('Uji generate selesai — unduhan PNG & PSD dimulai.')
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Gagal menguji generate.')
-      toast('Gagal menguji generate.', 'error')
-    } finally { setBusy(false) }
-  }
-
   if (typeof window === 'undefined') {
     return (
       <Card>
-        <SectionTitle title="Pembuat Template Visual" subtitle="15 jenis template · Tambah Template untuk desain baru, Pengaturan untuk mengatur bagian yang berubah" />
+        <SectionTitle title="Template Desain" subtitle="Upload template, atur, edit preview-nya, langsung dipakai" />
         <p className="text-sm text-slate-500">Bagian yang bisa diatur: {PENGATURAN_BAGIAN.map((b) => b.label).join(', ')}. Pratinjau langsung tersedia di browser.</p>
       </Card>
     )
@@ -1572,7 +1322,7 @@ export function Template() {
   return (
     <div className="space-y-2" data-fokus="template-designer">
       <Card dense>
-        <SectionTitle dense title="Pembuat Template Visual" subtitle="15 jenis template · Tambah Template untuk desain baru, Pengaturan untuk mengatur bagian yang berubah" action={
+        <SectionTitle dense title="Template Desain" subtitle="Upload template, atur, edit preview-nya, langsung dipakai" action={
           <div className="flex w-full gap-2">
             <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="min-w-0 flex-1">
               {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
@@ -1766,286 +1516,177 @@ export function Template() {
         )}
       </Card>
 
-      <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0 space-y-2">
-          <Card dense>
-            <div data-fokus="kelola-desain" />
-            <p className="text-sm font-semibold text-slate-700">Desain</p>
-            {deployPending && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-amber-800">Template {deployPending.file} sedang disiapkan di situs (~2 menit). Di perangkat ini sudah bisa dipakai; perangkat lain menunggu sebentar.</p>
-                <Button size="sm" variant="ghost" onClick={() => void checkDeploy()} disabled={checkingDeploy}>{checkingDeploy ? <Loader2 size={14} className="animate-spin" /> : null} Periksa</Button>
-              </div>
-            )}
-            {activeDesign && (
-              <div className="mt-2 rounded-xl border-2 border-emerald-200 bg-emerald-50/60 p-3">
-                <p className="break-words text-[15px] font-bold leading-snug text-slate-800">{activeDesignLabel}</p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  <Badge tone="green">Aktif dipakai</Badge>
-                  {activeDesign.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
-                  {desainRusakIds.includes(activeDesign.id) && <Badge tone="red">Rusak — file tidak ada</Badge>}
+      {/* Preview = editor desain aktif: ketuk gembok/Edit untuk mengubah,
+          Simpan di editor tersimpan di desain ini dan langsung dipakai. */}
+      <Card dense>
+        <div ref={previewRef} className="scroll-mt-2" />
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-700">
+            Preview{activeDesignLabel ? ` — ${activeDesignLabel}` : ''}
+          </p>
+          {activeDesign && (
+            <Button size="sm" onClick={() => void editDesign(activeDesign.id)}>
+              <Pencil size={14} /> Edit
+            </Button>
+          )}
+        </div>
+        <label className="mb-2 block">
+          <span className="text-[11px] font-semibold text-slate-600">Data pratinjau</span>
+          <Select className="mt-1 w-full" value={previewRegId} onChange={(e) => setPreviewRegId(e.target.value)}>
+            <option value="">Data contoh</option>
+            {approvedRegs.map((r) => (
+              <option key={r.id} value={r.id}>{r.childFullName} — #{padNumber(r.participantNumber ?? 0)} ({r.category})</option>
+            ))}
+          </Select>
+        </label>
+        <TemplateMiniEditor
+          title={`${TYPES.find((t) => t.id === type)?.label ?? type}${activeDesignLabel ? ` — ${activeDesignLabel}` : ''}`}
+          loadKey={`${eventId}|${type}|${activeDesign?.id ?? ''}|${draft.photopea?.assetKey ?? ''}|${previewRegId}|${previewAttempt}`}
+          loadPsd={loadTemplateEditorPsd}
+          onSavePsd={saveTemplateEditorPsd}
+          openSignal={editorOpenSignal}
+        />
+        {previewError && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-rose-50 px-2 py-1.5">
+            <p className="min-w-0 flex-1 text-[11px] text-rose-700">{previewError}</p>
+            <Button size="sm" variant="ghost" onClick={() => { setPreviewError(''); setPreviewAttempt((a) => a + 1) }}>Coba lagi</Button>
+          </div>
+        )}
+      </Card>
+
+      {/* Daftar desain bersih: aksi inti saja, sisanya di titik tiga. */}
+      <Card dense>
+        <div data-fokus="kelola-desain" />
+        <p className="text-sm font-semibold text-slate-700">Desain</p>
+        {deployPending && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-amber-800">Template {deployPending.file} sedang disiapkan di situs (~2 menit). Di perangkat ini sudah bisa dipakai; perangkat lain menunggu sebentar.</p>
+            <Button size="sm" variant="ghost" onClick={() => void checkDeploy()} disabled={checkingDeploy}>{checkingDeploy ? <Loader2 size={14} className="animate-spin" /> : null} Periksa</Button>
+          </div>
+        )}
+        <div className="mt-2 space-y-2">
+          {allDesigns.map((d) => {
+            const isActive = d.id === activeDesign?.id
+            const hidden = !!d.custom && (draft.layoutConfig?.hiddenDesigns?.includes(d.id) ?? false)
+            const label = designLabelFor(d, draft.layoutConfig)
+            const thumb = designThumbs[d.id]
+            return (
+              <div key={d.id} className={isActive
+                ? 'rounded-xl border-2 border-emerald-200 bg-emerald-50/60 p-3'
+                : 'rounded-xl border border-slate-200 bg-slate-50 p-3'}>
+                <div className="flex items-start gap-3">
+                  {thumb
+                    ? <img src={thumb} alt={`Preview ${label}`} className="h-16 w-16 shrink-0 rounded-lg border border-slate-200 bg-white object-cover" />
+                    : (
+                      <span aria-hidden="true" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-lg font-black text-brand-700">
+                        {label.trim().charAt(0).toUpperCase() || 'L'}
+                      </span>
+                    )}
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-[15px] font-bold leading-snug text-slate-800">{label}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {isActive && <Badge tone="green">Aktif dipakai</Badge>}
+                      {d.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
+                      {hidden && <Badge tone="slate">Disembunyikan</Badge>}
+                      {desainRusakIds.includes(d.id) && <Badge tone="red">Rusak — file tidak ada</Badge>}
+                    </div>
+                  </div>
+                  <div className="relative shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Menu desain ${label}`}
+                      aria-expanded={menuDesignId === d.id}
+                      onClick={() => setMenuDesignId(menuDesignId === d.id ? null : d.id)}
+                      className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-white"
+                    >
+                      <MoreVertical size={18} />
+                    </button>
+                    {menuDesignId === d.id && (
+                      <div className="absolute right-0 top-11 z-20 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+                        <button type="button" disabled={busy} className="block w-full px-3 py-2.5 text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          onClick={() => { setMenuDesignId(null); setRenameTarget(d.id); setRenameValue(label) }}>
+                          Ganti nama
+                        </button>
+                        {d.custom && (hidden ? (
+                          <button type="button" disabled={busy} className="block w-full px-3 py-2.5 text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                            onClick={() => { setMenuDesignId(null); void restoreDesign(d.id) }}>
+                            Tampilkan lagi
+                          </button>
+                        ) : (
+                          <button type="button" disabled={busy || visibleDesigns.length <= 1} className="block w-full px-3 py-2.5 text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                            onClick={() => { setMenuDesignId(null); void hideDesign(d.id) }}>
+                            Sembunyikan
+                          </button>
+                        ))}
+                        {d.custom && (
+                          <button type="button" disabled={busy} className="flex w-full items-center gap-1.5 px-3 py-2.5 text-left text-[13px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            onClick={() => { setMenuDesignId(null); setDeleteTarget(d.id) }}>
+                            <Trash2 size={14} /> Hapus desain
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                  {activeDesign.custom
-                    ? `${draft.canvasWidth} × ${draft.canvasHeight} px · desain tambahan dari Tambah Template. Atur bagian yang berubah otomatis atau tetap seperti desain di Pengaturan.`
-                    : `${draft.canvasWidth} × ${draft.canvasHeight} px · desain resmi Laksha. Semua bagian mengikuti data peserta/event.`}
-                </p>
-                {renameTarget === activeDesign.id ? (
+                {renameTarget === d.id ? (
                   <div className="mt-2 flex gap-2">
-                    <Input className="min-w-0 flex-1" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder={activeDesign.name} />
-                    <Button size="sm" onClick={() => void renameDesign(activeDesign.id)} disabled={busy}>Simpan</Button>
+                    <Input className="min-w-0 flex-1" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder={d.name} />
+                    <Button size="sm" onClick={() => void renameDesign(d.id)} disabled={busy}>Simpan</Button>
                     <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
                   </div>
                 ) : (
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
-                    <Button size="sm" onClick={() => setPengaturanId(activeDesign.id)}>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {!isActive && !hidden && (
+                      <Button size="sm" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
+                    )}
+                    <Button size="sm" variant="ghost" disabled={busy || hidden} onClick={() => void editDesign(d.id)}>
+                      <Pencil size={14} /> Edit
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPengaturanId(d.id)}>
                       <Settings2 size={14} /> Pengaturan
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(activeDesign.id); setRenameValue(activeDesignLabel) }} disabled={busy}>Ganti nama</Button>
-                    {activeDesign.custom && (
-                      <Button size="sm" variant="ghost" className="col-span-2" onClick={() => setDeleteTarget(activeDesign.id)} disabled={busy}><Trash2 size={14} /> Hapus desain</Button>
-                    )}
                   </div>
                 )}
               </div>
-            )}
-            {allDesigns.filter((d) => d.id !== activeDesign?.id).length > 0 && (
-              <details className="group mt-2">
-                <summary className="flex cursor-pointer list-none select-none items-center gap-1 text-[12px] font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
-                  Desain lain ({allDesigns.filter((d) => d.id !== activeDesign?.id).length})
-                  <ChevronDown size={14} className="text-slate-400 transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="mt-2 space-y-2">
-                  {allDesigns.filter((d) => d.id !== activeDesign?.id).map((d) => {
-                    const hidden = !!d.custom && (draft.layoutConfig?.hiddenDesigns?.includes(d.id) ?? false)
-                    const label = designLabelFor(d, draft.layoutConfig)
-                    return (
-                      <div key={d.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                        <p className="break-words text-sm font-bold leading-snug text-slate-800">{label}</p>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {d.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
-                          {hidden && <Badge tone="slate">Disembunyikan</Badge>}
-                          {desainRusakIds.includes(d.id) && <Badge tone="red">Rusak — file tidak ada</Badge>}
-                        </div>
-                        {renameTarget === d.id ? (
-                          <div className="mt-2 flex gap-2">
-                            <Input className="min-w-0 flex-1" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder={d.name} />
-                            <Button size="sm" onClick={() => void renameDesign(d.id)} disabled={busy}>Simpan</Button>
-                            <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
-                          </div>
-                        ) : (
-                          <div className="mt-2.5 grid grid-cols-2 gap-2">
-                            {!hidden && (
-                              <Button size="sm" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
-                            )}
-                            <Button size="sm" variant="ghost" onClick={() => setPengaturanId(d.id)}>
-                              <Settings2 size={13} /> Pengaturan
-                            </Button>
-                            <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(d.id); setRenameValue(label) }} disabled={busy}>Ganti nama</Button>
-                            {d.custom && (hidden
-                              ? <Button size="sm" variant="ghost" onClick={() => void restoreDesign(d.id)} disabled={busy}>Tampilkan lagi</Button>
-                              : <Button size="sm" variant="ghost" onClick={() => void hideDesign(d.id)} disabled={busy || visibleDesigns.length <= 1}>Sembunyikan</Button>)}
-                            {d.custom && <Button size="sm" variant="ghost" className="col-span-2" onClick={() => setDeleteTarget(d.id)} disabled={busy}><Trash2 size={13} /> Hapus desain</Button>}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </details>
-            )}
-            {allDesigns.length <= 1 && (
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">Baru ada desain resmi. Pakai Tambah Template di atas untuk menambah desain lain.</p>
-            )}
-            {masalahBagian.length > 0 && (
-              <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
-                <p className="text-[12px] font-semibold text-rose-800">Ada bagian yang belum ketemu</p>
-                {masalahBagian.map((m) => <p key={m} className="mt-0.5 text-[11px] leading-relaxed text-rose-700">{m}</p>)}
-                <p className="mt-1 text-[11px] leading-relaxed text-rose-700">Pilih tulisan/gambar di desain yang menjadi bagian itu, lalu simpan.</p>
-                <div className="mt-2 space-y-2">
-                  {tokenEntries.filter((t) => !mapping[t.key]).map((t) => (
-                    <label key={t.key} className="block">
-                      <span className="text-[11px] font-semibold text-slate-600">{t.label}</span>
-                      <Select className="mt-1 w-full" value="" onChange={(e) => changeMap(t.key, e.target.value)}>
-                        <option value="">— pilih dari desain —</option>
-                        {layers.map((layer) => <option key={layer.name} value={layer.name}>{layer.name}{layer.text ? ` "${layer.text.slice(0, 14)}"` : ''}</option>)}
-                      </Select>
-                    </label>
-                  ))}
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => void simpanPerbaikanBagian()} disabled={busy}>Simpan perbaikan</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setMapping(autoMap(layers))}>Cari otomatis lagi</Button>
-                </div>
-              </div>
-            )}
-            {status && <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-[11px] text-brand-800">{status}</p>}
-            <ConfirmDialog
-              open={deleteTarget !== null}
-              title="Hapus desain?"
-              message={deleteTarget ? `Desain "${designLabelFor(designById(type, deleteTarget, draft.layoutConfig) ?? { id: deleteTarget, name: deleteTarget, file: '' }, draft.layoutConfig)}" dihapus dari pilihan template ini. File-nya juga dihapus dari situs bila tidak dipakai template lain.` : ''}
-              confirmLabel="Ya, hapus desain"
-              danger
-              onConfirm={() => { const id = deleteTarget; setDeleteTarget(null); if (id) void deleteDesign(id) }}
-              onClose={() => setDeleteTarget(null)}
-            />
-          </Card>
-
-          <Card dense>
-            <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-700"><Eye size={15} /> Pratinjau Langsung</p>
-            <p className="mb-2 text-[10px] text-slate-500">{hideMasterTools ? 'Dari desain resmi Laksha' : draft.photopea?.assetKey ? 'Dari desain tambahan yang aktif' : 'Pakai Tambah Template untuk desain tambahan'}</p>
-            <label className="mb-2 block">
-              <span className="text-[11px] font-semibold text-slate-600">Data pratinjau</span>
-              <Select className="mt-1 w-full" value={previewRegId} onChange={(e) => setPreviewRegId(e.target.value)}>
-                <option value="">Data contoh</option>
-                {approvedRegs.map((r) => (
-                  <option key={r.id} value={r.id}>{r.childFullName} — #{padNumber(r.participantNumber ?? 0)} ({r.category})</option>
-                ))}
-              </Select>
-            </label>
-            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Data contoh = nilai contoh wajar; pilih peserta untuk melihat data aslinya. Mini editor terbaru di bawah tergembok secara default — buka gemboknya untuk mengedit, Full screen untuk layar penuh.</p>
-            <TemplateMiniEditor
-              title={`${TYPES.find((t) => t.id === type)?.label ?? type}${activeDesignLabel ? ` — ${activeDesignLabel}` : ''}`}
-              loadKey={`${eventId}|${type}|${activeDesign?.id ?? ''}|${draft.photopea?.assetKey ?? ''}|${previewRegId}|${previewAttempt}`}
-              loadPsd={loadTemplateEditorPsd}
-              onSavePsd={saveTemplateEditorPsd}
-            />
-            <p className="mt-1 text-center text-[10px] text-slate-400">Pratinjau memakai editor terbaru versi mini dan tergembok — buka gembok untuk edit, Full screen untuk layar penuh, lalu Simpan ke Laksha — perubahan tersimpan di desain aktif ini sendiri (desain resmi disimpan sebagai varian tambahan sesudah konfirmasi).</p>
-            {allDesigns.length > 1 && activeDesign && (
-              <p className="mt-2 text-[11px] font-semibold text-slate-600">Desain: {activeDesignLabel}</p>
-            )}
-            {preview && previewError && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-rose-50 px-2 py-1.5">
-                <p className="min-w-0 flex-1 text-[11px] text-rose-700">{previewError}</p>
-                <Button size="sm" variant="ghost" onClick={() => { setPreviewError(''); setPreviewAttempt((a) => a + 1) }}>Coba lagi</Button>
-              </div>
-            )}
-            <div className="mt-2"><Badge tone="slate">{draft.canvasWidth} × {draft.canvasHeight}</Badge></div>
-          </Card>
+            )
+          })}
         </div>
-
-        <div className="min-w-0 space-y-2">
-          {!hideMasterTools && (
-            <>
-          <Fold title="Font tulisan" summary={textLayers.length ? `${textLayers.length} tulisan` : 'Belum ada tulisan'}>
-            <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap tulisan — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font asli desain. Tulisan melengkung tetap memakai font desain.</p>
-            {textLayers.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">Belum ada tulisan yang terbaca di desain ini.</p>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {textLayers.map(({ layer, psdFont }) => (
-                  <label key={layer} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{layer}{psdFont ? ` · font desain: ${psdFont}` : ''}</span>
-                    <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[layer] ?? ''} onChange={(e) => setLayerFont(layer, e.target.value)}>
-                      <option value="">{psdFont ? `Font desain (${psdFont})` : 'Font desain bawaan'}</option>
-                      {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
-                    </Select>
-                  </label>
-                ))}
-              </div>
-            )}
-          </Fold>
-            </>
-          )}
-
-          {type === 'WINNER_SINGLE_FRAME' && isProtoActive && (
-            <Fold title="Font per Unit Teks" summary="4 unit teks">
-              <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap unit teks poster — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font default mesin (predikat: Cinzel; nama/judul: EB Garamond; subjudul: Montserrat).</p>
-              <div className="mt-3 space-y-2">
-                {([
-                  ['nama_anak', 'Nama pemenang'],
-                  ['predikat_juara', 'Predikat melengkung'],
-                  ['judul', 'Judul Laksha Tuah'],
-                  ['subjudul', 'Subjudul'],
-                ] as const).map(([unit, label]) => (
-                  <label key={unit} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{label}</span>
-                    <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[unit] ?? ''} onChange={(e) => setLayerFont(unit, e.target.value)}>
-                      <option value="">Font default mesin</option>
-                      {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
-                    </Select>
-                  </label>
-                ))}
-              </div>
-            </Fold>
-          )}
-
-          {type === 'PARTICIPANT_FRAME' && (
-            <Fold title="Font per Unit Teks" summary="5 unit teks">
-              <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap unit teks frame — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font default mesin (judul/pita: Playfair Display; nama/nomor/keterangan: Montserrat).</p>
-              <div className="mt-3 space-y-2">
-                {([
-                  ['name', 'Nama peserta'],
-                  ['sub', 'Nomor peserta'],
-                  ['title', 'Judul'],
-                  ['titleSub', 'Subjudul'],
-                  ['bandText', 'Teks pita'],
-                ] as const).map(([unit, label]) => (
-                  <label key={unit} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{label}</span>
-                    <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[unit] ?? ''} onChange={(e) => setLayerFont(unit, e.target.value)}>
-                      <option value="">Font default mesin</option>
-                      {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
-                    </Select>
-                  </label>
-                ))}
-              </div>
-            </Fold>
-          )}
-
-          {isAwardType(type) && isProtoActive && (
-            <Fold title="Font per Unit Teks" summary={`${awardTextUnits(type).length} unit teks`}>
-              <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap unit teks — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font default mesin (Cinzel/EB Garamond/Montserrat/Dancing Script).</p>
-              <div className="mt-3 space-y-2">
-                {awardTextUnits(type).map((unit) => (
-                  <label key={unit} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{unit.replace(/_/g, ' ')}</span>
-                    <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[unit] ?? ''} onChange={(e) => setLayerFont(unit, e.target.value)}>
-                      <option value="">Font default mesin</option>
-                      {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
-                    </Select>
-                  </label>
-                ))}
-              </div>
-            </Fold>
-          )}
-
-          {isGridType(type) && isProtoActive && (
-            <Fold title="Font per Unit Teks" summary={`${gridTextUnits(type).length} unit teks`}>
-              <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap unit teks grid — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font default mesin (judul/label: Cinzel; tema: EB Garamond; subjudul: Montserrat).</p>
-              <div className="mt-3 space-y-2">
-                {gridTextUnits(type).map((unit) => (
-                  <label key={unit} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{unit.replace(/_/g, ' ')}</span>
-                    <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[unit] ?? ''} onChange={(e) => setLayerFont(unit, e.target.value)}>
-                      <option value="">Font default mesin</option>
-                      {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
-                    </Select>
-                  </label>
-                ))}
-              </div>
-            </Fold>
-          )}
-
-          {isBannerType(type) && isProtoActive && (
-            <Fold title="Font per Unit Teks" summary={`${bannerTextUnits(type).length} unit teks`}>
-              <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap unit teks — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font default mesin (Cinzel/EB Garamond/Montserrat/Dancing Script).</p>
-              <div className="mt-3 space-y-2">
-                {bannerTextUnits(type).map((unit) => (
-                  <label key={unit} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{unit.replace(/_/g, ' ')}</span>
-                    <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[unit] ?? ''} onChange={(e) => setLayerFont(unit, e.target.value)}>
-                      <option value="">Font default mesin</option>
-                      {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
-                    </Select>
-                  </label>
-                ))}
-              </div>
-            </Fold>
-          )}
-
-        </div>
-      </div>
+        {allDesigns.length <= 1 && (
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-500">Baru ada desain resmi. Pakai Tambah Template di atas untuk menambah desain lain.</p>
+        )}
+        {masalahBagian.length > 0 && (
+          <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
+            <p className="text-[12px] font-semibold text-rose-800">Ada bagian yang belum ketemu</p>
+            {masalahBagian.map((m) => <p key={m} className="mt-0.5 text-[11px] leading-relaxed text-rose-700">{m}</p>)}
+            <p className="mt-1 text-[11px] leading-relaxed text-rose-700">Pilih tulisan/gambar di desain yang menjadi bagian itu, lalu simpan.</p>
+            <div className="mt-2 space-y-2">
+              {tokenEntries.filter((t) => !mapping[t.key]).map((t) => (
+                <label key={t.key} className="block">
+                  <span className="text-[11px] font-semibold text-slate-600">{t.label}</span>
+                  <Select className="mt-1 w-full" value="" onChange={(e) => changeMap(t.key, e.target.value)}>
+                    <option value="">— pilih dari desain —</option>
+                    {layers.map((layer) => <option key={layer.name} value={layer.name}>{layer.name}{layer.text ? ` "${layer.text.slice(0, 14)}"` : ''}</option>)}
+                  </Select>
+                </label>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => void simpanPerbaikanBagian()} disabled={busy}>Simpan perbaikan</Button>
+              <Button size="sm" variant="ghost" onClick={() => setMapping(autoMap(layers))}>Cari otomatis lagi</Button>
+            </div>
+          </div>
+        )}
+        {status && <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-[11px] text-brand-800">{status}</p>}
+        <ConfirmDialog
+          open={deleteTarget !== null}
+          title="Hapus desain?"
+          message={deleteTarget ? `Desain "${designLabelFor(designById(type, deleteTarget, draft.layoutConfig) ?? { id: deleteTarget, name: deleteTarget, file: '' }, draft.layoutConfig)}" dihapus dari pilihan template ini. File-nya juga dihapus dari situs bila tidak dipakai template lain.` : ''}
+          confirmLabel="Ya, hapus desain"
+          danger
+          onConfirm={() => { const id = deleteTarget; setDeleteTarget(null); if (id) void deleteDesign(id) }}
+          onClose={() => setDeleteTarget(null)}
+        />
+      </Card>
 
       {/* Panel Pengaturan per desain: bahasa awam, satu layar HP. */}
       <Modal
@@ -2108,36 +1749,29 @@ export function Template() {
                   </div>
                 )
               })}
-              <p className="text-[10px] leading-relaxed text-slate-400">
-                Font tulisan diatur di lipatan Font tulisan / halaman <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>.
-              </p>
+              {pengaturanDesign.id === activeDesign?.id && fontUnits.length > 0 && (
+                <div className="rounded-lg bg-slate-50 px-2.5 py-2">
+                  <p className="text-[12px] font-semibold text-slate-700">Font tulisan</p>
+                  <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">Kosong = font asli desain. Pilihan langsung tersimpan.</p>
+                  <div className="mt-2 space-y-2">
+                    {fontUnits.map(({ unit, label, psdFont }) => (
+                      <label key={unit} className="block">
+                        <span className="text-[11px] font-semibold text-slate-600">{label}{psdFont ? ` · font desain: ${psdFont}` : ''}</span>
+                        <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[unit] ?? ''} onChange={(e) => setLayerFont(unit, e.target.value)}>
+                          <option value="">{psdFont ? `Font desain (${psdFont})` : 'Font desain bawaan'}</option>
+                          {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
+                        </Select>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
               <Button className="w-full" onClick={() => setPengaturanId(null)}>Selesai</Button>
             </div>
           )
         })()}
       </Modal>
 
-      {/* Ruang gulir di bawah konten (≥ tinggi bar aksi + safe-area):
-          bar aksi menempel (sticky bottom-0) sehingga tanpa ruang ini
-          bagian bawah konten terakhir — mis. bawah Pratinjau Langsung — tetap
-          tertutup bar saat preview selesai dirender setelah scroll
-          (placeholder h-32 tumbuh jadi gambar 224px). Dengan ruang ini,
-          scroll mentok menempatkan konten terakhir jelas di atas bar. */}
-      <div aria-hidden="true" className="h-[calc(4rem+env(safe-area-inset-bottom,0px))]" />
-
-      {/* Bar aksi menempel di bawah area konten: tombol utama selalu
-          terjangkau tanpa scroll ke ujung halaman. Bar ini sticky di dalam
-          <main> (tepat di atas nav bawah), bukan fixed di viewport, jadi
-          tidak pernah menutupi nav; konten tetap bisa di-scroll sampai
-          terlihat semua. */}
-      <div data-testid="template-actionbar" className="sticky bottom-0 z-10 -mx-2.5 border-t border-[var(--line)] bg-white/95 px-2.5 py-2 shadow-[0_-4px_16px_rgba(94,20,46,0.08)] backdrop-blur md:-mx-6 md:px-6">
-        <div className="flex gap-2">
-          {/* Desain bawaan resmi: tanpa master — tombol aktif selalu;
-              desain upload tetap butuh master terpasang. */}
-          <Button variant="ghost" onClick={save} disabled={!hideMasterTools && !draft.photopea?.assetKey}><Save size={16} /> Simpan Template</Button>
-          <Button className="min-w-0 flex-1" onClick={testOne} disabled={busy || (!hideMasterTools && !draft.photopea?.assetKey)}><Eye size={14} /> Simpan, Uji & Unduh 1 Peserta</Button>
-        </div>
-      </div>
     </div>
   )
 }

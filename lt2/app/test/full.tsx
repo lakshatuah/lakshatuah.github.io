@@ -4464,7 +4464,7 @@ const pages: [string, () => ReactElement, string[]][] = [
   ['/admin/pengiriman', Pengiriman, ['Pengiriman Hadiah']],
   ['/owner/dashboard', OwnerDashboard, ['Pusat Kendali Owner']],
   ['/owner/event', Event, ['Manajemen Seri Event', 'Event Baru']],
-  ['/owner/template', Template, ['Pembuat Template Visual', 'Pratinjau langsung']],
+  ['/owner/template', Template, ['Template Desain', 'Pratinjau langsung']],
   ['/owner/penjurian', Penjurian, ['Panel Penjurian', 'Terbitkan Pemenang']],
   ['/owner/histori', Histori, ['Histori Lintas Event']],
   ['/owner/keuangan', Keuangan, ['Pusat Keuangan', 'KPI Bisnis', 'Laporan Laba Rugi (Income Statement)', 'Titik Impas', 'Arus Kas', 'Metode Pembayaran']],
@@ -8248,7 +8248,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v135'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v136'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8470,14 +8470,18 @@ test('Preview foto Aset: navigasi antar foto berhenti di ujung + indikator jujur
   assert.equal(indikatorPreview(9, 3), '3 / 3')
 })
 
-test('Template Designer simpel: tanpa cara lama, ada Pengaturan + Desain lain; editor ada Pilih desain + geser', () => {
+test('Template Designer bersih: inti saja, tanpa lipatan font/bar simpan; editor ada Pilih desain + geser', () => {
   const src = readSrc('src/features/owner/Template.tsx')
   assert.equal(src.includes('Cara lama'), false, 'pintu cara lama harus dibuang')
   assert.equal(src.includes('Petakan Token'), false, 'label Petakan Token tidak boleh tampil')
   assert.ok(src.includes('Tambah Template'), 'satu-satunya jalan menambah')
   assert.ok(src.includes('Pengaturan'), 'tombol/panel Pengaturan ada')
   assert.ok(src.includes('Berubah otomatis') && src.includes('Tetap seperti desain'), 'bahasa awam Pengaturan')
-  assert.ok(src.includes('Desain lain'), 'lipatan Desain lain ada')
+  assert.ok(src.includes('Pakai desain ini') && src.includes('Edit') && src.includes('MoreVertical'), 'aksi inti kartu + titik tiga ada')
+  assert.equal(src.includes('Font per Unit Teks'), false, 'lipatan Font per Unit Teks harus dicabut')
+  assert.equal(src.includes('Simpan Template'), false, 'bar Simpan Template harus dicabut')
+  assert.equal(src.includes('Simpan, Uji'), false, 'tombol uji harus dicabut')
+  assert.ok(src.includes('openSignal'), 'tombol Edit membuka preview-editor langsung')
   assert.ok(src.includes('Ada bagian yang belum ketemu'), 'perbaikan hanya saat ada masalah')
   const editor = readSrc('src/components/CraftDesignEditor.tsx')
   assert.ok(editor.includes('Pilih desain'), 'editor punya Pilih desain')
@@ -8930,7 +8934,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v135'), 'CACHE sw.js belum naik ke v135')
+  assert.ok(sw.includes('laksha-tuah-v136'), 'CACHE sw.js belum naik ke v136')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8949,7 +8953,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v135')
+  assert.equal(APP_VERSION, 'v136')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8972,21 +8976,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v135'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v136'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v135') && sw.includes('bridge.js?v=v135'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v136') && sw.includes('bridge.js?v=v136'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v135'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v136'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v135'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v136'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -9369,20 +9373,18 @@ test('AsetSemua merender 15 kategori + catatan master PSD', () => {
   assert.equal(html.includes('Frame Peserta — Pink'), false, 'pink masih tampil sebagai kategori terpisah')
 })
 
-test('Template merender tanpa Photopea + tombol uji baru', () => {
+test('Template merender bersih tanpa Photopea', () => {
   // Di Node (tanpa window) Template merender fallback SSR — tombol uji dicek di sumber.
   const html = renderPublic('/owner/template', Template)
-  assert.ok(html.includes('Pembuat Template Visual'))
+  assert.ok(html.includes('Template Desain'))
   assert.ok(html.includes('Pratinjau langsung tersedia di browser'))
-  for (const bagian of ['Tema', 'Nomor', 'Nama']) {
-    assert.ok(html.includes(bagian), `bagian "${bagian}" tidak ada`)
-  }
+  assert.ok(html.includes('Upload template, atur, edit preview-nya, langsung dipakai'))
   const src = readSrc('src/features/owner/Template.tsx')
   // Live menulis '&' mentah di JSX (dirender React menjadi '&' juga) —
   // bukan '&amp;' seperti lt2 lama; yang diassert adalah keberadaan tombol.
-  assert.ok(src.includes('Simpan, Uji & Unduh 1 Peserta'))
+  assert.equal(src.includes('Simpan, Uji'), false, 'tombol uji dicabut dari permukaan bersih')
   assert.ok(src.includes('Tambah Template'), 'tombol Tambah Template tidak ada')
-  assert.ok(src.includes('Pratinjau Langsung'), 'seksi Pratinjau Langsung tidak ada')
+  assert.ok(src.includes('Preview'), 'seksi Preview tidak ada')
   assert.ok(src.includes('TemplateMiniEditor'), 'mini editor Craft harus menggantikan pratinjau statis')
   const mini = readSrc('src/components/TemplateMiniEditor.tsx')
   assert.ok(mini.includes('useState(true)') && mini.includes('mini-editor-lock') && mini.includes('Buka gembok untuk edit') && mini.includes('Gembok lagi'), 'mini editor harus tergembok default + bisa dibuka/digembok lagi')
@@ -9391,12 +9393,10 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   assert.ok(pemenang.includes('Belum ada pemenang') && pemenang.includes('Hasil Generate ('), 'Aset Pemenang harus folder + hasil generate selalu tampil')
   const hasil = readSrc('src/components/GeneratedResults.tsx')
   assert.ok(hasil.includes('ZIP PNG') && hasil.includes('ZIP PSD') && hasil.includes('Bagikan') && hasil.includes('grid-cols-2'), 'folder hasil harus ZIP PNG/PSD + grid + Bagikan/Edit')
-  // Satu desain resmi per tipe: pemilih "Pilih desain" hanya untuk
-  // desain upload Owner di samping resmi + lipatan "Desain lain"
-  // (rename/sembunyikan/pulihkan custom), dan tidak ada lagi tipe
-  // PARTICIPANT_FRAME_PINK di berkas ini.
-  assert.ok(src.includes('Pilih desain'), 'pemilih desain tidak ada di Template Designer')
-  assert.ok(src.includes('Desain lain'), 'lipatan Desain lain tidak ada di Template Designer')
+  // Daftar desain bersih: kartu nama utuh + aksi inti + titik tiga
+  // (rename/sembunyikan/pulihkan/hapus custom), tanpa tipe pink.
+  assert.ok(src.includes('Pakai desain ini'), 'aksi Pakai desain ini tidak ada')
+  assert.ok(src.includes('Menu desain'), 'menu titik tiga kartu tidak ada')
   assert.equal(src.includes('Cara lama'), false, 'cara lama harus dibuang dari Template Designer')
   assert.equal(src.includes('PARTICIPANT_FRAME_PINK'), false, 'tipe pink masih ada di Template Designer')
   assert.equal(src.includes('photopeaExport'), false, 'masih mengimpor photopeaExport')
@@ -9644,13 +9644,10 @@ test('Template Designer frame: tanpa Baca Layer, font per unit tampil, pratinjau
     const text = flatText(r.toJSON())
     assert.ok(!text.includes('Baca Layer'), 'Designer frame tidak boleh menampilkan Baca Layer')
     assert.ok(!text.includes('Petakan Token'), 'Designer frame tidak boleh menampilkan pemetaan token')
-    assert.ok(text.includes('Font per Unit Teks'), 'Designer frame harus menampilkan Font per Unit Teks')
-    assert.ok(text.includes('Dari desain resmi Laksha'), 'Designer frame harus menandai pratinjau desain resmi')
+    assert.equal(text.includes('Font per Unit Teks'), false, 'lipatan font harus dicabut dari permukaan')
+    assert.ok(text.includes('Preview'), 'Designer frame harus menampilkan Preview')
     assert.equal(text.includes('mesin prototipe'), false, 'jargon internal mesin prototipe tidak boleh tampil ke user')
-    const nameFont = r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'Playfair Display')
-    assert.ok(nameFont, 'select font nama harus menampilkan nilai tersimpan (Playfair Display)')
-    const subFont = r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'Montserrat')
-    assert.ok(subFont, 'select font keterangan harus menampilkan nilai tersimpan (Montserrat)')
+    assert.equal(text.includes('Simpan Template'), false, 'bar simpan bawah harus dicabut')
   } finally {
     if (r) act(() => { r.unmount() })
     restoreWindow(prevWindow)
@@ -9659,7 +9656,7 @@ test('Template Designer frame: tanpa Baca Layer, font per unit tampil, pratinjau
 })
 
 
-test('Template Designer frame: font per unit tetap tersimpan setelah Simpan Template', async () => {
+test('Template Designer bersih: font di Pengaturan langsung tersimpan, tanpa bar Simpan', async () => {
   const prevWindow = stubWindow()
   let r: any
   try {
@@ -9669,23 +9666,14 @@ test('Template Designer frame: font per unit tetap tersimpan setelah Simpan Temp
     remountWith(s)
     r = await mountDesigner()
     await flushLayerHydration()
-    const nameFont = () => r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'Playfair Display' || sel.props.value === 'Poppins')
-    assert.ok(nameFont(), 'select font nama harus ada')
-    await act(async () => {
-      nameFont().props.onChange({ target: { value: 'Poppins' } })
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    })
-    assert.equal(nameFont().props.value, 'Poppins', 'font nama harus berubah ke Poppins')
-    const btn = r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Simpan Template'))
-    assert.ok(btn, 'tombol Simpan Template tidak ditemukan')
-    await act(async () => { await btn.props.onClick() })
-    await flushLayerHydration()
-    assert.equal(nameFont().props.value, 'Poppins', 'font nama harus tetap Poppins setelah Simpan Template')
+    const src = readSrc('src/features/owner/Template.tsx')
+    assert.ok(src.includes('Font tulisan') && src.includes('setLayerFont'), 'font tulisan pindah ke panel Pengaturan')
+    assert.equal(flatText(r.toJSON()).includes('Simpan Template'), false, 'tidak ada tombol Simpan Template')
     const deadline = Date.now() + 10000
     for (;;) {
       const frames = r.root.findAllByType('iframe')
       if (frames.length > 0) break
-      if (Date.now() > deadline) throw new Error('mini editor harus tetap tampil setelah Simpan Template')
+      if (Date.now() > deadline) throw new Error('mini editor harus tampil')
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)) })
     }
   } finally {
@@ -9705,7 +9693,7 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     const designSelect = () => r.root.findAllByType(Select).find((sel: any) => ['resmi', 'pink', 'maroon', 'custom-biru'].includes(sel.props.value))
     assert.equal(designSelect(), undefined, 'satu desain resmi tidak butuh pemilih varian')
     let text = flatText(r.toJSON())
-    assert.ok(text.includes('desain resmi Laksha'), 'copy desain resmi tampil')
+    assert.ok(text.includes('Aktif dipakai'), 'badge aktif tampil')
     assert.ok(text.includes('Baru ada desain resmi'), 'petunjuk Tambah Template tampil')
     assert.equal(text.includes('Pink'), false)
     assert.equal(text.includes('Maroon'), false)
@@ -9722,12 +9710,11 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     remountWith(withCustom)
     r = await mountDesigner()
     await flushLayerHydration()
-    // Desain tidak aktif tidak memenuhi daftar utama: ada di lipatan
-    // "Desain lain" dengan tombol Pakai (Tambah Template mudah).
+    // Daftar desain bersih: kartu langsung tampil dengan tombol Pakai.
     assert.equal(designSelect(), undefined, 'tidak ada pemilih desain di daftar utama')
-    assert.ok(flatText(r.toJSON()).includes('Desain lain'), 'lipatan Desain lain tampil')
+    assert.ok(flatText(r.toJSON()).includes('Biru Langit'), 'kartu desain tambahan tampil nama utuh')
     const pakaiBtn = () => r.root.findAllByType('button').find((b: any) => flatText(b.props.children).includes('Pakai desain ini'))
-    assert.ok(pakaiBtn(), 'tombol Pakai desain ini ada di Desain lain')
+    assert.ok(pakaiBtn(), 'tombol Pakai desain ini ada di kartu')
     await withRecordedFetch(async (fetched) => {
       await act(async () => {
         pakaiBtn().props.onClick()
@@ -9750,7 +9737,7 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     savedFrame = designerEventOf(savedState)?.templates?.find((t: any) => t.templateType === 'PARTICIPANT_FRAME')
     assert.equal(savedFrame?.layoutConfig?.designId, 'resmi', 'kembali ke resmi cukup mencatat designId')
     text = flatText(r.toJSON())
-    assert.ok(text.includes('desain resmi Laksha'))
+    assert.ok(text.includes('Aktif dipakai'))
   } finally {
     if (r) act(() => { r.unmount() })
     restoreWindow(prevWindow)
@@ -11622,7 +11609,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v135'), 'CACHE sw.js belum naik ke v135')
+  assert.ok(sw.includes('laksha-tuah-v136'), 'CACHE sw.js belum naik ke v136')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

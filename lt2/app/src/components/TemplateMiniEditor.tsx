@@ -31,11 +31,13 @@ export interface TemplateEditorPayload {
  * bar atas mengunci lagi. Ganti jenis/desain/data pratinjau (loadKey
  * berubah) mengunci ulang.
  */
-export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
+export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd, openSignal = 0 }: {
   title: string
   loadKey: string
   loadPsd: () => Promise<TemplateEditorPayload>
   onSavePsd: (psdBytes: ArrayBuffer) => Promise<void>
+  /** Naik = buka gembok + fullscreen (tombol Edit di kartu desain). */
+  openSignal?: number
 }) {
   const [full, setFull] = useState(false)
   const [locked, setLocked] = useState(true)
@@ -149,6 +151,14 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     })
     return () => { cancelled = true }
   }, [loadKey])
+
+  const openSignalRef = useRef(openSignal)
+  useEffect(() => {
+    if (openSignal === openSignalRef.current) return
+    openSignalRef.current = openSignal
+    setLocked(false)
+    setFull(true)
+  }, [openSignal])
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
