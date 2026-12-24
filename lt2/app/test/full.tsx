@@ -8822,17 +8822,19 @@ test('buildRows PARTICIPANT_FRAME mengisi usia/domisili/biaya_daftar dari data p
   assert.equal(daffaRow.values.biaya_daftar, '50rbu')
 })
 
-test('preview Template mengisi usia/domisili/biaya_daftar (label generik / data asli)', () => {
+test('preview Template mengisi usia/domisili/biaya_daftar (contoh wajar / data asli)', () => {
   const state = demoState()
   const event3 = state.events.find((e) => e.id === 3)!
-  const generic = buildPreviewData(state.registrations, 3, 'Bebas', '')
-  assert.equal(generic.data.usia, 'Usia')
-  assert.equal(generic.data.domisili, 'Domisili')
-  assert.equal(generic.data.biaya_daftar, 'Biaya Daftar')
+  const generic = buildPreviewData(state.registrations, 3, 'Bebas', '', event3.packages)
+  // Contoh wajar seperti peserta asli — bukan label token mentah yang
+  // membuat mini editor menampilkan "Usia: Usia" (2026-12-24).
+  assert.equal(generic.data.usia, 'Usia: 5 tahun 6 bulan')
+  assert.equal(generic.data.domisili, 'Domisili: Kota Contoh')
+  assert.equal(generic.data.biaya_daftar, '20rbu')
   const daffa = state.registrations.find((r) => r.childFullName === 'Daffa Rizky')!
   const picked = buildPreviewData(state.registrations, 3, 'Bebas', daffa.id, event3.packages)
-  assert.equal(picked.data.usia, `Usia : ${daffa.ageDisplay}`)
-  assert.equal(picked.data.domisili, 'Domisili : Yogyakarta')
+  assert.equal(picked.data.usia, `Usia: ${daffa.ageDisplay}`)
+  assert.equal(picked.data.domisili, 'Domisili: Yogyakarta')
   assert.equal(picked.data.biaya_daftar, '50rbu')
 })
 
@@ -8883,7 +8885,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v122'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v124'), 'CACHE sw.js belum naik ke v124')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9312,13 +9314,13 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   assert.equal(src.includes('master-fresh-v5.6'), false, 'master v5.6 tidak boleh dipakai')
 })
 
-test('preview Template default memakai label generik, bukan nama contoh', () => {
+test('preview Template default memakai nilai contoh wajar, bukan label token', () => {
   const state = demoState()
   const { data, orderedRegistrations } = buildPreviewData(state.registrations, 3, 'Bebas', '')
   assert.equal(data.nama_anak, 'Nama Anak')
-  assert.equal(data.nomor_peserta, 'Nomor Peserta')
-  assert.equal(data.kategori, 'Kategori')
-  assert.equal(data.predikat_juara, 'Predikat Juara')
+  assert.equal(data.nomor_peserta, '#001')
+  assert.equal(data.kategori, 'KIDS')
+  assert.equal(data.predikat_juara, 'Best of the Best')
   assert.equal(data.tema_event, 'Bebas')
   assert.equal(JSON.stringify(data).includes('Cinta Aulia'), false, 'preview masih memakai nama contoh orang')
   // Hanya peserta approved event 3 (Cinta, Daffa, Gita) — PENDING_VERIFY tidak ikut.
@@ -9332,20 +9334,20 @@ test('preview Template dengan peserta dipilih memakai data asli peserta itu', ()
   assert.equal(data.nama_anak, 'Daffa Rizky')
   assert.equal(data.nomor_peserta, '#002')
   assert.equal(data.kategori, 'KIDS')
-  assert.equal(data.predikat_juara, 'Predikat Juara')
+  assert.equal(data.predikat_juara, 'Best of the Best')
   assert.equal(orderedRegistrations[0].id, daffa.id, 'foto peserta terpilih harus didahulukan')
   assert.equal(orderedRegistrations.length, 3)
-  // Id peserta yang tidak ada / bukan approved → kembali ke label generik.
+  // Id peserta yang tidak ada / bukan approved → kembali ke contoh wajar.
   const fallback = buildPreviewData(state.registrations, 3, 'Bebas', 'reg_tidak_ada')
   assert.equal(fallback.data.nama_anak, 'Nama Anak')
-  assert.equal(fallback.data.nomor_peserta, 'Nomor Peserta')
+  assert.equal(fallback.data.nomor_peserta, '#001')
 })
 
 test('Template Designer menyediakan pilihan data preview peserta terdaftar', () => {
   const src = readSrc('src/features/owner/Template.tsx')
   assert.equal(src.includes("nama_anak: 'Cinta Aulia'"), false, 'masih ada nama contoh hardcoded di preview')
   assert.ok(src.includes('Data pratinjau'), 'kontrol "Data pratinjau" tidak ada')
-  assert.ok(src.includes('Label contoh'), 'opsi "Label contoh" tidak ada')
+  assert.ok(src.includes('Data contoh'), 'opsi "Data contoh" tidak ada')
   assert.ok(src.includes('buildPreviewData'), 'preview tidak memakai buildPreviewData')
   assert.ok(src.includes('previewRegId'), 'efek preview tidak bergantung pada pilihan peserta')
 })
@@ -11501,7 +11503,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v122'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v124'), 'CACHE sw.js belum naik ke v124')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13041,3 +13043,18 @@ test('audit 2026-12-14: wizard Google aktif, toast dedupe, homeConfig server', (
 ====================================`)
   if (failed > 0) process.exit(1)
 })()
+
+
+test('mini editor contoh: perlakuan sama generate + font terjaga (2026-12-24)', () => {
+  const tpl = readSrc('src/features/owner/Template.tsx')
+  assert.ok(tpl.includes('participantFromRow(previewRow)'), 'mini editor tidak memakai participantFromRow generate')
+  assert.ok(tpl.includes('Foto peserta'), 'placeholder foto contoh tidak berlabel jelas')
+  assert.equal(tpl.includes('>SAMPLE</text>'), false, 'placeholder SAMPLE marun masih ada')
+  const mini = readSrc('src/components/TemplateMiniEditor.tsx')
+  assert.ok(mini.includes('laksha:fontWarning'), 'mini editor tidak menampilkan peringatan font')
+  const bridge = readSrc('public/craft/v1/assets/bridge.js')
+  assert.ok(bridge.includes('laksha:fontWarning'), 'bridge tidak melaporkan font belum termuat')
+  assert.ok(bridge.includes('loadingdone'), 'bridge tidak menerapkan ulang sesudah font tiba')
+  const sw = readSrc('public/sw.js')
+  assert.ok(sw.includes('Yellowtail-Regular.woff2'), 'Yellowtail belum masuk precache Craft SW')
+})

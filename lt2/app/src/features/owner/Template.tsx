@@ -31,7 +31,7 @@ import { bannerTextUnits, isBannerType } from '../../lib/protoEngine/bannerDesig
 import { GRID_DEFS, gridTextUnits, isGridType } from '../../lib/protoEngine/gridDesign'
 import { defaultLayout } from '../../data/seed'
 import { TemplateMiniEditor, type TemplateEditorPayload } from '../../components/TemplateMiniEditor'
-import { tokenMapFromMapping } from '../../lib/craftEngine'
+import { participantFromRow, tokenMapFromMapping } from '../../lib/craftEngine'
 import type { CustomDesign, EventPackage, EventTemplate, Registration, RegistrationPhoto, TextKey } from '../../types'
 
 /** Batas upload master PSD (§B10) — sama dengan batas backend (MAX_MASTER_BYTES). */
@@ -76,7 +76,9 @@ const TOKENS: { key: TextKey | 'foto'; label: string }[] = [
   { key: 'biaya_daftar', label: 'Biaya Daftar' },
 ]
 
-const SAMPLE_PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><rect width="400" height="500" fill="#652d3f"/><circle cx="200" cy="200" r="80" fill="#ddb45f"/><text x="200" y="400" font-family="Arial" font-size="28" fill="white" text-anchor="middle">SAMPLE</text></svg>')}`
+// Placeholder foto contoh netral (bukan marun SAMPLE yang disangka hasil
+// rusak): siluet lembut + label jelas "Foto peserta".
+const SAMPLE_PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="#e9f2ec"/><circle cx="400" cy="380" r="150" fill="#cfe3d6"/><path d="M180 1000c30-190 130-280 220-280s190 90 220 280z" fill="#cfe3d6"/><text x="400" y="900" font-family="Arial" font-size="54" font-weight="bold" fill="#14532d" text-anchor="middle">Foto peserta</text></svg>')}`
 
 const dims: Partial<Record<EventTemplate['templateType'], [number, number]>> = {
   // Frame Peserta resmi v14: kanvas persegi 1254×1254. Tujuh jenis
@@ -145,26 +147,28 @@ export const testOneBlocker = (hasMaster: boolean, approvedCount: number, withPh
   return null
 }
 
-/** Label generik untuk Pratinjau Langsung — jelas-jelas bukan nama orang, supaya
- *  preview template tidak disangka menampilkan data peserta sungguhan
- *  (sebelumnya memakai nama contoh "Cinta Aulia"). */
-export const PREVIEW_LABELS: Record<string, string> = {
+/** Nilai contoh Pratinjau Langsung/mini editor: WAJAR seperti data peserta
+ *  asli (nomor #001, usia/domisili berprefix tunggal, biaya format master),
+ *  BUKAN label token mentah ("Nomor Peserta", "Usia") — label mentah membuat
+ *  editor menampilkan "Usia: Usia", nomor kepotong di lingkaran, dan desain
+ *  terlihat rusak padahal generate admin benar (screenshot user 2026-12-24).
+ *  Nama tetap generik "Nama Anak" supaya tidak disangka peserta sungguhan. */
+export const PREVIEW_SAMPLE: Record<string, string> = {
   nama_anak: 'Nama Anak',
-  nomor_peserta: 'Nomor Peserta',
-  kategori: 'Kategori',
-  predikat_juara: 'Predikat Juara',
-  usia: 'Usia',
-  domisili: 'Domisili',
-  biaya_daftar: 'Biaya Daftar',
+  nomor_peserta: '#001',
+  kategori: 'KIDS',
+  predikat_juara: 'Best of the Best',
+  usia: 'Usia: 5 tahun 6 bulan',
+  domisili: 'Domisili: Kota Contoh',
+  biaya_daftar: '20rbu',
 }
 
 /** Data teks + urutan pendaftar untuk Pratinjau Langsung Pembuat Template.
- *  Mode default (selectedRegistrationId kosong): teks generik dari
- *  PREVIEW_LABELS. Bila peserta dipilih: nama, nomor (format #NNN), dan
+ *  Mode default (selectedRegistrationId kosong): nilai contoh wajar dari
+ *  PREVIEW_SAMPLE. Bila peserta dipilih: nama, nomor (format #NNN), dan
  *  kategori memakai data asli peserta itu; foto-fotonya didahulukan.
- *  Predikat sengaja selalu label generik — peserta terdaftar belum tentu
- *  pemenang, jadi tidak ada predikat asli yang bisa dipakai di preview;
- *  predikat asli baru muncul saat generate pemenang (testOne / Aset). */
+ *  Predikat sengaja selalu contoh "Best of the Best" — peserta terdaftar
+ *  belum tentu pemenang; predikat asli baru muncul saat generate pemenang. */
 export const buildPreviewData = (
   registrations: Registration[],
   eventId: number,
@@ -180,18 +184,20 @@ export const buildPreviewData = (
   // Biaya daftar peserta terpilih = harga paketnya (format master: "20rbu").
   const selectedFee = selected
     ? (packages.find((p) => p.id === selected.packageId)?.price ?? selected.finalAmount ?? selected.originalAmount ?? 0)
-    : 0
+    : (packages.length ? Math.min(...packages.map((p) => p.price)) : 20000)
   const data: Record<string, string> = {
-    nama_anak: selected?.childFullName ?? PREVIEW_LABELS.nama_anak,
-    nomor_peserta: selected ? `#${padNumber(selected.participantNumber ?? 0)}` : PREVIEW_LABELS.nomor_peserta,
-    kategori: selected?.category ?? PREVIEW_LABELS.kategori,
-    predikat_juara: PREVIEW_LABELS.predikat_juara,
+    nama_anak: selected?.childFullName ?? PREVIEW_SAMPLE.nama_anak,
+    nomor_peserta: selected ? `#${padNumber(selected.participantNumber ?? 0)}` : PREVIEW_SAMPLE.nomor_peserta,
+    kategori: selected?.category ?? PREVIEW_SAMPLE.kategori,
+    predikat_juara: PREVIEW_SAMPLE.predikat_juara,
     tema_event: theme,
-    // Format mengikuti teks contoh master ("Usia : 5,5 th",
-    // "Domisili : Jember, Jawa Timur", "20rbu").
-    usia: selected?.ageDisplay ? `Usia : ${selected.ageDisplay}` : PREVIEW_LABELS.usia,
-    domisili: selected?.domicile ? `Domisili : ${selected.domicile}` : PREVIEW_LABELS.domisili,
-    biaya_daftar: selected ? formatBiayaRibu(selectedFee) : PREVIEW_LABELS.biaya_daftar,
+    // Format mengikuti teks contoh master ("Usia: 5 tahun 6 bulan",
+    // "Domisili: Jember, Jawa Timur", "20rbu") — prefix tunggal, gaya
+    // titik dua contoh master; Craft membuang prefix sebelum menambah
+    // prefix contoh layer (participantFromRow), jadi tidak dobel.
+    usia: selected?.ageDisplay ? `Usia: ${selected.ageDisplay}` : PREVIEW_SAMPLE.usia,
+    domisili: selected?.domicile ? `Domisili: ${selected.domicile}` : PREVIEW_SAMPLE.domisili,
+    biaya_daftar: formatBiayaRibu(selectedFee),
   }
   return { data, orderedRegistrations: ordered }
 }
@@ -411,24 +417,18 @@ export function Template() {
       previewRegId,
       state.events.find((e) => e.id === eventId)?.packages ?? [],
     )
-    const participant = {
-      id: 'preview', nama: data.nama_anak, nomor: data.nomor_peserta,
-      kategori: data.kategori, predikat: data.predikat_juara, tema: data.tema_event, tagline: '',
-      usia: String(data.usia ?? '').replace(/^usia\s*:\s*/i, ''),
-      domisili: String(data.domisili ?? '').replace(/^domisili\s*:\s*/i, ''),
-      biaya: data.biaya_daftar,
-      fotoDataUrl: SAMPLE_PHOTO,
-    }
-    const design = designForTemplate(draft)
-    const isProto = !!design && designEngine(design) === 'proto'
-    const canvas = () => document.createElement('canvas')
-    const previewEvent = state.events.find((e) => e.id === eventId)
-    // Input pratinjau dari baris bersama (frameInputFromRow dkk) —
-    // token sama persis dengan generate.
+    // Peserta contoh mini editor dibangun lewat participantFromRow yang
+    // sama persis dengan generate admin (nomor mentah, prefix usia/
+    // domisili dibuang) — jalur contoh tidak boleh beda perlakuan lagi.
     const previewRow: AssetRow = {
       key: 'preview', title: data.nama_anak,
       values: { ...data }, photos: [SAMPLE_PHOTO],
     }
+    const participant = participantFromRow(previewRow)
+    const design = designForTemplate(draft)
+    const isProto = !!design && designEngine(design) === 'proto'
+    const canvas = () => document.createElement('canvas')
+    const previewEvent = state.events.find((e) => e.id === eventId)
     const previewPrizes = state.prizes.filter((pr) => pr.eventId === eventId)
     if (isProto && draft.templateType === 'PARTICIPANT_FRAME') {
       const handle = await createProtoFrame(canvas(), frameInputFromRow(draft, previewRow, {
@@ -1827,13 +1827,13 @@ export function Template() {
             <label className="mb-2 block">
               <span className="text-[11px] font-semibold text-slate-600">Data pratinjau</span>
               <Select className="mt-1 w-full" value={previewRegId} onChange={(e) => setPreviewRegId(e.target.value)}>
-                <option value="">Label contoh</option>
+                <option value="">Data contoh</option>
                 {approvedRegs.map((r) => (
                   <option key={r.id} value={r.id}>{r.childFullName} — #{padNumber(r.participantNumber ?? 0)} ({r.category})</option>
                 ))}
               </Select>
             </label>
-            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Label contoh = teks generik; pilih peserta untuk melihat data aslinya. Mini editor terbaru di bawah tergembok secara default — buka gemboknya untuk mengedit, Full screen untuk layar penuh.</p>
+            <p className="mb-2 text-[10px] leading-relaxed text-slate-500">Data contoh = nilai contoh wajar; pilih peserta untuk melihat data aslinya. Mini editor terbaru di bawah tergembok secara default — buka gemboknya untuk mengedit, Full screen untuk layar penuh.</p>
             <TemplateMiniEditor
               title={`${TYPES.find((t) => t.id === type)?.label ?? type}${activeDesignLabel ? ` — ${activeDesignLabel}` : ''}`}
               loadKey={`${eventId}|${type}|${activeDesign?.id ?? ''}|${draft.photopea?.assetKey ?? ''}|${previewRegId}|${previewAttempt}`}

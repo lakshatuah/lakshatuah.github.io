@@ -38,6 +38,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   const [locked, setLocked] = useState(true)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
+  const [fontWarning, setFontWarning] = useState<string[]>([])
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const requestIdRef = useRef('')
   const payloadRef = useRef<TemplateEditorPayload | null>(null)
@@ -79,6 +80,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     setLocked(true)
     setPhase('loading')
     setError(null)
+    setFontWarning([])
     void latestRef.current.loadPsd().then((payload) => {
       if (cancelled) return
       payloadRef.current = payload
@@ -94,7 +96,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!isCraftMessageFrom(event, iframeRef.current?.contentWindow)) return
-      const data = event.data as { type?: string; requestId?: string; psdBytes?: ArrayBuffer; message?: string }
+      const data = event.data as { type?: string; requestId?: string; psdBytes?: ArrayBuffer; message?: string; fonts?: string[] }
       if (data.type === 'laksha:ready') {
         childReadyRef.current = true
         sendLoadRef.current()
@@ -102,6 +104,11 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       }
       if (data.requestId !== requestIdRef.current) return
       if (data.type === 'laksha:loaded') { setPhase('ready'); setError(null) }
+      // Font desain belum ada/belum termuat: peringatkan terang-terangan,
+      // jangan biarkan tampilan pengganti disangka desain asli.
+      if (data.type === 'laksha:fontWarning' && Array.isArray(data.fonts)) {
+        setFontWarning(data.fonts.filter((f) => typeof f === 'string' && f))
+      }
       if (data.type === 'laksha:close') setFull(false)
       if (data.type === 'laksha:error') {
         setError(data.message || 'Mini editor mengalami kesalahan.')
@@ -157,6 +164,12 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       </div>
       {error && (
         <p className="bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">{error}</p>
+      )}
+      {fontWarning.length > 0 && (
+        <p className="bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+          Font desain belum termuat: {fontWarning.join(', ')}. Tampilan contoh belum final —
+          tunggu sebentar atau tambah font-nya lewat Tambah Template.
+        </p>
       )}
       <div className={full ? 'relative min-h-0 w-full flex-1' : 'relative h-[540px] w-full'}>
         <iframe
