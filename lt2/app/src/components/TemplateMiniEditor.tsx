@@ -5,6 +5,7 @@ import {
   type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
 import { ensureCraftWarm } from '../lib/craftWarm'
+import { APP_VERSION } from '../lib/appUpdate'
 import { uid } from '../lib/utils'
 
 export interface TemplateEditorPayload {
@@ -41,6 +42,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [fontWarning, setFontWarning] = useState<string[]>([])
+  const [diag, setDiag] = useState<{ temaFont: string; temaPsdFont: string } | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const requestIdRef = useRef('')
   const payloadRef = useRef<TemplateEditorPayload | null>(null)
@@ -85,6 +87,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     setPhase('loading')
     setError(null)
     setFontWarning([])
+    setDiag(null)
     void latestRef.current.loadPsd().then((payload) => {
       if (cancelled) return
       payloadRef.current = payload
@@ -100,7 +103,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!isCraftMessageFrom(event, iframeRef.current?.contentWindow)) return
-      const data = event.data as { type?: string; requestId?: string; psdBytes?: ArrayBuffer; message?: string; fonts?: string[] }
+      const data = event.data as { type?: string; requestId?: string; psdBytes?: ArrayBuffer; message?: string; fonts?: string[]; temaFont?: string; temaPsdFont?: string }
       if (data.type === 'laksha:ready') {
         childReadyRef.current = true
         sendLoadRef.current()
@@ -113,6 +116,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       if (data.type === 'laksha:fontWarning' && Array.isArray(data.fonts)) {
         setFontWarning(data.fonts.filter((f) => typeof f === 'string' && f))
       }
+      if (data.type === 'laksha:diag') setDiag({ temaFont: data.temaFont ?? '', temaPsdFont: data.temaPsdFont ?? '' })
       if (data.type === 'laksha:close') setFull(false)
       if (data.type === 'laksha:error') {
         setError(data.message || 'Mini editor mengalami kesalahan.')
@@ -133,7 +137,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   }, [])
 
   return (
-    <div className={full
+    <div data-laksha-busy={!locked || full ? '1' : undefined} className={full
       ? 'fixed inset-0 z-[90] flex h-[100dvh] flex-col bg-white'
       : 'relative overflow-hidden rounded-lg border border-slate-200'}>
       <div className="flex items-center gap-2 bg-white px-2 py-1.5">
@@ -166,6 +170,11 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
           {full ? 'Keluar full screen' : 'Full screen'}
         </button>
       </div>
+      {/* Penanda diagnostik: versi + font tema terpakai, supaya keadaan HP terlihat dari screenshot. */}
+      <p data-testid="mini-editor-diag" className="bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-500">
+        Versi {APP_VERSION} · Tema: {diag?.temaFont || '…'}
+        {diag && diag.temaPsdFont && diag.temaFont && !diag.temaPsdFont.startsWith(diag.temaFont.replace(/\s+/g, '')) ? ` (desain: ${diag.temaPsdFont})` : ''}
+      </p>
       {error && (
         <p className="bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">{error}</p>
       )}

@@ -8904,7 +8904,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v129')
+  assert.equal(APP_VERSION, 'v130')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8913,8 +8913,16 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: now - 10 * 60 * 1000, now }), 'reload', 'deploy berikutnya dalam tab sama tetap reload')
   const emptyDoc = { querySelector: () => null, querySelectorAll: () => [] }
   assert.equal(isBusyFromDom(emptyDoc, '#/owner/template'), false)
-  const editorDoc = { querySelector: (sel: string) => (sel.includes('craft') ? {} : null), querySelectorAll: () => [] }
-  assert.equal(isBusyFromDom(editorDoc, '#/admin/aset'), true, 'editor Craft terbuka = sibuk')
+  const editorDoc = { querySelector: (sel: string) => (sel.includes('data-laksha-busy') ? {} : null), querySelectorAll: () => [] }
+  assert.equal(isBusyFromDom(editorDoc, '#/admin/aset'), true, 'editor dibuka untuk edit = sibuk')
+  const previewDoc = { querySelector: (sel: string) => (sel.includes('craft') ? {} : null), querySelectorAll: () => [] }
+  assert.equal(isBusyFromDom(previewDoc, '#/owner/template'), false, 'pratinjau tergembok bukan sibuk — auto-update harus jalan')
+  const { UPDATE_CHECK_INTERVAL_MS } = await import('../src/lib/appUpdate')
+  assert.ok(UPDATE_CHECK_INTERVAL_MS <= 2 * 60 * 1000, 'cek update harus cepat')
+  const mini = readSrc('src/components/TemplateMiniEditor.tsx')
+  assert.ok(mini.includes('mini-editor-diag') && mini.includes('Tema:'), 'penanda diagnostik versi+font tema hilang')
+  const bridge = readSrc('public/craft/v1/assets/bridge.js')
+  assert.ok(bridge.includes('laksha:diag') && bridge.includes('FORCEHEAL'), 'penyembuhan paksa + diag bridge hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)

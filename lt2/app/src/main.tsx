@@ -75,6 +75,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       })
       window.addEventListener('focus', check)
       window.addEventListener('online', check)
+      window.addEventListener('hashchange', check)
       window.setInterval(check, UPDATE_CHECK_INTERVAL_MS)
       // SW menunggu dari versi lama: aktifkan sekarang (skipWaiting).
       if (reg.waiting && navigator.serviceWorker.controller) {

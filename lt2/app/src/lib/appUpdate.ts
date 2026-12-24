@@ -1,7 +1,7 @@
 // Auto-update webapp (2026-12-24): versi baru tidak boleh nyangkut.
 // Naikkan APP_VERSION bersama CACHE di public/sw.js setiap deploy.
-export const APP_VERSION = 'v129'
-export const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000
+export const APP_VERSION = 'v130'
+export const UPDATE_CHECK_INTERVAL_MS = 2 * 60 * 1000
 // Anti-loop: reload otomatis maksimal sekali per jendela ini. Dulu
 // guard-nya "sekali per sesi tab" sehingga deploy kedua dst dalam tab
 // yang sama tidak pernah muat ulang — persis keluhan nyangkut versi lama.
@@ -40,8 +40,10 @@ type DomLike = {
 
 export function isBusyFromDom(doc: DomLike, hash: string): boolean {
   if (busyReasons.size > 0) return true
-  // Editor Craft terbuka (iframe) = mungkin ada edit belum disimpan.
-  if (doc.querySelector('iframe[src*="/craft/"]')) return true
+  // Sibuk hanya bila editor benar-benar dibuka untuk edit
+  // (data-laksha-busy) — iframe pratinjau tergembok di Template
+  // Designer bukan pekerjaan yang bisa hilang; dulu keberadaan iframe
+  // Craft saja membuat halaman itu tidak pernah auto-reload.
   if (doc.querySelector('[data-laksha-busy="1"]')) return true
   // Form pendaftaran terisi: jangan reload di tengah jalan.
   if (hash.includes('/daftar')) {
