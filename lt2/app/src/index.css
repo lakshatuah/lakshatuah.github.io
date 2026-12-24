@@ -437,6 +437,13 @@ button { touch-action: manipulation; }
 }
 
 .safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--nav-h) + 0.5rem); }
+
+/* Mini editor fullscreen (Template Designer): naikkan <main> di atas
+   navbar + sembunyikan navbar selama fullscreen, supaya panel alat
+   editor tidak tertimpa navbar/tombol melayang app. Kelas dipasang
+   TemplateMiniEditor di body. */
+body.laksha-editor-full #main { position: relative; z-index: 120; }
+body.laksha-editor-full nav[aria-label="Navigasi utama"] { display: none; }
 .app-press { transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
 .app-press:active { transform: scale(0.96); }
 

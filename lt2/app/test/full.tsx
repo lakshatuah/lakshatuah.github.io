@@ -8248,7 +8248,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v133'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v134'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8440,7 +8440,9 @@ test('Template Designer simpel: tanpa cara lama, ada Pengaturan + Desain lain; e
   assert.ok(editor.includes('Pilih desain'), 'editor punya Pilih desain')
   assert.ok(editor.includes('Edit manual di desain ini belum disimpan'), 'konfirmasi edit manual hilang')
   const craft = readSrc('public/craft/v1/index.html')
-  assert.ok(craft.includes('nudgeBar') && craft.includes('Geser ke kiri') && craft.includes('10px'), 'pad geser posisi di editor Craft')
+  assert.ok(craft.includes('nudgePad') && craft.includes('Geser ke kiri') && craft.includes('10px'), 'pad geser posisi di panel Posisi editor Craft')
+  assert.ok(!craft.includes('id="nudgeBar"'), 'pad geser tidak boleh melayang di kanvas')
+  assert.ok(craft.includes("openSheet('Posisi'") && craft.includes('bindNudgeBar(body.querySelector'), 'pad harus terikat di panel Posisi')
   const aset = readSrc('src/features/admin/AsetPeserta.tsx')
   assert.ok(aset.includes('PhotoPreview'), 'folder peserta punya preview besar')
 })
@@ -8885,7 +8887,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v133'), 'CACHE sw.js belum naik ke v133')
+  assert.ok(sw.includes('laksha-tuah-v134'), 'CACHE sw.js belum naik ke v134')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8904,7 +8906,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v133')
+  assert.equal(APP_VERSION, 'v134')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8927,21 +8929,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v133'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v134'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v133') && sw.includes('bridge.js?v=v133'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v134') && sw.includes('bridge.js?v=v134'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v133'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v134'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v133'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v134'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -11577,7 +11579,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v133'), 'CACHE sw.js belum naik ke v133')
+  assert.ok(sw.includes('laksha-tuah-v134'), 'CACHE sw.js belum naik ke v134')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

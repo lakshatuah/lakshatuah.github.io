@@ -115,6 +115,18 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   // menunggu unduhan font/editor.
   useEffect(() => { ensureCraftWarm() }, [])
 
+  // Fullscreen mini editor harus menutupi navbar + tombol melayang app:
+  // editor tinggal di dalam <main> yang punya konteks tumpuk sendiri
+  // (animasi halaman), jadi z-index di dalam main tidak pernah menang
+  // atas navbar sibling sesudah main (screenshot user 2026-12-24: panel
+  // editor tertimpa navbar). Kelas di body menaikkan main + menyembunyi-
+  // kan navbar selama fullscreen, tanpa memindah node iframe (memindah
+  // iframe memuat ulang dokumen editor).
+  useEffect(() => {
+    document.body?.classList?.toggle('laksha-editor-full', full)
+    return () => document.body?.classList?.remove('laksha-editor-full')
+  }, [full])
+
   useEffect(() => {
     let cancelled = false
     requestIdRef.current = uid('tplcraft')
@@ -236,7 +248,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
 
   return (
     <div data-laksha-busy={!locked || full ? '1' : undefined} className={full
-      ? 'fixed inset-0 z-[90] flex h-[100dvh] flex-col bg-white'
+      ? 'fixed inset-0 z-[90] flex h-dvh flex-col bg-white'
       : 'relative overflow-hidden rounded-lg border border-slate-200'}>
       <div className="flex items-center gap-2 bg-white px-2 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-slate-600">

@@ -29,7 +29,7 @@ if(new URLSearchParams(location.search).get('embed')==='1')document.documentElem
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
-body{font-family:"Plus Jakarta Sans",system-ui,sans-serif;background:var(--ui);color:var(--ink);display:flex;flex-direction:column;height:100dvh}
+body{font-family:"Plus Jakarta Sans",system-ui,sans-serif;background:var(--ui);color:var(--ink);display:flex;flex-direction:column;height:100%}
 button{font-family:inherit;border:0;background:none;color:inherit;cursor:pointer;padding:0}
 button:disabled{opacity:.3;pointer-events:none}
 input,textarea,select{font-family:inherit}
@@ -46,7 +46,7 @@ input,textarea,select{font-family:inherit}
 #btnPng{height:38px;padding:0 11px;border-radius:10px;border:1.5px solid var(--line);font-weight:800;font-size:12.5px;flex:0 0 auto}
 #btnPsd{height:42px;padding:0 16px;border-radius:11px;background:linear-gradient(135deg,#7d2ae8,#5b16b8);color:#fff;font-weight:900;font-size:13.5px;flex:0 0 auto;box-shadow:0 6px 18px rgba(125,42,232,.42);border:1.5px solid rgba(255,255,255,.65)}
 #btnPsd:active{background:#6a1fd0}
-#stage{flex:1;position:relative;background:var(--stage);overflow:hidden;touch-action:none}
+#stage{flex:1;min-height:0;position:relative;background:var(--stage);overflow:hidden;touch-action:none}
 #cv{position:absolute;left:0;top:0;transform-origin:0 0}
 #zoomChip{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:11px;font-weight:800;color:var(--muted);z-index:5}
 #miniBar{position:absolute;z-index:6;display:none;align-items:center;gap:2px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:3px;box-shadow:0 8px 24px rgba(25,20,35,.18);transform:translate(-50%,-100%)}
@@ -56,12 +56,13 @@ input,textarea,select{font-family:inherit}
 /* Geser posisi elemen terpilih (2026-12-24): pad panah < ^ v > di pojok
    kanan bawah kanvas, hanya tampil saat elemen terpilih. Ketuk = 1px
    (mode halus) atau 10px (mode besar, tombol tengah); tahan = berulang. */
-#nudgeBar{position:absolute;right:10px;bottom:10px;z-index:7;display:none;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:2px;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:16px;padding:4px;box-shadow:0 8px 24px rgba(25,20,35,.2)}
-#nudgeBar.show{display:grid}
-#nudgeBar button{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:19px;font-weight:900;color:var(--accent);touch-action:none;user-select:none;-webkit-user-select:none}
-#nudgeBar button:active{background:#f1ebfd}
-#nudgeBar #nudgeMode{font-size:11px;background:#f1ebfd;color:var(--ink)}
-#nudgeBar #nudgeMode.big{background:var(--accent);color:#fff}
+/* Pad geser < ^ v > tinggal di panel Posisi (keputusan user
+   2026-12-24: tidak melayang menimpa kanvas). */
+.nudgePad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:4px;justify-content:center;margin:4px auto 10px}
+.nudgePad button{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:20px;font-weight:900;color:var(--accent);background:#f7f3fe;border:1.5px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
+.nudgePad button:active{background:#e9e2fb}
+.nudgePad .nudgeMode{font-size:12px;background:#f1ebfd;color:var(--ink)}
+.nudgePad .nudgeMode.big{background:var(--accent);color:#fff}
 #emptyState{position:absolute;inset:0;display:none;place-items:center;padding:24px;z-index:4}
 #emptyState .card{background:#fff;border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 16px 44px rgba(25,20,35,.14);max-width:340px;width:100%}
 #emptyState h2{margin:0 0 6px;font-size:19px}
@@ -81,24 +82,26 @@ input,textarea,select{font-family:inherit}
 .ctxBtn svg{width:21px;height:21px}
 .ctxBtn:active,.ctxBtn.on{background:#f1ebfd;color:var(--accent)}
 .ctxBtn .sw{width:21px;height:21px;border-radius:7px;border:1.5px solid var(--line)}
-#adjustBar{flex:0 0 auto;display:none;background:#191423;color:#fff;z-index:31;padding:10px 14px calc(10px + var(--bottom-pad))}
-#adjustBar .row{display:flex;align-items:center;gap:10px}
+#adjustBar{flex:0 0 auto;display:none;background:#191423;color:#fff;z-index:31;padding:10px 14px calc(10px + var(--bottom-pad));max-height:58%;overflow-y:auto}
+#adjustBar .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#adjustBar .row .lbl{font-size:12px;font-weight:700;flex:0 0 44px}
+#adjustBar .row .val{font-size:12px;font-weight:800;flex:0 0 44px;text-align:right}
 #adjustBar b{font-size:13px;flex:1}
 #adjustBar input[type=range]{flex:1;min-width:0;accent-color:var(--accent2)}
 #adjustBar .abtn{height:38px;padding:0 13px;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-weight:800;font-size:13px;flex:0 0 auto}
 #adjustBar .abtn.primary{background:var(--accent)}
-#adjustBar small{display:block;color:#b9b3c9;font-size:11px;margin-top:6px}
+#adjustBar small{display:block;color:#b9b3c9;font-size:11px;line-height:1.5;margin-top:8px}
 #tabs{flex:0 0 auto;display:flex;background:var(--ui);border-top:1px solid var(--line);padding-bottom:var(--bottom-pad);z-index:30}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;font-size:10.5px;font-weight:700;color:var(--muted)}
 .tab svg{width:22px;height:22px}
 .tab.on{color:var(--accent)}
-#sheet{flex:0 0 auto;display:none;background:var(--ui);border-top:1px solid var(--line);z-index:29;max-height:46dvh;flex-direction:column}
+#sheet{flex:0 0 auto;display:none;background:var(--ui);border-top:1px solid var(--line);z-index:29;max-height:54%;flex-direction:column}
 #sheet.open{display:flex}
 #sheetHead{display:flex;align-items:center;padding:10px 14px 4px}
 #sheetHead b{flex:1;font-size:14px}
 #sheetClose{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted)}
 #sheetClose svg{width:18px;height:18px}
-#sheetBody{overflow-y:auto;padding:8px 14px 16px;-webkit-overflow-scrolling:touch}
+#sheetBody{overflow-y:auto;min-height:0;padding:8px 14px calc(16px + var(--bottom-pad));-webkit-overflow-scrolling:touch}
 .sheetBtn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:13px 12px;border-radius:14px;border:1.5px solid var(--line);margin-bottom:9px;font-weight:700;font-size:14px;background:#fff}
 .sheetBtn small{display:block;font-weight:600;color:var(--muted);font-size:11.5px;margin-top:1px}
 .sheetBtn svg{width:22px;height:22px;color:var(--accent);flex:0 0 auto}
@@ -147,7 +150,7 @@ input,textarea,select{font-family:inherit}
 #toast{position:fixed;left:50%;bottom:calc(96px + var(--bottom-pad));transform:translateX(-50%) translateY(16px);background:#191423;color:#fff;padding:9px 16px;border-radius:999px;font-size:12.5px;font-weight:700;z-index:80;opacity:0;pointer-events:none;transition:.25s;max-width:88vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%)}
 /* ---- panel Produksi ---- */
-#sheet.tall{max-height:70dvh}
+#sheet.tall{max-height:72%}
 #previewChip{position:absolute;right:10px;bottom:10px;z-index:6;display:none;align-items:center;gap:8px;background:#191423;color:#fff;border-radius:999px;padding:7px 8px 7px 13px;font-size:11.5px;font-weight:800;box-shadow:0 8px 24px rgba(25,20,35,.3);max-width:78%}
 #previewChip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #previewChip button{width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;display:grid;place-items:center;flex:0 0 auto}
@@ -224,11 +227,6 @@ input,textarea,select{font-family:inherit}
   <div id="zoomChip">100%</div>
   <div id="previewChip"><span id="previewChipTxt"></span><button id="previewChipX" aria-label="Kembali ke desain asal"></button></div>
   <div id="miniBar"></div>
-  <div id="nudgeBar" aria-label="Geser posisi elemen terpilih">
-    <span></span><button type="button" data-nudge="atas" aria-label="Geser ke atas">^</button><span></span>
-    <button type="button" data-nudge="kiri" aria-label="Geser ke kiri">&lt;</button><button type="button" id="nudgeMode" aria-label="Ganti langkah geser 1px atau 10px">1px</button><button type="button" data-nudge="kanan" aria-label="Geser ke kanan">&gt;</button>
-    <span></span><button type="button" data-nudge="bawah" aria-label="Geser ke bawah">v</button><span></span>
-  </div>
   <textarea id="inlineEdit" spellcheck="false"></textarea>
   <div id="emptyState"><div class="card">
     <h2>Editor PSD</h2>
@@ -240,7 +238,7 @@ input,textarea,select{font-family:inherit}
   <div id="loading">Memuat PSD…</div>
 </div>
 <div id="adjustBar">
-  <div class="row" style="overflow-x:auto;scrollbar-width:none"><b style="flex:0 0 auto">Atur foto</b>
+  <div class="row"><b style="flex:1 0 100%">Atur foto</b>
     <button class="abtn" id="adjFit">Pas bingkai</button>
     <button class="abtn" id="adjFill">Isi penuh</button>
     <button class="abtn" id="adjCenter">Tengahkan</button>
@@ -249,16 +247,17 @@ input,textarea,select{font-family:inherit}
     <button class="abtn" id="adjCancel">Batal</button>
     <button class="abtn primary" id="adjDone" aria-label="Selesai mengatur foto">✓ Selesai</button>
   </div>
-  <div class="row" style="margin-top:8px"><span style="font-size:12px;font-weight:700">Zoom</span>
-    <input type="range" id="adjZoom" min="5" max="600" value="100"><span id="adjZoomVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
+  <div class="row" style="margin-top:8px;flex-wrap:nowrap"><span class="lbl">Zoom</span>
+    <input type="range" id="adjZoom" min="5" max="600" value="100"><span class="val" id="adjZoomVal">100%</span>
   </div>
-  <div class="row" style="margin-top:4px"><span style="font-size:12px;font-weight:700;flex:0 0 38px">Lebar</span>
-    <input type="range" id="adjScaleX" min="10" max="400" value="100"><span id="adjScaleXVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
-    <span style="font-size:12px;font-weight:700;flex:0 0 42px">Tinggi</span>
-    <input type="range" id="adjScaleY" min="10" max="400" value="100"><span id="adjScaleYVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">100%</span>
+  <div class="row" style="margin-top:4px;flex-wrap:nowrap"><span class="lbl">Lebar</span>
+    <input type="range" id="adjScaleX" min="10" max="400" value="100"><span class="val" id="adjScaleXVal">100%</span>
   </div>
-  <div class="row" style="margin-top:4px"><span style="font-size:12px;font-weight:700">Putar</span>
-    <input type="range" id="adjRot" min="-180" max="180" step="0.5" value="0"><span id="adjRotVal" style="font-size:12px;font-weight:800;flex:0 0 44px;text-align:right">0°</span>
+  <div class="row" style="margin-top:4px;flex-wrap:nowrap"><span class="lbl">Tinggi</span>
+    <input type="range" id="adjScaleY" min="10" max="400" value="100"><span class="val" id="adjScaleYVal">100%</span>
+  </div>
+  <div class="row" style="margin-top:4px;flex-wrap:nowrap"><span class="lbl">Putar</span>
+    <input type="range" id="adjRot" min="-180" max="180" step="0.5" value="0"><span class="val" id="adjRotVal">0°</span>
   </div>
   <small>Bingkai diam — seret foto, tarik handle sudut/sisi, putar, atau cubit. Foto tidak pernah tampil keluar bingkai.</small>
 </div>
@@ -1155,7 +1154,7 @@ function fitView(){
   if(!doc)return;
   var st=stageEl(),sw=st.clientWidth,sh=st.clientHeight;
   if(!sw||!sh)return;
-  var base=Math.min((sw-12)/doc.w,(sh-12)/doc.h);
+  var base=Math.min((sw-36)/doc.w,(sh-36)/doc.h);
   view.scale=base*view.zoom;
   view.ox=(sw-doc.w*view.scale)/2+view.panX;
   view.oy=(sh-doc.h*view.scale)/2+view.panY;
@@ -1474,6 +1473,8 @@ function nudgeSel(arah,stepOverride){
   }
   els.forEach(function(e){moveEl(e,dx,dy);e._thumb=null});
   renderStage();placeMini();
+  var px=$('posX'),py=$('posY');
+  if(px&&py){var bb2=selBBox();if(bb2){px.value=Math.round(bb2.x);py.value=Math.round(bb2.y)}}
   /* Ketukan beruntun digabung jadi SATU langkah undo: commit ditunda
      700ms sesudah ketukan terakhir (flush sebelum undo/redo/simpan). */
   if(nudgeCommitTimer)clearTimeout(nudgeCommitTimer);
@@ -1482,18 +1483,16 @@ function nudgeSel(arah,stepOverride){
 }
 window.__lakshaNudge=nudgeSel;
 function renderNudgeBar(){
-  var bar=$('nudgeBar');if(!bar)return;
-  var show=!!(doc&&selIds.length&&!adjustState&&!sheetName);
-  bar.classList.toggle('show',show);
-  var mode=$('nudgeMode');
-  if(mode){mode.textContent=nudgeBig?'10px':'1px';mode.classList.toggle('big',nudgeBig)}
+  document.querySelectorAll('.nudgePad .nudgeMode').forEach(function(mode){
+    mode.textContent=nudgeBig?'10px':'1px';mode.classList.toggle('big',nudgeBig);
+  });
 }
 function stopNudgeHold(){
   if(nudgeHoldTimer){clearTimeout(nudgeHoldTimer);nudgeHoldTimer=null}
   if(nudgeRepeatTimer){clearInterval(nudgeRepeatTimer);nudgeRepeatTimer=null}
 }
-function bindNudgeBar(){
-  var bar=$('nudgeBar');if(!bar||bar.__bound)return;bar.__bound=true;
+function bindNudgeBar(bar){
+  if(!bar||bar.__bound)return;bar.__bound=true;
   bar.querySelectorAll('[data-nudge]').forEach(function(b){
     var arah=b.getAttribute('data-nudge');
     b.addEventListener('pointerdown',function(ev){
@@ -1509,7 +1508,7 @@ function bindNudgeBar(){
     b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation()});
     b.addEventListener('contextmenu',function(ev){ev.preventDefault()});
   });
-  $('nudgeMode').addEventListener('click',function(ev){
+  bar.querySelector('.nudgeMode').addEventListener('click',function(ev){
     ev.preventDefault();ev.stopPropagation();
     nudgeBig=!nudgeBig;renderNudgeBar();
     toast(nudgeBig?'Geser besar: 10px per ketuk':'Geser halus: 1px per ketuk');
@@ -2188,12 +2187,17 @@ function openDistributeSheet(){
 }
 function openPositionSheet(e){
   var bb=selBBox();if(!bb)return;
-  var html='<div class="ctlRow"><label>X</label><input type="number" id="posX" value="'+Math.round(bb.x)+'" style="flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;min-width:0"><label style="flex:0 0 20px">Y</label><input type="number" id="posY" value="'+Math.round(bb.y)+'" style="flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;min-width:0"></div>'+
+  var html='<div class="nudgePad" aria-label="Geser posisi elemen terpilih">'+
+    '<span></span><button type="button" data-nudge="atas" aria-label="Geser ke atas">^</button><span></span>'+
+    '<button type="button" data-nudge="kiri" aria-label="Geser ke kiri">&lt;</button><button type="button" class="nudgeMode" aria-label="Ganti langkah geser 1px atau 10px">1px</button><button type="button" data-nudge="kanan" aria-label="Geser ke kanan">&gt;</button>'+
+    '<span></span><button type="button" data-nudge="bawah" aria-label="Geser ke bawah">v</button><span></span></div>'+
+    '<div class="ctlRow"><label>X</label><input type="number" id="posX" value="'+Math.round(bb.x)+'" style="flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;min-width:0"><label style="flex:0 0 20px">Y</label><input type="number" id="posY" value="'+Math.round(bb.y)+'" style="flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;min-width:0"></div>'+
     '<div class="ctlRow"><label>Lebar</label><input type="number" id="posW" value="'+Math.round(bb.w)+'" style="flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;min-width:0"><label style="flex:0 0 44px">Tinggi</label><input type="number" id="posH" value="'+Math.round(bb.h)+'" style="flex:1;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;min-width:0"></div>'+
     sliderRow('rotRange','Putar',-180,180,Math.round(e?e.rot||0:0),'°')+
     '<div class="chipRow"><button class="chip" id="posFront">Paling depan</button><button class="chip" id="posBack">Paling belakang</button></div>'+
     '<button class="bigBtn" id="posApply">Terapkan</button>';
-  openSheet('Posisi',html,function(){
+  openSheet('Posisi',html,function(body){
+    bindNudgeBar(body.querySelector('.nudgePad'));renderNudgeBar();
     bindSlider('rotRange',function(v){if(e&&e.kind!=='group')setElRot(e,v);renderStage()},'°');
     $('posFront').onclick=function(){reorderSel(2)};
     $('posBack').onclick=function(){reorderSel(-2)};
@@ -4524,6 +4528,6 @@ window.__psdEditor={
 };
 init();
 </script>
-<script src="assets/bridge.js?v=v133"></script>
+<script src="assets/bridge.js?v=v134"></script>
 </body>
 </html>
