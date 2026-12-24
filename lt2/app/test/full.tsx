@@ -91,7 +91,7 @@ import { BANNER_DEFS, BANNER_TYPES, bannerTextLayout, buildProtoBanner } from '.
 import { buildBannerPsd } from '../src/lib/protoEngine/psdWriter'
 import { bannerInputFromRow } from '../src/lib/protoEngine/generateBanner'
 import { layerLabel, moveUnit, canMoveUnit, sanitizeOrder, mergeOrder, reorderStack, unitObjs } from '../src/lib/protoEngine/layerModel'
-import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
+import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, adaptLabelValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
 import { BUILTIN_FONT_FILES, detectStyleFromFileName, detectVariableFont, detectWeightFromFileName, fontFamilyError, fontFileNameFor, fontPagesUrl, fontStackFor, countFontFamilies, fontUsageByFamily, formatFontBytes, genericFallbackForFamily, normalizeFamilyName, registryFamilies, resolveRegistryFamily, suggestFamilyName, validateFontFile } from '../src/lib/fonts'
 import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, disabledTokensForDesign, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
 import { makeDefaultPreset, DEFAULT_ENABLED_CATEGORIES } from '../src/lib/defaultPreset'
@@ -7836,6 +7836,12 @@ test('adaptNomorPesertaValue: # dibuang hanya bila contoh master polos', () => {
   assert.equal(adaptNomorPesertaValue('#001', '#001'), '#001')
 })
 
+test('adaptLabelValue: gaya titik dua mengikuti contoh master', () => {
+  assert.equal(adaptLabelValue('usia', 'Usia: 5 tahun 6 bulan', 'Usia : 1 tahun 5 bulan'), 'Usia: 1 tahun 5 bulan')
+  assert.equal(adaptLabelValue('domisili', 'Domisili: Jember', 'Domisili : Uji'), 'Domisili: Uji')
+  assert.equal(adaptLabelValue('usia', 'Usia : 5 tahun', 'Usia : 1 tahun'), 'Usia : 1 tahun')
+  assert.equal(adaptLabelValue('nama_anak', 'Nama: X', 'Nama : Y'), 'Nama : Y')
+})
 test('adaptNomorPesertaValue: contoh berkode 001-K membentuk kode dari kategori', () => {
   assert.equal(adaptNomorPesertaValue('001-K', '#001', 'KIDS'), '001-K')
   assert.equal(adaptNomorPesertaValue('001-K', '#002', 'BABY'), '002-B')
@@ -8707,7 +8713,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v119'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v120'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -11320,7 +11326,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v119'), 'CACHE sw.js belum naik ke v119')
+  assert.ok(sw.includes('laksha-tuah-v120'), 'CACHE sw.js belum naik ke v119')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

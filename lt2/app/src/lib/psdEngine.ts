@@ -731,7 +731,7 @@ export const generatePsd = async (
         // Nomor peserta tanpa # / berkode kategori mengikuti contoh master.
         const rawValue = layer.name === 'nomor_peserta'
           ? adaptNomorPesertaValue(layer.text.text ?? '', String(values[layer.name ?? '']), values.kategori)
-          : String(values[layer.name ?? ''])
+          : adaptLabelValue(layer.name ?? '', layer.text.text ?? '', String(values[layer.name ?? '']))
         layer.text.text = reflowTextValue(layer.text.text ?? '', rawValue)
         // Font override: nama font layer di PSD editable ikut diganti
         // supaya PSD yang diunduh benar-benar memakai font pilihan Owner.
@@ -1171,6 +1171,23 @@ export const adaptNomorPesertaValue = (originalText: string, value: string, kate
   }
   if (original.startsWith('#')) return v
   return v.replace(/^\s*#\s*/, '')
+}
+
+/**
+ * Label usia/domisili mengikuti gaya titik dua contoh master: contoh
+ * "Usia: 5 tahun" membuat nilai mesin "Usia : 1 tahun" tampil rapat
+ * "Usia: 1 tahun" (keluhan user 2026-12-24, spasi sebelum titik dua
+ * renggang); contoh lama "Usia : ..." tetap apa adanya (tanpa regresi
+ * master resmi). Hanya layer usia/domisili.
+ */
+export const adaptLabelValue = (layerName: string, originalText: string, value: string): string => {
+  if (layerName !== 'usia' && layerName !== 'domisili') return value
+  const orig = /^\s*([^:\n]+?)(\s*):/.exec(originalText)
+  if (!orig) return value
+  const label = orig[1].trim()
+  const re = new RegExp('^\\s*' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*', 'i')
+  if (!re.test(value)) return value
+  return label + orig[2] + ': ' + value.replace(re, '')
 }
 
 export const reflowTextValue = (originalText: string, value: string): string => {
@@ -1744,7 +1761,7 @@ const paintDesign = async (
       // v6: reflow nilai mengikuti jumlah baris teks asli layer.
       const rawValue = name === 'nomor_peserta'
         ? adaptNomorPesertaValue(layer.text?.text ?? '', String(values[name]), values.kategori)
-        : String(values[name])
+        : adaptLabelValue(name, layer.text?.text ?? '', String(values[name]))
       drawPsdText(ctx, layer, reflowTextValue(layer.text?.text ?? '', rawValue), override)
     } else if (isPersonalDataLayer(name)) {
       // A9: layer data pribadi tanpa nilai → kosongkan, jangan tampilkan
