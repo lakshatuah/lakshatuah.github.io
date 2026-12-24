@@ -91,7 +91,7 @@ import { BANNER_DEFS, BANNER_TYPES, bannerTextLayout, buildProtoBanner } from '.
 import { buildBannerPsd } from '../src/lib/protoEngine/psdWriter'
 import { bannerInputFromRow } from '../src/lib/protoEngine/generateBanner'
 import { layerLabel, moveUnit, canMoveUnit, sanitizeOrder, mergeOrder, reorderStack, unitObjs } from '../src/lib/protoEngine/layerModel'
-import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, adaptLabelValue, anchorsFromInkBands, measureLayerTextInkBands } from '../src/lib/psdEngine'
+import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, adaptLabelValue, anchorsFromInkBands, measureLayerTextInkBands, temaPreviewLines } from '../src/lib/psdEngine'
 import { BUILTIN_FONT_FILES, detectStyleFromFileName, detectVariableFont, detectWeightFromFileName, fontFamilyError, fontFileNameFor, fontPagesUrl, fontStackFor, countFontFamilies, fontUsageByFamily, formatFontBytes, genericFallbackForFamily, normalizeFamilyName, registryFamilies, resolveRegistryFamily, suggestFamilyName, validateFontFile } from '../src/lib/fonts'
 import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, disabledTokensForDesign, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
 import { makeDefaultPreset, DEFAULT_ENABLED_CATEGORIES } from '../src/lib/defaultPreset'
@@ -8885,7 +8885,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v126'), 'CACHE sw.js belum naik ke v126')
+  assert.ok(sw.includes('laksha-tuah-v127'), 'CACHE sw.js belum naik ke v126')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8904,7 +8904,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v126')
+  assert.equal(APP_VERSION, 'v127')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -9407,6 +9407,26 @@ test('skala ekspor pratinjau dibatasi ukuran tampil, hasil penuh tidak berubah',
   assert.ok(Math.abs(previewExportScale(1254, 1254) - 640 / 1254) < 1e-9)
   assert.ok(Math.abs(previewExportScale(2480, 3508) - 640 / 3508) < 1e-9)
   assert.equal(previewExportScale(400, 500), 1, 'kanvas kecil tidak diperbesar')
+})
+
+test('preview segar: tema panjang 2 baris, tagline contoh terisi, kunci cache versi baru', () => {
+  // Tema "Sadar Kamera" di kotak "Candid" (lebar tinta jauh melebihi
+  // kotak) pecah 2 baris seperti Craft/generate, bukan mengecil 1 baris.
+  assert.equal(temaPreviewLines('tema_event', 'Sadar Kamera', 700, 340), 'Sadar\nKamera')
+  assert.equal(temaPreviewLines('tema_event', 'Candid', 300, 340), 'Candid')
+  assert.equal(temaPreviewLines('nama_anak', 'Sadar Kamera', 700, 340), 'Sadar Kamera')
+  const state = demoState()
+  const { data } = buildPreviewData(state.registrations, 3, 'Sadar Kamera', '')
+  assert.ok(data.tagline.length > 0, 'tagline contoh preview kosong')
+  const key = previewCacheKey({ type: 'PARTICIPANT_FRAME', designId: 'hijau', eventId: 4, previewRegId: '', extra: 'Sadar Kamera' })
+  assert.ok(key.startsWith('preview-v2|'), 'kunci cache preview belum versi baru')
+  const src = readSrc('src/features/owner/Template.tsx')
+  assert.equal(src.includes("tagline: ''"), false, 'preview masih mengosongkan tagline')
+  const psdSrc = readSrc('src/lib/psdEngine.ts')
+  assert.ok(psdSrc.includes('loadedPsdFontFiles'), 'font gagal muat tidak dicoba lagi')
+  assert.ok(psdSrc.includes('!isPersonalDataLayer(name)'), 'nilai kosong tagline masih menghapus contoh desain')
+  const craft = readSrc('public/craft/v1/index.html')
+  assert.ok(craft.includes('v3-sha256-'), 'kunci cache roots Craft belum naik versi')
 })
 
 test('cache pratinjau per desain+event+peserta, terbatas jumlahnya', () => {
@@ -11530,7 +11550,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v126'), 'CACHE sw.js belum naik ke v126')
+  assert.ok(sw.includes('laksha-tuah-v127'), 'CACHE sw.js belum naik ke v126')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13089,7 +13109,7 @@ test('mini editor contoh: perlakuan sama generate + font terjaga (2026-12-24)', 
 test('cache roots lama: fontFamily basi disembuhkan dari psdFont (2026-12-24)', () => {
   const craft = readSrc('public/craft/v1/index.html')
   assert.ok(craft.includes('healElementFonts'), 'Craft tidak menyembuhkan fontFamily basi dari cache roots')
-  assert.ok(craft.includes('v2-sha256-'), 'kunci cache PSD belum dinaikkan versinya (roots basi lama masih dipakai)')
+  assert.ok(craft.includes('v3-sha256-'), 'kunci cache PSD belum dinaikkan versinya (roots basi lama masih dipakai)')
   const bridge = readSrc('public/craft/v1/assets/bridge.js')
   assert.ok(bridge.includes('el.fontFamily===reg.css'), 'fontWarning tidak mendeteksi fontFamily tidak cocok registry')
 })

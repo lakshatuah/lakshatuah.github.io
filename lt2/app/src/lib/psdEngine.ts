@@ -907,6 +907,7 @@ export interface PsdFontFile { family: string; weight: string; file: string }
 export const PSD_FONT_FILES: PsdFontFile[] = BUILTIN_FONT_FILES
 
 let psdFontsPromise: Promise<void> | null = null
+const loadedPsdFontFiles = new Set<string>()
 
 /**
  * Muat semua font master PSD lewat FontFace (sekali per sesi, cache promise).
@@ -921,12 +922,15 @@ export const ensurePsdFonts = (): Promise<void> => {
         fonts: { add: (face: FontFace) => void }
         baseURI: string
       }
-      const loads = PSD_FONT_FILES.map(async ({ family, weight, file }) => {
+      const loads = PSD_FONT_FILES
+        .filter(({ file }) => !loadedPsdFontFiles.has(file))
+        .map(async ({ family, weight, file }) => {
         try {
           const url = new URL(`fonts/${file}`, doc.baseURI).href
           const face = new FontFace(family, `url(${url})`, { weight })
           const loaded = await face.load()
           doc.fonts.add(loaded)
+          loadedPsdFontFiles.add(file)
         } catch {
           // Satu font gagal dimuat tidak boleh menggagalkan render —
           // psdFontStack tetap punya fallback; kegagalan dilaporkan lewat
@@ -938,6 +942,12 @@ export const ensurePsdFonts = (): Promise<void> => {
       // sesi. Gagal memuat registry tidak menggagalkan render.
       await ensureRegistryFonts()
     })()
+    // Font yang gagal (jaringan lambat/putus) tidak boleh mengunci sesi:
+    // render berikutnya mencoba lagi font yang belum termuat, bukan
+    // memakai fallback selamanya (preview font salah 2026-12-24).
+    psdFontsPromise.finally(() => {
+      if (loadedPsdFontFiles.size < PSD_FONT_FILES.length) psdFontsPromise = null
+    })
   }
   return psdFontsPromise
 }
@@ -1377,6 +1387,30 @@ export const anchorsFromInkBands = (
   })
 }
 
+/** Tema panjang di kotak tema contoh pendek (mis. "Sadar Kamera" di kotak
+ *  "Candid" frame hijau): pecah 2 baris seimbang seperti Craft, bukan
+ *  mengecil 1 baris sampai kecil. Ambang sama Craft: lebar tinta pada
+ *  ukuran contoh > lebar kotak / 0,62. */
+export const splitBalancedLines = (text: string): string => {
+  const words = text.trim().split(/\s+/)
+  if (words.length < 2) return text
+  let best: { diff: number; text: string } | null = null
+  for (let i = 1; i < words.length; i += 1) {
+    const a = words.slice(0, i).join(' ')
+    const b = words.slice(i).join(' ')
+    const diff = Math.abs(a.length - b.length)
+    if (!best || diff < best.diff) best = { diff, text: `${a}\n${b}` }
+  }
+  return best?.text ?? text
+}
+export const temaPreviewLines = (
+  layerName: string, value: string, inkWidthAtBase: number, boxWidth: number,
+): string => (
+  layerName === 'tema_event' && !/[\r\n]/.test(value) && inkWidthAtBase > boxWidth / 0.62
+    ? splitBalancedLines(value)
+    : value
+)
+
 const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string, overrideFamily?: string) => {
   const style = layer.text?.style
   const box = boundsOf(layer)
@@ -1401,18 +1435,30 @@ const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string,
   const tr = layer.text?.transform
   const sx = tr && tr.length >= 6 && tr[1] === 0 && tr[3] === 1 && tr[0] > 0 ? tr[0] : 1
   let fontSize = style.fontSize ?? Math.max(12, box.height / Math.max(1, lines.length) / 1.2)
+  const baseFontSize = fontSize
   const fontStr = (size: number) => `${weight}${size}px ${family}`
+  // Tema panjang: ukur dulu pada ukuran contoh; bila harus mengecil jauh,
+  // pecah 2 baris (sama Craft) dan batasi 78% ukuran contoh.
+  let drawLines = lines
+  if (lines.length === 1) {
+    const ink0 = measureLineInk(ctx, lines[0]!, fontStr(fontSize))
+    const split = temaPreviewLines(layer.name ?? '', value, (ink0?.w ?? 0) * sx, box.width)
+    if (split !== value) {
+      drawLines = split.split('\n')
+      fontSize = Math.min(fontSize, baseFontSize * 0.78)
+    }
+  }
   // v4: shrink diputuskan dari LEBAR TINTA (× sx) vs lebar kotak, persis
   // seperti fitLine di build script. Ambang berdasar advance menyusutkan
   // nama master sia-sia (advance 565 × 1.22 = 689 > kotak 674, padahal
   // tinta 667 ≤ 674).
-  let inks = lines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
+  let inks = drawLines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
   let guard = 0
   while (fontSize > 8 && guard++ < 12) {
     const widest = Math.max(0, ...inks.map((ink) => (ink ? ink.w : 0))) * sx
     if (widest <= box.width) break
     fontSize = Math.max(8, fontSize * 0.92)
-    inks = lines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
+    inks = drawLines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
   }
   ctx.font = fontStr(fontSize)
   ctx.fillStyle = style.fillColor ? psdColorCss(style.fillColor) : '#2b2b2b'
@@ -1425,10 +1471,10 @@ const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string,
   // (kanvas stub di test, layer tanpa kanvas), jatuh ke jalur v4 di bawah.
   const origBands = measureLayerTextInkBands(layer)
   if (origBands && origBands.length) {
-    const anchors = anchorsFromInkBands(align, sx, lines, inks, origBands)
+    const anchors = anchorsFromInkBands(align, sx, drawLines, inks, origBands)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'alphabetic'
-    lines.forEach((line, i) => {
+    drawLines.forEach((line, i) => {
       const anchor = anchors[i]
       if (!anchor) return
       ctx.save()
@@ -1453,11 +1499,11 @@ const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string,
   if (!anchored) {
     // Fallback (layer tanpa transform/bounds): cara lama — pusatkan em-box.
     const leading = style.autoLeading || !style.leading ? fontSize * 1.25 : style.leading
-    const startY = box.y + box.height / 2 - (leading * lines.length) / 2 + leading / 2
+    const startY = box.y + box.height / 2 - (leading * drawLines.length) / 2 + leading / 2
     ctx.textAlign = align
     ctx.textBaseline = 'middle'
     const x = align === 'center' ? box.x + box.width / 2 : align === 'right' ? box.x + box.width : box.x
-    lines.forEach((line, i) => {
+    drawLines.forEach((line, i) => {
       ctx.save()
       ctx.translate(x, startY + i * leading)
       ctx.scale(sx, 1)
@@ -1467,8 +1513,8 @@ const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string,
     return
   }
   const totalH = inks.reduce((s, ink) => s + (ink ? ink.h : 0), 0)
-  const gap = lines.length > 1
-    ? Math.min(12, Math.max(0, (box.height - 4 - totalH) / (lines.length - 1)))
+  const gap = drawLines.length > 1
+    ? Math.min(12, Math.max(0, (box.height - 4 - totalH) / (drawLines.length - 1)))
     : 0
   // Jangkar horizontal dari bounds tersimpan (nilainya sudah × sx).
   const anchorCenterX = tr[4] + (tb.left.value + tb.right.value) / 2
@@ -1478,7 +1524,7 @@ const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string,
   let inkTop = tr[5] + (inks[0]?.iy0 ?? 0)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
-  lines.forEach((line, i) => {
+  drawLines.forEach((line, i) => {
     const ink = inks[i]
     if (!ink) return
     const top = inkTop + inks.slice(0, i).reduce((s, k) => s + (k ? k.h : 0) + gap, 0)
@@ -1742,7 +1788,12 @@ const paintDesign = async (
       // Saklar token mati: jangan hapus/ganti — contoh master tampil.
       continue
     }
-    if (Object.prototype.hasOwnProperty.call(values, name)) {
+    if (Object.prototype.hasOwnProperty.call(values, name)
+      && !(String(values[name] ?? '').trim() === '' && !isPersonalDataLayer(name))) {
+      // Nilai kosong untuk layer bukan data pribadi (mis. tagline yang
+      // belum diisi event): tulisan contoh desain tetap tampil, sama
+      // seperti Craft (formatTokenValue kosong = baseline) — bukan
+      // pita kosong di preview Pengaturan/wizard (2026-12-24).
       // A9/A10: hapus teks lama lalu gambar teks baru; catat bila latar
       // tidak solid atau font disubstitusi — JANGAN diam-diam.
       eraseBox(layer)

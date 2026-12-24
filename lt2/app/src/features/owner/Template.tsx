@@ -161,6 +161,7 @@ export const PREVIEW_SAMPLE: Record<string, string> = {
   usia: 'Usia: 5 tahun 6 bulan',
   domisili: 'Domisili: Kota Contoh',
   biaya_daftar: '20rbu',
+  tagline: 'Abadikan momen terbaik si kecil!',
 }
 
 /** Data teks + urutan pendaftar untuk Pratinjau Langsung Pembuat Template.
@@ -198,6 +199,7 @@ export const buildPreviewData = (
     usia: selected?.ageDisplay ? `Usia: ${selected.ageDisplay}` : PREVIEW_SAMPLE.usia,
     domisili: selected?.domicile ? `Domisili: ${selected.domicile}` : PREVIEW_SAMPLE.domisili,
     biaya_daftar: formatBiayaRibu(selectedFee),
+    tagline: PREVIEW_SAMPLE.tagline,
   }
   return { data, orderedRegistrations: ordered }
 }
@@ -237,7 +239,7 @@ export const pickPreviewPhotos = (
  */
 export const previewCacheKey = (parts: {
   type: string; designId: string; eventId: number; previewRegId: string; extra: string
-}): string => [parts.type, parts.designId, parts.eventId, parts.previewRegId, parts.extra].join('|')
+}): string => ['preview-v2', parts.type, parts.designId, parts.eventId, parts.previewRegId, parts.extra].join('|')
 
 const previewCache = new Map<string, string>()
 export const getCachedPreview = (key: string): string | undefined => previewCache.get(key)
@@ -654,7 +656,7 @@ export function Template() {
         const sample: Record<string, string> = {
           nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
           predikat_juara: 'Best of the Best', tema_event: ev?.theme ?? 'Tema Event',
-          tagline: '', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
+          tagline: 'Abadikan momen terbaik si kecil!', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
           biaya_daftar: formatBiayaRibu(fee),
         }
         const values: Record<string, string> = {}
@@ -1125,7 +1127,7 @@ export function Template() {
           nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
           predikat_juara: 'Best of the Best',
           tema_event: state.events.find((e) => e.id === eventId)?.theme ?? 'Tema Event',
-          tagline: '', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
+          tagline: 'Abadikan momen terbaik si kecil!', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
           biaya_daftar: '20rbu',
         }
         const values: Record<string, string> = {}

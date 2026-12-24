@@ -516,7 +516,7 @@ var psdMemCache=new Map();
 function psdHashKey(buf){
   if(window.crypto&&crypto.subtle&&crypto.subtle.digest){
     return crypto.subtle.digest('SHA-256',buf).then(function(h){
-      return 'v2-sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
+      return 'v3-sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
     }).catch(function(){return psdSampleKey(buf)});
   }
   return Promise.resolve(psdSampleKey(buf));
