@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Loader2 } from 'lucide-react'
+import { Check, LayoutTemplate, Loader2, X } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, useToast } from './ui'
 import {
-  craftExpectedOrigin, craftFontsPayload, getDesignPsdBytes, isCraftMessageFrom,
-  participantFromRow, saveCraftEditedDesign, tokenMapFromMapping,
+  craftExpectedOrigin, craftFontsPayload, getDesignPsdBytes, getDesignPsdBytesForVariant,
+  isCraftMessageFrom, participantFromRow, saveCraftEditedDesign, tokenMapFromMapping,
   type CraftChildMessage, type CraftLoadMessage, type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
+import { rencanaGantiDesain } from '../lib/simpelTemplate'
+import { checkDesignFonts } from '../lib/tambahTemplate'
+import { loadFontRegistry } from '../lib/fonts'
+import { readPsdLayers } from '../lib/psdEngine'
 import {
   acquireCraftWarm, clearCraftWarmLoaded, craftDesignKey, destroyCraftWarm,
   ensureCraftWarm, isCraftWarmInUse, isCraftWarmReady, markCraftWarmLoaded,
@@ -16,7 +20,7 @@ import {
 import { artworkObjectUrl, getArtworkBlob, getArtworkObjectUrlSync } from '../lib/assetStore'
 import { buildEditRow, registrationOfDesign, resolveEditDefaults } from '../lib/designEdit'
 import { effectiveTemplate, gridWinnerEntries, loadRenderSetup } from '../lib/assetGenerator'
-import { designById, designEngine, designForTemplate } from '../assets/masterPsd'
+import { designById, designEngine, designForTemplate, designLabelFor, visibleDesignsForType } from '../assets/masterPsd'
 import { resolveRegistrationPhotos } from '../lib/gasPhoto'
 import { isGridType } from '../lib/protoEngine/gridDesign'
 import { isBannerType } from '../lib/protoEngine/bannerDesign'
@@ -79,6 +83,14 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
   const [error, setError] = useState<string | null>(null)
   const [retryNonce, setRetryNonce] = useState(0)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  // Pilih desain (2026-12-24): ganti desain template yang sedang diedit
+  // ke desain lain jenis yang sama; data peserta + foto tetap.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const [confirmSwitch, setConfirmSwitch] = useState<{ id: string; label: string; message: string } | null>(null)
+  const [switched, setSwitched] = useState<{ id: string; label: string } | null>(null)
+  const switchedRef = useRef<{ id: string; label: string; edit: NonNullable<GeneratedDesign['edit']> } | null>(null)
+  const editorStateWaiterRef = useRef<((v: { dirty: boolean; photoFit: typeof photoFitRef.current }) => void) | null>(null)
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const requestIdRef = useRef<string>('')
@@ -214,6 +226,10 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
     payloadRef.current = null
     loadSentRef.current = false
     savingRef.current = false
+    switchedRef.current = null
+    setSwitched(null)
+    setPickerOpen(false)
+    setConfirmSwitch(null)
     setError(null)
     setPreviewUrl(null)
 
@@ -291,7 +307,7 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
           )
           if (template && isMasterDesign) {
             const setup = await loadRenderSetup(template)
-            return tokenMapFromMapping(setup.mapping)
+            return tokenMapFromMapping(setup.mapping, setup.disabledTokens)
           }
         } catch {
           return null
@@ -352,6 +368,13 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
         if (raw.photoFit && Number.isFinite(raw.photoFit.zoom)) photoFitRef.current = raw.photoFit
         return
       }
+      if (raw?.type === 'laksha:editorState') {
+        const st = raw as unknown as { dirty?: boolean; photoFit?: typeof photoFitRef.current }
+        if (st.photoFit && Number.isFinite(st.photoFit.zoom)) photoFitRef.current = st.photoFit
+        editorStateWaiterRef.current?.({ dirty: !!st.dirty, photoFit: photoFitRef.current })
+        editorStateWaiterRef.current = null
+        return
+      }
       const data = event.data as CraftChildMessage
       if (data.type !== 'laksha:ready' && data.type !== 'laksha:close') {
         if ((data as { requestId?: string }).requestId !== requestIdRef.current) return
@@ -377,6 +400,11 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
             saveDesign: latest.saveGeneratedDesign,
             actor,
             ...(photoFitRef.current ? { photoFit: photoFitRef.current } : {}),
+            ...(switchedRef.current ? {
+              designId: switchedRef.current.id,
+              designLabel: switchedRef.current.label,
+              edit: switchedRef.current.edit,
+            } : {}),
           }).then((res) => {
             savingRef.current = false
             if (res.ok) {
@@ -426,6 +454,122 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designId, retryNonce])
 
+  // --- Pilih desain ---
+  const templateNow = design ? effectiveTemplate(getEvent(state.events, design.eventId), design.templateType) : undefined
+  const designChoices = design && templateNow ? visibleDesignsForType(design.templateType, templateNow.layoutConfig) : []
+  const currentChoiceId = switched?.id ?? design?.edit?.designId ?? design?.designId
+    ?? (templateNow ? designForTemplate(templateNow)?.id : undefined)
+
+  const requestEditorState = (): Promise<{ dirty: boolean; photoFit: typeof photoFitRef.current }> =>
+    new Promise((resolve) => {
+      const origin = craftExpectedOrigin()
+      const target = iframeRef.current?.contentWindow
+      if (!origin || !target) { resolve({ dirty: false, photoFit: photoFitRef.current }); return }
+      const timer = setTimeout(() => {
+        editorStateWaiterRef.current = null
+        // Editor lama tidak menjawab: anggap ada edit manual supaya
+        // konfirmasi tetap muncul (tidak hilang diam-diam).
+        resolve({ dirty: true, photoFit: photoFitRef.current })
+      }, 600)
+      editorStateWaiterRef.current = (v) => { clearTimeout(timer); resolve(v) }
+      target.postMessage({ type: 'laksha:editorStateRequest' }, origin)
+    })
+
+  const doSwitchDesign = async (targetId: string) => {
+    if (!design || !templateNow || switching) return
+    const target = designChoices.find((d) => d.id === targetId)
+    if (!target) return
+    const label = designLabelFor(target, templateNow.layoutConfig)
+    setSwitching(true)
+    setPickerOpen(false)
+    setConfirmSwitch(null)
+    setPhase('loading')
+    setError(null)
+    try {
+      const plan = rencanaGantiDesain(design, { id: target.id, label }, photoFitRef.current)
+      const psd = await getDesignPsdBytesForVariant(state, design, target.id, plan.photoFit)
+      let participant: CraftParticipant | undefined
+      let tokenMap: CraftTokenMap | null = null
+      if (!psd.alreadyFilled) {
+        // Desain tujuan master mentah: isi token + foto peserta yang sama.
+        const edit = { ...resolveEditDefaults(state, design), ...plan.edit }
+        const reg = registrationOfDesign(state, design)
+        const resolvedRegs = reg ? await resolveRegistrationPhotos([reg]) : []
+        const resolvedById = new Map(resolvedRegs.map((r) => [r.id, r]))
+        const resolvedState: AppState = {
+          ...state,
+          registrations: state.registrations.map((r) => resolvedById.get(r.id) ?? r),
+        }
+        const row = buildEditRow(resolvedState, design, edit)
+        participant = row ? participantFromRow(row) : undefined
+        const templateForTarget = {
+          ...templateNow,
+          layoutConfig: { ...templateNow.layoutConfig, designId: target.id },
+        }
+        const setup = await loadRenderSetup(templateForTarget)
+        tokenMap = tokenMapFromMapping(setup.mapping, setup.disabledTokens)
+      }
+      switchedRef.current = { id: target.id, label, edit: plan.edit }
+      setSwitched({ id: target.id, label })
+      designKeyRef.current = `${craftDesignKey(design)}|${target.id}`
+      clearCraftWarmLoaded()
+      requestIdRef.current = uid('craft')
+      payloadRef.current = {
+        psdName: `${design.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
+        psdBytes: psd.bytes,
+        participant,
+        tokenMap,
+        psdCacheable: true,
+      }
+      loadSentRef.current = false
+      if (childReadyRef.current) sendLoadRef.current()
+      toast(`Desain diganti ke ${label} — data peserta dan foto tetap. Simpan untuk memasangnya.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengganti desain.')
+      setPhase('ready')
+      toast('Gagal mengganti desain — desain lama tetap tampil.', 'error')
+    } finally {
+      setSwitching(false)
+    }
+  }
+
+  const pickDesign = async (targetId: string) => {
+    if (!design || !templateNow || targetId === currentChoiceId) { setPickerOpen(false); return }
+    const target = designChoices.find((d) => d.id === targetId)
+    if (!target) return
+    const label = designLabelFor(target, templateNow.layoutConfig)
+    const { dirty } = await requestEditorState()
+    // Font desain tujuan yang belum ada = peringatan jelas menyebut
+    // pengganti, bukan fallback diam-diam (font terjaga).
+    let fontWarning = ''
+    if (target.custom && target.file) {
+      try {
+        const templateForTarget = {
+          ...templateNow,
+          layoutConfig: { ...templateNow.layoutConfig, designId: target.id },
+        }
+        const setup = await loadRenderSetup(templateForTarget)
+        const fonts = readPsdLayers(setup.masterBytes).layers.map((l) => l.font ?? '')
+        const registry = await loadFontRegistry(true).catch(() => [])
+        const missing = checkDesignFonts(fonts, registry).filter((f) => !f.ready)
+        if (missing.length) {
+          fontWarning = ` Font ${missing.map((f) => f.label).join(', ')} belum ada, jadi tulisan akan diganti ${missing[0]?.substitute ?? 'font pengganti'} dan desain berubah dari aslinya.`
+        }
+      } catch {
+        fontWarning = ''
+      }
+    }
+    if (dirty || fontWarning) {
+      setConfirmSwitch({
+        id: target.id,
+        label,
+        message: `${dirty ? 'Edit manual di desain ini belum disimpan dan akan hilang bila ganti desain. Data peserta, foto, dan posisi foto tetap dipertahankan.' : 'Data peserta, foto, dan posisi foto tetap dipertahankan.'}${fontWarning}`,
+      })
+      return
+    }
+    await doSwitchDesign(target.id)
+  }
+
   if (!design) return null
 
   // Iframe editor tinggal di wadah craftWarm (z-90, layar penuh) —
@@ -455,6 +599,74 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
         <span className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900/85 px-3 py-1.5 text-[11px] font-semibold text-white">
           <Loader2 size={14} className="animate-spin" /> Menyiapkan desain…
         </span>
+      )}
+      {phase === 'ready' && designChoices.length > 1 && !pickerOpen && !confirmSwitch && (
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          disabled={switching}
+          className="pointer-events-auto absolute right-3 top-[62px] z-10 flex min-h-11 items-center gap-1.5 rounded-full bg-slate-900/85 px-3.5 py-2 text-[12px] font-bold text-white shadow"
+        >
+          <LayoutTemplate size={15} /> Pilih desain
+        </button>
+      )}
+      {pickerOpen && (
+        <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-20 max-h-[72dvh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] shadow-2xl" role="dialog" aria-modal="true" aria-label="Pilih desain">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <b className="text-sm text-slate-800">Pilih desain</b>
+            <button type="button" aria-label="Tutup pilih desain" onClick={() => setPickerOpen(false)} className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100">
+              <X size={19} />
+            </button>
+          </div>
+          <p className="mb-3 text-[11px] leading-relaxed text-slate-500">
+            Ganti desain template ini — data peserta, foto, dan posisi foto tetap sama.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {designChoices.map((d) => {
+              const label = designLabelFor(d, templateNow?.layoutConfig)
+              const aktif = d.id === currentChoiceId
+              const contoh = (state.generatedDesigns ?? []).find(
+                (g) => g.templateType === design.templateType && g.designId === d.id,
+              )
+              const thumb = contoh ? getArtworkObjectUrlSync(contoh.pngKey) : null
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  disabled={switching}
+                  onClick={() => void pickDesign(d.id)}
+                  aria-pressed={aktif}
+                  className={`flex min-h-11 flex-col items-stretch gap-1.5 rounded-2xl border-2 p-2 text-left ${aktif ? 'border-brand-700 bg-brand-50' : 'border-slate-200 bg-white'}`}
+                >
+                  {thumb
+                    ? <img src={thumb} alt="" className="h-24 w-full rounded-xl object-cover" />
+                    : (
+                      <span className="flex h-24 w-full items-center justify-center rounded-xl bg-slate-100 text-lg font-black text-brand-700">
+                        {label.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                  <span className="flex items-center gap-1 text-[12px] font-bold text-slate-800">
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                    {aktif && <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-brand-700 px-2 py-0.5 text-[10px] font-bold text-white"><Check size={11} /> Dipakai</span>}
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-400">{d.custom ? 'Desain tambahan' : 'Desain resmi'}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {confirmSwitch && (
+        <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-20 rounded-3xl bg-white p-4 shadow-2xl" role="alertdialog" aria-modal="true" aria-label={`Ganti ke desain ${confirmSwitch.label}?`}>
+          <b className="text-sm text-slate-800">Ganti ke desain {confirmSwitch.label}?</b>
+          <p className="mt-1 text-[12px] leading-relaxed text-slate-600">{confirmSwitch.message}</p>
+          <div className="mt-3 flex gap-2">
+            <Button className="min-w-0 flex-1" disabled={switching} onClick={() => void doSwitchDesign(confirmSwitch.id)}>
+              Ya, ganti desain
+            </Button>
+            <Button variant="ghost" disabled={switching} onClick={() => setConfirmSwitch(null)}>Batal</Button>
+          </div>
+        </div>
       )}
       {phase === 'error' ? (
         <div className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-3 bg-white px-4 text-center">

@@ -1,4 +1,4 @@
-import type { AppState, EventTemplate, GeneratedDesign } from '../types'
+import type { AppState, DesignEdit, EventTemplate, GeneratedDesign, PhotoFit } from '../types'
 import type { AssetRow, GenerateTypeOptions, GenerateTypeResult } from './assetGenerator'
 import { resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetStore'
 import { recordAssetEvent } from './assetAudit'
@@ -688,6 +688,33 @@ export const getDesignPsdBytes = async (
   return result
 }
 
+/**
+ * PSD desain yang sama tetapi dengan desain template LAIN (fitur
+ * "Pilih desain" di editor, 2026-12-24): data peserta, varian foto,
+ * dan posisi/zoom foto dipertahankan; hanya desainnya yang berganti.
+ * Tanpa cache — kunci cache desain asal tidak boleh tertimpa varian.
+ */
+export const getDesignPsdBytesForVariant = async (
+  state: AppState,
+  design: GeneratedDesign,
+  targetDesignId: string,
+  photoFit?: PhotoFit | null,
+): Promise<CraftPsdSource> => buildDesignPsdBytes(state, {
+  ...design,
+  psdKey: undefined,
+  designId: targetDesignId,
+  edit: {
+    ...(design.edit ?? {}),
+    designId: targetDesignId,
+    ...(photoFit ? { photoFit } : {}),
+    protoDoc: undefined,
+    protoPosterDoc: undefined,
+    protoAwardDoc: undefined,
+    protoGridDoc: undefined,
+    protoBannerDoc: undefined,
+  },
+})
+
 const buildDesignPsdBytes = async (
   state: AppState,
   design: GeneratedDesign,
@@ -894,6 +921,11 @@ export interface SaveCraftEditedDesignDeps {
   actor: string
   /** Posisi foto di bingkai dari mode Atur Foto editor (bila diatur). */
   photoFit?: { dx: number; dy: number; zoom: number; scaleX?: number; scaleY?: number; rot?: number; flipX?: boolean; flipY?: boolean }
+  /** Desain tujuan "Pilih desain" — hasil simpan dicatat sebagai desain ini. */
+  designId?: string
+  designLabel?: string
+  /** Penyesuaian edit hasil rencana ganti desain (foto/posisi tetap). */
+  edit?: DesignEdit
 }
 
 /**
@@ -933,19 +965,21 @@ export const saveCraftEditedDesign = async (
     )
     const editedAt = new Date().toISOString()
     const edit = deps.photoFit
-      ? { ...(design.edit ?? {}), photoFit: deps.photoFit }
-      : design.edit
+      ? { ...(deps.edit ?? design.edit ?? {}), photoFit: deps.photoFit }
+      : (deps.edit ?? design.edit)
     const metaBase = {
       eventId: design.eventId, registrationId: design.registrationId,
       templateType: design.templateType, variant: design.variant, title: design.title,
       createdAt: design.createdAt,
-      designId: design.designId, designLabel: design.designLabel,
+      designId: deps.designId ?? design.designId, designLabel: deps.designLabel ?? design.designLabel,
       ...(edit ? { edit } : {}),
     }
     saveGeneratedDesignMeta({ key: pngKey, kind: 'png', ...metaBase })
     saveGeneratedDesignMeta({ key: psdKey, kind: 'psd', ...metaBase })
     deps.saveDesign({
       ...design,
+      ...(deps.designId ? { designId: deps.designId } : {}),
+      ...(deps.designLabel ? { designLabel: deps.designLabel } : {}),
       pngKey,
       psdKey,
       psdStatus: 'ready',

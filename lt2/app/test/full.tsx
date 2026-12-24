@@ -4588,15 +4588,16 @@ test('Layout menyediakan navigasi bawah bergaya aplikasi untuk mobile', () => {
   resetDemo()
 })
 
-test('halaman Template menampilkan 15 jenis slot dan token teks dinamis', () => {
+test('halaman Template menampilkan 15 jenis slot dan bagian yang bisa diatur', () => {
   const html = renderToString(
     <MemoryRouter initialEntries={['/owner/template']}>
       <StoreProvider><ToastProvider><Template /></ToastProvider></StoreProvider>
     </MemoryRouter>,
   )
-  for (const token of ['{{nama_anak}}', '{{nomor_peserta}}', '{{kategori}}', '{{predikat_juara}}', '{{tema_event}}']) {
-    assert.ok(html.includes(token), `token "${token}" tidak ada`)
+  for (const bagian of ['Tema', 'Biaya', 'Nomor', 'Nama', 'Usia', 'Domisili']) {
+    assert.ok(html.includes(bagian), `bagian "${bagian}" tidak ada`)
   }
+  assert.equal(html.includes('{{nama_anak}}'), false, 'istilah token tidak tampil ke user')
 })
 
 test('set resmi: artwork templates/resmi ada, master PSD + artwork proto lama sudah dibuang', () => {
@@ -8337,6 +8338,113 @@ test('Tambah Template mudah: tebak jenis, masalah awam, saklar biaya, timpa nama
   assert.equal(fontsUpload[0].ready, true, 'font upload Owner siap dua jalur')
 })
 
+test('Pengaturan awam: memetakan disabledTokens dua arah + default hijau + pilihan Owner menang', async () => {
+  const {
+    PENGATURAN_BAGIAN, bagianUntukDesain, pengaturanDariDisabled,
+    pengaturanUntukDesain, disabledDariPengaturan,
+  } = await import('../src/lib/simpelTemplate')
+  // Default frame hijau: Biaya tetap, bagian lain berubah otomatis.
+  const hijau = pengaturanUntukDesain({ name: 'PSD frame hijau Candid v3', file: 'PSD frame hijau Candid v3.psd' })
+  assert.equal(hijau.biaya_daftar, false, 'biaya frame hijau tetap secara default')
+  assert.equal(hijau.tema_event, true)
+  assert.equal(hijau.nama_anak, true)
+  // Pilihan tersimpan Owner menang atas default (biaya dihidupkan lagi).
+  const hijauOwner = pengaturanUntukDesain({ name: 'Hijau', file: 'hijau.psd', disabledTokens: [] })
+  assert.equal(hijauOwner.biaya_daftar, true, 'pilihan Owner menang atas default hijau')
+  // Dua arah: Tetap -> token masuk disabledTokens; Berubah otomatis -> keluar.
+  let disabled: string[] = []
+  disabled = disabledDariPengaturan(disabled, 'tema_event', false)
+  disabled = disabledDariPengaturan(disabled, 'biaya_daftar', false)
+  assert.deepEqual(disabled, ['tema_event', 'biaya_daftar'])
+  assert.equal(pengaturanDariDisabled(disabled).tema_event, false)
+  disabled = disabledDariPengaturan(disabled, 'tema_event', true)
+  assert.deepEqual(disabled, ['biaya_daftar'])
+  assert.equal(pengaturanDariDisabled(disabled).tema_event, true)
+  // Semua bagian awam terpetakan, label bahasa sederhana.
+  assert.deepEqual(
+    PENGATURAN_BAGIAN.map((b) => b.label),
+    ['Tema', 'Tagline', 'Biaya', 'Nomor', 'Nama', 'Usia', 'Domisili', 'Predikat', 'Kategori'],
+  )
+  // Bagian relevan mengikuti layer desain (tanpa usia -> tanpa saklar usia).
+  const bagian = bagianUntukDesain({ foto: 'foto', nama_anak: 'nama_anak', biaya_daftar: 'biaya_daftar' })
+  assert.deepEqual(bagian.map((b) => b.token), ['biaya_daftar', 'nama_anak'])
+  assert.equal(bagianUntukDesain(undefined).length, PENGATURAN_BAGIAN.length, 'desain resmi semua bagian')
+})
+
+test('Pilih desain editor: data peserta, foto, dan posisi foto dipertahankan', async () => {
+  const { rencanaGantiDesain } = await import('../src/lib/simpelTemplate')
+  const design = {
+    id: 'd1', eventId: 4, templateType: 'PARTICIPANT_FRAME', variant: 'reg1-foto-2',
+    registrationId: 'reg1', title: 'Nama Anak', pngKey: 'p', createdAt: '2026-12-24',
+    designId: 'resmi', designLabel: 'Resmi',
+    edit: {
+      photoId: 'foto-2', designId: 'resmi',
+      photoFit: { dx: 0.1, dy: -0.05, zoom: 1.4 },
+      protoDoc: { roots: [] },
+    },
+  } as any
+  const plan = rencanaGantiDesain(design, { id: 'custom-hijau', label: 'Hijau Candid v3' })
+  assert.equal(plan.designId, 'custom-hijau')
+  assert.equal(plan.designLabel, 'Hijau Candid v3')
+  assert.equal(plan.registrationId, 'reg1', 'peserta tetap')
+  assert.equal(plan.variant, 'reg1-foto-2', 'varian foto tetap')
+  assert.equal(plan.photoId, 'foto-2', 'foto terpilih tetap')
+  assert.deepEqual(plan.photoFit, { dx: 0.1, dy: -0.05, zoom: 1.4 }, 'posisi/zoom foto tetap')
+  assert.equal(plan.edit.designId, 'custom-hijau')
+  assert.equal((plan.edit as any).protoDoc, undefined, 'dokumen desain lama dibuang')
+  // Posisi foto yang baru diatur di editor (belum disimpan) menang.
+  const plan2 = rencanaGantiDesain(design, { id: 'resmi', label: 'Resmi' }, { dx: 0, dy: 0.2, zoom: 2 })
+  assert.deepEqual(plan2.photoFit, { dx: 0, dy: 0.2, zoom: 2 })
+})
+
+test('Geser posisi editor: langkah 1px/10px, arah benar, riwayat undo digabung', async () => {
+  const { deltaGeser, langkahGeser, riwayatGeser, GESER_GABUNG_MS } = await import('../src/lib/simpelTemplate')
+  assert.equal(langkahGeser('halus'), 1)
+  assert.equal(langkahGeser('besar'), 10)
+  assert.deepEqual(deltaGeser('kiri', 'halus'), { dx: -1, dy: 0 })
+  assert.deepEqual(deltaGeser('kanan', 'besar'), { dx: 10, dy: 0 })
+  assert.deepEqual(deltaGeser('atas', 'halus'), { dx: 0, dy: -1 })
+  assert.deepEqual(deltaGeser('bawah', 'besar'), { dx: 0, dy: 10 })
+  // Rentetan ketukan cepat = satu langkah undo; jeda lama = langkah baru.
+  let r = riwayatGeser(['awal'], 'geser1', 1000, null)
+  assert.deepEqual(r.stack, ['awal', 'geser1'])
+  r = riwayatGeser(r.stack, 'geser2', 1000 + GESER_GABUNG_MS - 1, r.lastAt)
+  assert.deepEqual(r.stack, ['awal', 'geser2'], 'ketukan beruntun digabung, undo sekali kembali ke awal')
+  r = riwayatGeser(r.stack, 'geser3', r.lastAt + GESER_GABUNG_MS + 1, r.lastAt)
+  assert.deepEqual(r.stack, ['awal', 'geser2', 'geser3'], 'sesudah jeda jadi langkah undo baru')
+})
+
+test('Preview foto Aset: navigasi antar foto berhenti di ujung + indikator jujur', async () => {
+  const { navigasiPreview, indikatorPreview } = await import('../src/lib/simpelTemplate')
+  assert.equal(navigasiPreview(0, 1, 3), 1)
+  assert.equal(navigasiPreview(1, 1, 3), 2)
+  assert.equal(navigasiPreview(2, 1, 3), 2, 'ujung kanan berhenti, tidak memutar')
+  assert.equal(navigasiPreview(0, -1, 3), 0, 'ujung kiri berhenti')
+  assert.equal(navigasiPreview(0, 1, 1), 0)
+  assert.equal(navigasiPreview(0, 1, 0), 0)
+  assert.equal(indikatorPreview(0, 3), '1 / 3')
+  assert.equal(indikatorPreview(2, 3), '3 / 3')
+  assert.equal(indikatorPreview(9, 3), '3 / 3')
+})
+
+test('Template Designer simpel: tanpa cara lama, ada Pengaturan + Desain lain; editor ada Pilih desain + geser', () => {
+  const src = readSrc('src/features/owner/Template.tsx')
+  assert.equal(src.includes('Cara lama'), false, 'pintu cara lama harus dibuang')
+  assert.equal(src.includes('Petakan Token'), false, 'label Petakan Token tidak boleh tampil')
+  assert.ok(src.includes('Tambah Template'), 'satu-satunya jalan menambah')
+  assert.ok(src.includes('Pengaturan'), 'tombol/panel Pengaturan ada')
+  assert.ok(src.includes('Berubah otomatis') && src.includes('Tetap seperti desain'), 'bahasa awam Pengaturan')
+  assert.ok(src.includes('Desain lain'), 'lipatan Desain lain ada')
+  assert.ok(src.includes('Ada bagian yang belum ketemu'), 'perbaikan hanya saat ada masalah')
+  const editor = readSrc('src/components/CraftDesignEditor.tsx')
+  assert.ok(editor.includes('Pilih desain'), 'editor punya Pilih desain')
+  assert.ok(editor.includes('Edit manual di desain ini belum disimpan'), 'konfirmasi edit manual hilang')
+  const craft = readSrc('public/craft/v1/index.html')
+  assert.ok(craft.includes('nudgeBar') && craft.includes('Geser ke kiri') && craft.includes('10px'), 'pad geser posisi di editor Craft')
+  const aset = readSrc('src/features/admin/AsetPeserta.tsx')
+  assert.ok(aset.includes('PhotoPreview'), 'folder peserta punya preview besar')
+})
+
 test('sinkron \u00a7B10 + Craft: generateType desain kustom lewat bridge editor Craft (load/result/ack/done)', async () => {
   await withMasterFetch(async () => {
     resetDemo()
@@ -9165,8 +9273,8 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   const html = renderPublic('/owner/template', Template)
   assert.ok(html.includes('Pembuat Template Visual'))
   assert.ok(html.includes('Pratinjau langsung tersedia di browser'))
-  for (const token of ['{{nama_anak}}', '{{nomor_peserta}}', '{{tema_event}}']) {
-    assert.ok(html.includes(token), `token "${token}" tidak ada`)
+  for (const bagian of ['Tema', 'Nomor', 'Nama']) {
+    assert.ok(html.includes(bagian), `bagian "${bagian}" tidak ada`)
   }
   const src = readSrc('src/features/owner/Template.tsx')
   // Live menulis '&' mentah di JSX (dirender React menjadi '&' juga) —
@@ -9183,11 +9291,12 @@ test('Template merender tanpa Photopea + tombol uji baru', () => {
   const hasil = readSrc('src/components/GeneratedResults.tsx')
   assert.ok(hasil.includes('ZIP PNG') && hasil.includes('ZIP PSD') && hasil.includes('Bagikan') && hasil.includes('grid-cols-2'), 'folder hasil harus ZIP PNG/PSD + grid + Bagikan/Edit')
   // Satu desain resmi per tipe: pemilih "Pilih desain" hanya untuk
-  // desain upload Owner di samping resmi + kartu "Kelola Desain"
+  // desain upload Owner di samping resmi + lipatan "Desain lain"
   // (rename/sembunyikan/pulihkan custom), dan tidak ada lagi tipe
   // PARTICIPANT_FRAME_PINK di berkas ini.
   assert.ok(src.includes('Pilih desain'), 'pemilih desain tidak ada di Template Designer')
-  assert.ok(src.includes('Kelola Desain'), 'kartu Kelola Desain tidak ada di Template Designer')
+  assert.ok(src.includes('Desain lain'), 'lipatan Desain lain tidak ada di Template Designer')
+  assert.equal(src.includes('Cara lama'), false, 'cara lama harus dibuang dari Template Designer')
   assert.equal(src.includes('PARTICIPANT_FRAME_PINK'), false, 'tipe pink masih ada di Template Designer')
   assert.equal(src.includes('photopeaExport'), false, 'masih mengimpor photopeaExport')
   assert.equal(src.includes('exportPng'), false, 'masih memakai exportPng Photopea')
@@ -9415,7 +9524,7 @@ test('Template Designer frame: tanpa Baca Layer, font per unit tampil, pratinjau
     assert.ok(!text.includes('Baca Layer'), 'Designer frame tidak boleh menampilkan Baca Layer')
     assert.ok(!text.includes('Petakan Token'), 'Designer frame tidak boleh menampilkan pemetaan token')
     assert.ok(text.includes('Font per Unit Teks'), 'Designer frame harus menampilkan Font per Unit Teks')
-    assert.ok(text.includes('Dari desain bawaan'), 'Designer frame harus menandai pratinjau desain bawaan')
+    assert.ok(text.includes('Dari desain resmi Laksha'), 'Designer frame harus menandai pratinjau desain resmi')
     assert.equal(text.includes('mesin prototipe'), false, 'jargon internal mesin prototipe tidak boleh tampil ke user')
     const nameFont = r.root.findAllByType(Select).find((sel: any) => sel.props.value === 'Playfair Display')
     assert.ok(nameFont, 'select font nama harus menampilkan nilai tersimpan (Playfair Display)')
@@ -9475,8 +9584,8 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     const designSelect = () => r.root.findAllByType(Select).find((sel: any) => ['resmi', 'pink', 'maroon', 'custom-biru'].includes(sel.props.value))
     assert.equal(designSelect(), undefined, 'satu desain resmi tidak butuh pemilih varian')
     let text = flatText(r.toJSON())
-    assert.ok(text.includes('Desain resmi v14'), 'copy desain resmi tampil')
-    assert.ok(text.includes('Kategori ini memakai desain bawaan resmi'), 'petunjuk upload opsi sendiri tampil')
+    assert.ok(text.includes('desain resmi Laksha'), 'copy desain resmi tampil')
+    assert.ok(text.includes('Baru ada desain resmi'), 'petunjuk Tambah Template tampil')
     assert.equal(text.includes('Pink'), false)
     assert.equal(text.includes('Maroon'), false)
     act(() => { r.unmount() })
@@ -9520,7 +9629,7 @@ test('Template Designer frame: satu desain resmi tanpa picker Pink/Maroon; uploa
     savedFrame = designerEventOf(savedState)?.templates?.find((t: any) => t.templateType === 'PARTICIPANT_FRAME')
     assert.equal(savedFrame?.layoutConfig?.designId, 'resmi', 'kembali ke resmi cukup mencatat designId')
     text = flatText(r.toJSON())
-    assert.ok(text.includes('Desain resmi v14'))
+    assert.ok(text.includes('desain resmi Laksha'))
   } finally {
     if (r) act(() => { r.unmount() })
     restoreWindow(prevWindow)

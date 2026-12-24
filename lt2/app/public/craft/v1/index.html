@@ -53,6 +53,15 @@ input,textarea,select{font-family:inherit}
 #miniBar button{width:34px;height:34px;border-radius:9px;display:grid;place-items:center}
 #miniBar button:active{background:#f1ebfd}
 #miniBar svg{width:18px;height:18px}
+/* Geser posisi elemen terpilih (2026-12-24): pad panah < ^ v > di pojok
+   kanan bawah kanvas, hanya tampil saat elemen terpilih. Ketuk = 1px
+   (mode halus) atau 10px (mode besar, tombol tengah); tahan = berulang. */
+#nudgeBar{position:absolute;right:10px;bottom:10px;z-index:7;display:none;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:2px;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:16px;padding:4px;box-shadow:0 8px 24px rgba(25,20,35,.2)}
+#nudgeBar.show{display:grid}
+#nudgeBar button{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:19px;font-weight:900;color:var(--accent);touch-action:none;user-select:none;-webkit-user-select:none}
+#nudgeBar button:active{background:#f1ebfd}
+#nudgeBar #nudgeMode{font-size:11px;background:#f1ebfd;color:var(--ink)}
+#nudgeBar #nudgeMode.big{background:var(--accent);color:#fff}
 #emptyState{position:absolute;inset:0;display:none;place-items:center;padding:24px;z-index:4}
 #emptyState .card{background:#fff;border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 16px 44px rgba(25,20,35,.14);max-width:340px;width:100%}
 #emptyState h2{margin:0 0 6px;font-size:19px}
@@ -215,6 +224,11 @@ input,textarea,select{font-family:inherit}
   <div id="zoomChip">100%</div>
   <div id="previewChip"><span id="previewChipTxt"></span><button id="previewChipX" aria-label="Kembali ke desain asal"></button></div>
   <div id="miniBar"></div>
+  <div id="nudgeBar" aria-label="Geser posisi elemen terpilih">
+    <span></span><button type="button" data-nudge="atas" aria-label="Geser ke atas">^</button><span></span>
+    <button type="button" data-nudge="kiri" aria-label="Geser ke kiri">&lt;</button><button type="button" id="nudgeMode" aria-label="Ganti langkah geser 1px atau 10px">1px</button><button type="button" data-nudge="kanan" aria-label="Geser ke kanan">&gt;</button>
+    <span></span><button type="button" data-nudge="bawah" aria-label="Geser ke bawah">v</button><span></span>
+  </div>
   <textarea id="inlineEdit" spellcheck="false"></textarea>
   <div id="emptyState"><div class="card">
     <h2>Editor PSD</h2>
@@ -1305,7 +1319,7 @@ function drawAdjustHandles(ctx){
   });
   ctx.restore();
 }
-function renderAll(){renderStage();renderToolbar();placeMini();updateUndoBtns();if(sheetName==='layer')renderSheetBody()}
+function renderAll(){renderStage();renderToolbar();placeMini();renderNudgeBar();updateUndoBtns();if(sheetName==='layer')renderSheetBody()}
 function placeMini(){
   var bar=$('miniBar');
   if(!doc||!selIds.length||adjustState){bar.style.display='none';return}
@@ -1361,15 +1375,81 @@ var undoStack=[],redoStack=[];
 function historyReset(){undoStack=[snapshot()];redoStack=[];updateUndoBtns()}
 function commit(){
   if(!doc)return;
+  if(nudgeCommitTimer){clearTimeout(nudgeCommitTimer);nudgeCommitTimer=null}
   undoStack.push(snapshot());
   if(undoStack.length>60)undoStack.shift();
   redoStack=[];updateDocTitle();updateUndoBtns();
 }
-function undo(){if(undoStack.length<2)return;redoStack.push(undoStack.pop());restoreSnapshot(undoStack[undoStack.length-1])}
-function redo(){if(!redoStack.length)return;var s=redoStack.pop();undoStack.push(s);restoreSnapshot(s)}
+function undo(){flushNudgeCommit();if(undoStack.length<2)return;redoStack.push(undoStack.pop());restoreSnapshot(undoStack[undoStack.length-1])}
+function redo(){flushNudgeCommit();if(!redoStack.length)return;var s=redoStack.pop();undoStack.push(s);restoreSnapshot(s)}
 function updateUndoBtns(){
   $('btnUndo').disabled=undoStack.length<2;
   $('btnRedo').disabled=!redoStack.length;
+}
+/* ---- geser posisi elemen terpilih (nudge) ---- */
+var nudgeBig=false,nudgeCommitTimer=null,nudgeHoldTimer=null,nudgeRepeatTimer=null;
+function nudgeStep(){return nudgeBig?10:1}
+function flushNudgeCommit(){
+  if(nudgeCommitTimer){clearTimeout(nudgeCommitTimer);nudgeCommitTimer=null;commit()}
+}
+function nudgeSel(arah,stepOverride){
+  if(!doc||!selIds.length||adjustState)return false;
+  var els=selEls().filter(function(e){return !e.locked});
+  if(!els.length){toast('Elemen terkunci');return false}
+  var step=stepOverride||nudgeStep(),dx=0,dy=0;
+  if(arah==='kiri')dx=-step;else if(arah==='kanan')dx=step;
+  else if(arah==='atas')dy=-step;else if(arah==='bawah')dy=step;
+  else return false;
+  /* Baseline rentetan: snapshot posisi SEBELUM geser pertama, bila
+     tumpukan undo belum memuat keadaan sekarang (mis. data peserta
+     baru diterapkan sesudah load) — undo tidak melompat ke baseline
+     lama yang belum terisi data. */
+  if(!nudgeCommitTimer){
+    var snap=snapshot();
+    if(undoStack[undoStack.length-1]!==snap){undoStack.push(snap);redoStack=[];updateUndoBtns()}
+  }
+  els.forEach(function(e){moveEl(e,dx,dy);e._thumb=null});
+  renderStage();placeMini();
+  /* Ketukan beruntun digabung jadi SATU langkah undo: commit ditunda
+     700ms sesudah ketukan terakhir (flush sebelum undo/redo/simpan). */
+  if(nudgeCommitTimer)clearTimeout(nudgeCommitTimer);
+  nudgeCommitTimer=setTimeout(function(){nudgeCommitTimer=null;commit()},700);
+  return true;
+}
+window.__lakshaNudge=nudgeSel;
+function renderNudgeBar(){
+  var bar=$('nudgeBar');if(!bar)return;
+  var show=!!(doc&&selIds.length&&!adjustState&&!sheetName);
+  bar.classList.toggle('show',show);
+  var mode=$('nudgeMode');
+  if(mode){mode.textContent=nudgeBig?'10px':'1px';mode.classList.toggle('big',nudgeBig)}
+}
+function stopNudgeHold(){
+  if(nudgeHoldTimer){clearTimeout(nudgeHoldTimer);nudgeHoldTimer=null}
+  if(nudgeRepeatTimer){clearInterval(nudgeRepeatTimer);nudgeRepeatTimer=null}
+}
+function bindNudgeBar(){
+  var bar=$('nudgeBar');if(!bar||bar.__bound)return;bar.__bound=true;
+  bar.querySelectorAll('[data-nudge]').forEach(function(b){
+    var arah=b.getAttribute('data-nudge');
+    b.addEventListener('pointerdown',function(ev){
+      ev.preventDefault();ev.stopPropagation();
+      stopNudgeHold();nudgeSel(arah);
+      nudgeHoldTimer=setTimeout(function(){
+        nudgeRepeatTimer=setInterval(function(){nudgeSel(arah)},90);
+      },400);
+    });
+    ['pointerup','pointerleave','pointercancel'].forEach(function(t){
+      b.addEventListener(t,function(ev){ev.stopPropagation();stopNudgeHold()});
+    });
+    b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation()});
+    b.addEventListener('contextmenu',function(ev){ev.preventDefault()});
+  });
+  $('nudgeMode').addEventListener('click',function(ev){
+    ev.preventDefault();ev.stopPropagation();
+    nudgeBig=!nudgeBig;renderNudgeBar();
+    toast(nudgeBig?'Geser besar: 10px per ketuk':'Geser halus: 1px per ketuk');
+  });
 }
 /* ================= operasi elemen ================= */
 function setSelection(ids){selIds=ids.slice();renderAll()}
@@ -2643,7 +2723,7 @@ function setupGestures(){
   var st=stageEl();
   st.addEventListener('pointerdown',function(ev){
     if(!doc)return;
-    if(ev.target.closest('#miniBar')||ev.target.closest('#zoomChip')||ev.target.id==='inlineEdit')return;
+    if(ev.target.closest('#miniBar')||ev.target.closest('#nudgeBar')||ev.target.closest('#zoomChip')||ev.target.id==='inlineEdit')return;
     st.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
     closePop();
@@ -3035,6 +3115,7 @@ function init(){
   $('emptyNew').onclick=loadNewDesign;
   $('emptyOpen').onclick=function(){$('filePsd').click()};
   $('emptySample').onclick=loadSample;
+  bindNudgeBar();
   $('btnUndo').onclick=undo;
   $('btnRedo').onclick=redo;
   $('btnPsd').onclick=exportPsd;
@@ -3111,8 +3192,14 @@ function init(){
   document.addEventListener('keydown',function(ev){
     if(ev.target.tagName==='INPUT'||ev.target.tagName==='TEXTAREA')return;
     if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();ev.shiftKey?redo():undo()}
+    else if(ev.key.indexOf('Arrow')===0&&selIds.length){ev.preventDefault();nudgeSel(ev.key==='ArrowLeft'?'kiri':ev.key==='ArrowRight'?'kanan':ev.key==='ArrowUp'?'atas':'bawah',ev.shiftKey?10:undefined)}
     else if((ev.key==='Delete'||ev.key==='Backspace')&&selIds.length){ev.preventDefault();deleteSel()}
     else if(ev.key==='Escape'){closeSheet();closePop();if(adjustState)endAdjust(false)}
+  });
+  window.addEventListener('message',function(ev){
+    if(ev.origin!==location.origin||!ev.data||ev.data.type!=='laksha:editorStateRequest')return;
+    flushNudgeCommit();
+    try{window.parent.postMessage({type:'laksha:editorState',dirty:undoStack.length>1,photoFit:window.__lakshaPhotoFit||null},location.origin)}catch(_e){}
   });
   document.addEventListener('click',function(ev){
     if(ev.target&&ev.target.id==='lakshaSaveBtn'&&window.__lakshaPhotoFit&&window.parent&&window.parent!==window){

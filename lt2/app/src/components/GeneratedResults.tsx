@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Archive, ChevronDown, ChevronRight, Download, Folder, Loader2, Package, Pencil, Search, Share2, Trash2 } from 'lucide-react'
 import { Badge, Button, useToast } from './ui'
 import { GeneratedThumb } from './GeneratedThumb'
+import { PhotoPreview } from './PhotoPreview'
 import { resolveArtwork } from '../lib/assetStore'
 import { downloadZip } from '../lib/canvasEngine'
 import { TEMPLATE_LABELS } from '../lib/assetGenerator'
@@ -46,6 +47,8 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
   const [zipping, setZipping] = useState<string | null>(null)
   const [archiveMarks, setArchiveMarks] = useState<Record<string, LocalArchiveMark>>(() => readLocalArchiveMarks())
   const [archiving, setArchiving] = useState<string | null>(null)
+  // Preview besar: ketuk thumbnail, geser antar hasil dalam folder ini.
+  const [preview, setPreview] = useState<{ groupKey: string; index: number } | null>(null)
 
   const archiveDesign = async (design: GeneratedDesign, groupName: string) => {
     setArchiving(design.id)
@@ -197,12 +200,12 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
             </div>
             {open && (
               <div className="grid grid-cols-2 gap-2 p-2 sm:grid-cols-3">
-                {group.designs.map((design) => {
+                {group.designs.map((design, designIndex) => {
                   const designSuffix = designBadgeLabel(design.templateType, design.designId, design.designLabel)
                   return (
                     <div key={design.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-100 p-2">
                       <div className="flex min-w-0 flex-col items-stretch gap-1.5">
-                      <GeneratedThumb pngKey={design.pngKey} alt={`Hasil generate — ${design.title}`} />
+                      <GeneratedThumb pngKey={design.pngKey} alt={`Hasil generate — ${design.title}`} onPreview={() => setPreview({ groupKey: group.key, index: designIndex })} />
                       <span className="min-w-0 text-[12px] font-medium leading-snug text-slate-800">
                         {design.title} <Badge tone="slate">{TEMPLATE_LABELS[design.templateType]}{designSuffix ? ` — ${designSuffix}` : ''}</Badge>
                       </span>
@@ -237,6 +240,42 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
           </div>
         )
       })}
+      {preview && (() => {
+        const group = visible.find((g) => g.key === preview.groupKey)
+        if (!group) return null
+        const actionClass = 'flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-white/10 px-2 text-sm font-bold text-white ring-1 ring-white/25 hover:bg-white/20'
+        return (
+          <PhotoPreview
+            items={group.designs.map((design) => ({
+              id: design.id,
+              title: design.title,
+              subtitle: `${TEMPLATE_LABELS[design.templateType]}${design.designLabel ? ` — ${design.designLabel}` : ''} · PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'none' ? 'PNG siap' : design.psdStatus}`,
+              loadSrc: async () => (await resolveArtwork(design.pngKey)) ?? null,
+            }))}
+            index={preview.index}
+            onClose={() => setPreview(null)}
+            onIndexChange={(index) => setPreview({ groupKey: preview.groupKey, index })}
+            actions={(_item, index) => {
+              const design = group.designs[index]
+              if (!design) return null
+              return (
+                <>
+                  <button type="button" className={actionClass} disabled={!!canEdit && !canEdit(design)}
+                    onClick={() => { setPreview(null); onEdit(design) }}>
+                    <Pencil size={16} /> Edit
+                  </button>
+                  <button type="button" className={actionClass} onClick={() => onDownloadPng(design)}>
+                    <Download size={16} /> Unduh
+                  </button>
+                  <button type="button" className={actionClass} onClick={() => void shareDesign(design)}>
+                    <Share2 size={16} /> Bagikan
+                  </button>
+                </>
+              )
+            }}
+          />
+        )
+      })()}
     </div>
   )
 }

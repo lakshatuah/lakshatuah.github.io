@@ -10,6 +10,9 @@ interface GeneratedThumbProps {
   className?: string
   /** true = muat segera; false = muat hanya saat terlihat di layar. */
   eager?: boolean
+  /** Ketuk thumbnail membuka preview milik induk (navigasi antar foto +
+   *  aksi) alih-alih lightbox satu foto bawaan komponen ini. */
+  onPreview?: () => void
 }
 
 /**
@@ -18,7 +21,7 @@ interface GeneratedThumbProps {
  * melihat penuh di Lightbox. Blob hilang/rusak → placeholder yang jelas,
  * bukan baris kosong.
  */
-export function GeneratedThumb({ pngKey, alt, className, eager = false }: GeneratedThumbProps) {
+export function GeneratedThumb({ pngKey, alt, className, eager = false, onPreview }: GeneratedThumbProps) {
   const [url, setUrl] = useState<string | null>(() => getArtworkObjectUrlSync(pngKey))
   const [failed, setFailed] = useState(false)
   const [inView, setInView] = useState(eager)
@@ -93,7 +96,7 @@ export function GeneratedThumb({ pngKey, alt, className, eager = false }: Genera
         <>
           <button
             type="button"
-            onClick={() => setFullOpen(true)}
+            onClick={() => (onPreview ? onPreview() : setFullOpen(true))}
             title="Ketuk untuk melihat penuh"
             className="shrink-0 overflow-hidden rounded-lg border border-slate-200 transition hover:opacity-90"
           >

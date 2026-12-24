@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { parseDeepLink } from '../../lib/deepLink'
-import { ArrowUpFromLine, ChevronDown, Eye, FileUp, Loader2, Save, Trash2 } from 'lucide-react'
+import { ChevronDown, Eye, FileUp, Loader2, Save, Settings2, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Badge, Button, Card, ConfirmDialog, Input, SectionTitle, Select, useFokusSorot } from '../../components/ui'
+import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, Select, useFokusSorot } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { saveArtwork } from '../../lib/assetStore'
 import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { buildRowsDetailed, loadMasterBytes, valuesOf, type AssetRow } from '../../lib/assetGenerator'
 import { bytesToDataUrl, downloadDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
 import { generateDesign, readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
-import { MASTER_PSD_DEFAULT_LAYERS, TOKEN_TOGGLES, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, customDesignIdFromName, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadFont, gasUploadMaster } from '../../lib/gas'
 import { detectVariableFont, loadFontRegistry, registerLocalFont, validateFontFile, type FontEntry, type FontFormat } from '../../lib/fonts'
 import {
@@ -18,6 +18,7 @@ import {
   disabledWithBiayaAuto, findDesignClash, guessTemplateType, templateProblems,
   type DesignFontStatus,
 } from '../../lib/tambahTemplate'
+import { PENGATURAN_BAGIAN, bagianUntukDesain, disabledDariPengaturan, pengaturanUntukDesain } from '../../lib/simpelTemplate'
 import { createProtoFrame, exportProtoPng, createProtoPoster, exportPosterPng, createProtoAward, exportAwardPng, createProtoGrid, exportGridPng, createProtoBanner, exportBannerPng } from '../../lib/protoEngine/render'
 import { AWARD_DEFS, awardTextUnits, isAwardType } from '../../lib/protoEngine/awardDesign'
 import { awardInputFromRow, formatTanggalSertifikat } from '../../lib/protoEngine/generateAward'
@@ -292,7 +293,6 @@ export function Template() {
       .sort((a, b) => (a.participantNumber ?? 0) - (b.participantNumber ?? 0)),
     [state.registrations, eventId],
   )
-  const masterRef = useRef<HTMLInputElement>(null)
   // Objek draft persis seperti yang terakhir dimuat dari template tersimpan;
   // pemasangan otomatis PSD v2 hanya boleh menilai draft ini, bukan draft
   // awal sebelum data server selesai dimuat.
@@ -319,13 +319,12 @@ export function Template() {
     }
     return out
   }, [mapping, layers])
-  // Entri token untuk lipatan "Petakan Token" (dipakai juga untuk hitungan
-  // "X/Y terpetakan" di ringkasan lipatan).
+  // Entri bagian desain (dipakai panel perbaikan bila ada bagian yang
+  // belum ketemu — bukan pintu utama lagi).
   const tokenEntries = useMemo(
     () => [...TOKENS, ...photoSlots.map((name) => ({ key: name, label: name }))],
     [photoSlots],
   )
-  const mappedCount = tokenEntries.filter((t) => mapping[t.key]).length
   const setLayerFont = (layerName: string, family: string) => {
     setDraft((d) => {
       const layerFonts = { ...(d.layoutConfig?.layerFonts ?? {}) }
@@ -499,17 +498,12 @@ export function Template() {
     toast('Hasil edit tersimpan ke template.')
   }
 
-  // --- Upload master PSD sebagai opsi desain (§B10) ---
-  // File divalidasi lokal (PSD asli `8BPS`, ≤20 MB, layer terbaca)
-  // SEBELUM dikirim; nama desain diminta dulu, lalu file di-commit ke
-  // repo lewat GAS (uploadMaster) dan dipasang aktif lewat installDesign
+  // Menambah desain HANYA lewat "Tambah Template" (2026-12-24, cara
+  // lama dibuang atas permintaan user): file divalidasi lokal, di-commit
+  // ke repo lewat GAS (uploadMaster), dipasang aktif lewat installDesign
   // dengan byte lokal — perangkat ini langsung bisa generate, perangkat
-  // lain setelah deploy Pages (~2 menit). Menggantikan alur lama
-  // (setMaster/onMaster) yang hanya menyimpan PSD di browser ini.
-  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  // lain setelah deploy Pages (~2 menit).
   const [easyFile, setEasyFile] = useState<File | null>(null)
-  const [uploadName, setUploadName] = useState('')
-  const [uploadingMaster, setUploadingMaster] = useState(false)
   const [deployPending, setDeployPending] = useState<{ file: string; url: string } | null>(null)
   const [checkingDeploy, setCheckingDeploy] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
@@ -521,13 +515,13 @@ export function Template() {
   const [savingGithubPat, setSavingGithubPat] = useState(false)
 
   useEffect(() => {
-    if (!uploadFile && !easyFile) return
+    if (!easyFile) return
     let hidup = true
     gasGetGithubPatStatus()
       .then((r) => { if (hidup) setGithubPatSet(!!r.githubPatSet) })
       .catch(() => { if (hidup) setGithubPatSet(null) })
     return () => { hidup = false }
-  }, [uploadFile, easyFile])
+  }, [easyFile])
 
   const saveGithubPat = async () => {
     const token = githubPatInput.trim()
@@ -551,69 +545,6 @@ export function Template() {
     if (!bundled) return null
     const typeLabel = TYPES.find((t) => t.id === bundled.type)?.label ?? bundled.type
     return `File "${fileName}" sudah ada di situs sebagai desain bawaan "${bundled.design.name}" (${typeLabel}). Ganti nama file lalu coba lagi.`
-  }
-
-  const onUploadMasterFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!/\.psd$/i.test(file.name)) { toast('Gunakan file PSD.', 'error'); return }
-    if (file.size > MAX_MASTER_BYTES) { toast('Ukuran master PSD maksimal 20 MB.', 'error'); return }
-    setBusy(true)
-    try {
-      const bytes = await file.arrayBuffer()
-      const head = new Uint8Array(bytes.slice(0, 4))
-      if (!(head[0] === 0x38 && head[1] === 0x42 && head[2] === 0x50 && head[3] === 0x53)) {
-        toast('File bukan PSD asli (magic 8BPS tidak ditemukan).', 'error'); return
-      }
-      const result = readPsdLayers(bytes)
-      if (!result.layers.length) { toast('PSD tidak berisi layer.', 'error'); return }
-      const bundledMsg = bundledFileClashMessage(file.name)
-      if (bundledMsg) { toast(bundledMsg, 'error'); setStatus(bundledMsg); return }
-      setUploadFile(file)
-      setUploadName(file.name.replace(/\.psd$/i, '').replace(/[-_]+/g, ' ').trim() || 'Desain Baru')
-    } catch {
-      toast('Gagal membaca file PSD.', 'error')
-    } finally { setBusy(false) }
-  }
-
-  const confirmUploadMaster = async () => {
-    if (!uploadFile) return
-    const designName = uploadName.trim()
-    if (!designName) { toast('Isi nama desain dulu.', 'error'); return }
-    const designId = customDesignIdFromName(designName)
-    const clash = (draft.layoutConfig?.customDesigns ?? []).find((c) => c.id === designId || c.file.toLowerCase() === uploadFile.name.toLowerCase())
-    if (clash) { toast(`Desain "${designName}" atau file "${uploadFile.name}" sudah ada di template ini — ganti nama desain atau nama file.`, 'error'); return }
-    const bundledMsg = bundledFileClashMessage(uploadFile.name)
-    if (bundledMsg) { toast(bundledMsg, 'error'); setStatus(bundledMsg); return }
-    setUploadingMaster(true)
-    try {
-      const bytes = await uploadFile.arrayBuffer()
-      const res = await gasUploadMaster(uploadFile.name, designName, type, bytesToBase64(new Uint8Array(bytes)))
-      const custom: CustomDesign = { id: res.design.id, name: res.design.name, file: res.design.file }
-      await installDesign({ ...custom, custom: true }, draft, false, bytes)
-      setDeployPending({ file: res.design.file, url: res.pagesUrl })
-      // Arsip master ke Telegram (latar belakang; gagal tidak menggagalkan upload).
-      void import('../../lib/telegramArchive').then(async (m) => {
-        const blob = new Blob([bytes], { type: 'image/vnd.adobe.photoshop' })
-        const arc = await m.archiveTelegramFile({
-          kind: 'MASTER', fileName: res.design.file,
-          subject: `Master PSD ${res.design.name} · ${type} · ${new Date().toISOString().slice(0, 10)}`,
-          mimeType: 'image/vnd.adobe.photoshop', base64: await m.blobToBase64(blob),
-        })
-        if (arc.status !== 'SENT') toast(arc.message, 'error')
-      }).catch(() => undefined)
-      setUploadFile(null)
-      setUploadName('')
-      setStatus(`Desain "${res.design.name}" terpasang & tersimpan. File master sedang di-deploy ke situs (~2 menit) — di perangkat ini sudah bisa dipakai generate; perangkat lain menunggu deploy selesai.`)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Gagal mengunggah master PSD.'
-      toast(message, 'error')
-      // Toast hanya tampil 3,5 detik — kegagalan upload juga dicatat di
-      // status halaman supaya tidak terlihat "gagal diam-diam" (uji live
-      // 2026-12-10: tombol kembali idle tanpa pesan apa pun).
-      setStatus(`Gagal mengunggah master: ${message}`)
-    } finally { setUploadingMaster(false) }
   }
 
   const checkDeploy = async () => {
@@ -806,6 +737,16 @@ export function Template() {
         base, false, easyBytes.slice(0), { disabledTokensOverride: disabled },
       )
       setDeployPending({ file: res.design.file, url: res.pagesUrl })
+      // Arsip master ke Telegram (latar belakang; gagal tidak menggagalkan pasang).
+      void import('../../lib/telegramArchive').then(async (m) => {
+        const blob = new Blob([easyBytes], { type: 'image/vnd.adobe.photoshop' })
+        const arc = await m.archiveTelegramFile({
+          kind: 'MASTER', fileName: res.design.file,
+          subject: `Master PSD ${res.design.name} · ${easyType} · ${new Date().toISOString().slice(0, 10)}`,
+          mimeType: 'image/vnd.adobe.photoshop', base64: await m.blobToBase64(blob),
+        })
+        if (arc.status !== 'SENT') toast(arc.message, 'error')
+      }).catch(() => undefined)
       if (!ok) return
       setType(easyType)
       const targets = easyType === 'PARTICIPANT_FRAME' ? bulkForceTargets(state, eventId) : []
@@ -959,7 +900,7 @@ export function Template() {
   const selectDesign = async (designId: string) => {
     const design = designById(type, designId, draft.layoutConfig)
     if (!design) return
-    if (draft.layoutConfig?.hiddenDesigns?.includes(designId)) { toast('Desain ini sedang disembunyikan — pulihkan dulu di Kelola Desain.', 'error'); return }
+    if (draft.layoutConfig?.hiddenDesigns?.includes(designId)) { toast('Desain ini sedang disembunyikan — pulihkan dulu di Desain lain.', 'error'); return }
     if (!design.custom && designEngine(design) === 'proto') {
       const next: EventTemplate = {
         ...draft,
@@ -972,7 +913,7 @@ export function Template() {
     await installDesign(design, draft, false)
   }
 
-  // --- Kelola Desain (rename / sembunyikan / pulihkan varian) ---
+  // --- Desain lain: ganti nama / sembunyikan / pulihkan / hapus ---
   // Semua perubahan disimpan langsung ke server (layoutConfig baris
   // template event ini) — tidak menunggu tombol Simpan Template.
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
@@ -1110,8 +1051,6 @@ export function Template() {
     } finally { setBusy(false) }
   }
 
-  const useSample = () => { void installBundled(false) }
-
   // Pemasangan otomatis sekali per event: desain HASIL UPLOAD yang
   // aktif tetapi master-nya belum terpasang di draft dipasangi dari
   // situs agar langsung bisa generate. Desain bawaan resmi tidak
@@ -1131,26 +1070,6 @@ export function Template() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, type, draft])
 
-  const readLayers = async () => {
-    const key = draft.photopea?.assetKey ?? draft.artworkKey
-    if (!key) { toast('Upload master PSD dulu.', 'error'); return }
-    setBusy(true)
-    try {
-      const result = readPsdLayers(await loadMasterBytes(key, draft.photopea?.fileName ?? (activeDesign?.custom ? activeDesign.file : undefined)))
-      const mapped = autoMap(result.layers)
-      setLayers(result.layers)
-      setMapping((prev) => ({ ...mapped, ...prev }))
-      setDraft((d) => ({ ...d, canvasWidth: result.width, canvasHeight: result.height }))
-      setStatus(result.layers.length
-        ? `${Object.keys(mapped).length} token otomatis terpetakan dari ${result.layers.length} layer.`
-        : 'Tidak ada layer terbaca.')
-      toast(result.layers.length ? `${Object.keys(mapped).length} token terpetakan otomatis.` : 'Layer tidak ditemukan.', result.layers.length ? 'success' : 'error')
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Gagal membaca PSD.')
-      toast('Gagal membaca PSD.', 'error')
-    } finally { setBusy(false) }
-  }
-
   const changeMap = (token: string, layerName: string) => {
     setMapping((prev) => {
       const next = { ...prev }
@@ -1160,18 +1079,26 @@ export function Template() {
     })
   }
 
-  // Saklar token per desain upload: token mati = mesin tidak mengganti
-  // nilainya, teks contoh master tampil apa adanya. Disimpan bersama
-  // desain di layoutConfig.customDesigns[].disabledTokens (pola sama
-  // dengan mapping) dan langsung disimpan ke server saat saklar diubah.
-  const disabledTokens = disabledTokensForDesign(activeDesign)
-  const toggleToken = async (token: string, enabled: boolean) => {
-    if (!activeDesign?.custom) return
-    const nextDisabled = enabled
-      ? disabledTokens.filter((t) => t !== token)
-      : [...new Set([...disabledTokens, token])]
+  // --- Pengaturan per desain (2026-12-24) ---
+  // Tiap bagian Berubah otomatis / Tetap seperti desain, tersimpan per
+  // desain ke disabledTokens yang sudah ada dan langsung berlaku pada
+  // generate berikutnya. Bisa dibuka dari desain aktif maupun Desain
+  // lain, kapan saja sesudah pasang — bukan hanya saat Tambah Template.
+  const [pengaturanId, setPengaturanId] = useState<string | null>(null)
+  const [pengaturanPreview, setPengaturanPreview] = useState('')
+  const pengaturanDesign = pengaturanId
+    ? designById(type, pengaturanId, draft.layoutConfig)
+    : undefined
+  const setPengaturan = async (
+    design: { id: string; name: string; file: string; custom?: boolean; disabledTokens?: string[] },
+    token: string,
+    berubahOtomatis: boolean,
+  ) => {
+    if (!design.custom) return
+    const label = PENGATURAN_BAGIAN.find((b) => b.token === token)?.label ?? token
+    const nextDisabled = disabledDariPengaturan(disabledTokensForDesign(design), token, berubahOtomatis)
     const customDesigns = (draft.layoutConfig?.customDesigns ?? []).map((c) =>
-      c.id === activeDesign.id ? { ...c, disabledTokens: nextDisabled } : c)
+      c.id === design.id ? { ...c, disabledTokens: nextDisabled } : c)
     const next: EventTemplate = {
       ...draft,
       layoutConfig: { ...draft.layoutConfig, customDesigns },
@@ -1180,8 +1107,67 @@ export function Template() {
     setDraft(next)
     const res = await saveTemplate(next)
     toast(res.ok
-      ? `Token ${TOKEN_TOGGLES.find((t) => t.token === token)?.label ?? token} ${enabled ? 'dihidupkan — diganti data peserta' : 'dimatikan — teks contoh master tampil apa adanya'}.`
+      ? `${label} ${berubahOtomatis ? 'berubah otomatis mengikuti data' : 'tetap seperti desain'} — berlaku generate berikutnya.`
       : res.message, res.ok ? 'success' : 'error')
+  }
+
+  // Contoh kecil di panel Pengaturan desain unggahan: render data contoh
+  // dengan pengaturan saat ini (biaya tetap = tulisan desain apa adanya).
+  useEffect(() => {
+    if (!pengaturanDesign?.custom || !pengaturanDesign.file) { setPengaturanPreview(''); return }
+    let alive = true
+    const design = pengaturanDesign
+    void (async () => {
+      try {
+        const bytes = await loadMasterBytes(bundledAssetKeyForFile(design.file), design.file)
+        const mappingDesain = design.mapping ?? {}
+        const sample: Record<string, string> = {
+          nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
+          predikat_juara: 'Best of the Best',
+          tema_event: state.events.find((e) => e.id === eventId)?.theme ?? 'Tema Event',
+          tagline: '', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
+          biaya_daftar: '20rbu',
+        }
+        const values: Record<string, string> = {}
+        for (const [token, layer] of Object.entries(mappingDesain)) {
+          if (token === 'foto' || token.startsWith('foto_') || !layer) continue
+          if (sample[token] !== undefined) values[layer] = sample[token]
+        }
+        if (values.kategori === undefined) values.kategori = 'KIDS'
+        const disabledLayers = disabledTokensForDesign(design)
+          .map((t) => mappingDesain[t]).filter(Boolean)
+        const photos = Object.entries(mappingDesain)
+          .filter(([token]) => token === 'foto' || token.startsWith('foto_'))
+          .map(([, layer]) => ({ layerName: layer, dataUrl: SAMPLE_PHOTO }))
+        const png = await renderPsdPng(bytes.slice(0), values, photos, { disabledLayers })
+        if (alive) setPengaturanPreview(png)
+      } catch {
+        if (alive) setPengaturanPreview('')
+      }
+    })()
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pengaturanId, draft.layoutConfig?.customDesigns])
+
+  // Perbaiki bagian yang belum ketemu (pengganti permukaan lama):
+  // hanya tampil bila ada masalah, bahasa sederhana, simpan langsung
+  // ke pemetaan desain aktif.
+  const masalahBagian = activeDesign?.custom && layers.length
+    ? templateProblems(type, mapping)
+    : []
+  const simpanPerbaikanBagian = async () => {
+    if (!activeDesign?.custom) return
+    const customDesigns = (draft.layoutConfig?.customDesigns ?? []).map((c) =>
+      c.id === activeDesign.id ? { ...c, mapping } : c)
+    const next: EventTemplate = {
+      ...draft,
+      photopea: draft.photopea ? { ...draft.photopea, layers: mapping } : draft.photopea,
+      layoutConfig: { ...draft.layoutConfig, customDesigns },
+      updatedAt: new Date().toISOString(),
+    }
+    setDraft(next)
+    const res = await saveTemplate(next)
+    toast(res.ok ? 'Perbaikan tersimpan — bagian desain sudah ketemu.' : res.message, res.ok ? 'success' : 'error')
   }
 
   // A2: simpan template menunggu konfirmasi server sebelum toast sukses —
@@ -1508,8 +1494,8 @@ export function Template() {
   if (typeof window === 'undefined') {
     return (
       <Card>
-        <SectionTitle title="Pembuat Template Visual" subtitle="15 jenis template · desain bawaan resmi tanpa master PSD, desain unggahan memakai master PSD + pemetaan layer" />
-        <p className="text-sm text-slate-500">Token teks dinamis: {TOKENS.filter((t) => t.key !== 'foto').map((t) => `{{${t.key}}}`).join(', ')}. Pratinjau langsung tersedia di browser.</p>
+        <SectionTitle title="Pembuat Template Visual" subtitle="15 jenis template · Tambah Template untuk desain baru, Pengaturan untuk mengatur bagian yang berubah" />
+        <p className="text-sm text-slate-500">Bagian yang bisa diatur: {PENGATURAN_BAGIAN.map((b) => b.label).join(', ')}. Pratinjau langsung tersedia di browser.</p>
       </Card>
     )
   }
@@ -1517,7 +1503,7 @@ export function Template() {
   return (
     <div className="space-y-2" data-fokus="template-designer">
       <Card dense>
-        <SectionTitle dense title="Pembuat Template Visual" subtitle="15 jenis template · desain bawaan resmi tanpa master PSD; desain unggahan master PSD + pemetaan layer" action={
+        <SectionTitle dense title="Pembuat Template Visual" subtitle="15 jenis template · Tambah Template untuk desain baru, Pengaturan untuk mengatur bagian yang berubah" action={
           <div className="flex w-full gap-2">
             <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="min-w-0 flex-1">
               {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
@@ -1610,11 +1596,25 @@ export function Template() {
                     )}
                   </div>
                 )}
-                {easyProblems.map((problem) => (
-                  <p key={problem} className="rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] leading-relaxed text-rose-700">
-                    {problem} Perbaiki lewat bagian Petakan Token di bawah, atau kirim file-nya untuk dibikin editable dulu.
-                  </p>
-                ))}
+                {easyProblems.length > 0 && (
+                  <div className="rounded-lg bg-rose-50 px-2.5 py-2">
+                    {easyProblems.map((problem) => (
+                      <p key={problem} className="text-[11px] leading-relaxed text-rose-700">{problem}</p>
+                    ))}
+                    <p className="mt-1 text-[11px] leading-relaxed text-rose-700">Perbaiki di sini: pilih tulisan/gambar di file yang menjadi bagian itu. Bila memang belum ada, kirim file-nya untuk dibikin editable dulu.</p>
+                    <div className="mt-2 space-y-2">
+                      {TOKENS.filter((t) => !easyMapping[t.key]).map((t) => (
+                        <label key={t.key} className="block">
+                          <span className="text-[11px] font-semibold text-slate-600">{t.label}</span>
+                          <Select className="mt-1 w-full" value="" onChange={(e) => setEasyMapping((prev) => ({ ...prev, [t.key]: e.target.value }))}>
+                            <option value="">— pilih dari file —</option>
+                            {easyLayers.map((layer) => <option key={layer.name} value={layer.name}>{layer.name}{layer.text ? ` \"${layer.text.slice(0, 14)}\"` : ''}</option>)}
+                          </Select>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {easyClash && (
                   <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
                     Desain “{easyClash.name}” sudah ada — Pasang akan menimpa versi lamanya. Pengaturan yang sudah ada dipertahankan, tidak jadi desain dobel.
@@ -1700,133 +1700,130 @@ export function Template() {
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-2">
           <Card dense>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold text-slate-700">Master Desain</p>
-              <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="ghost" onClick={() => masterRef.current?.click()} disabled={busy || uploadingMaster}><FileUp size={14} /> Cara lama</Button>
-                {!hideMasterTools && (
-                  <>
-                    <Button size="sm" variant="ghost" onClick={useSample} disabled={busy}><FileUp size={14} /> Pasang Master Upload</Button>
-                    <Button size="sm" onClick={readLayers} disabled={busy || !draft.photopea?.assetKey}>{busy ? <Loader2 size={14} className="animate-spin" /> : <ArrowUpFromLine size={14} />} Baca Layer</Button>
-                  </>
-                )}
+            <div data-fokus="kelola-desain" />
+            <p className="text-sm font-semibold text-slate-700">Desain</p>
+            {deployPending && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-amber-800">Template {deployPending.file} sedang disiapkan di situs (~2 menit). Di perangkat ini sudah bisa dipakai; perangkat lain menunggu sebentar.</p>
+                <Button size="sm" variant="ghost" onClick={() => void checkDeploy()} disabled={checkingDeploy}>{checkingDeploy ? <Loader2 size={14} className="animate-spin" /> : null} Periksa</Button>
               </div>
-            </div>
-            <input ref={masterRef} type="file" accept=".psd" hidden onChange={onUploadMasterFile} />
-            {uploadFile && (
-              <div className="mb-2 rounded-xl border border-brand-200 bg-brand-50/50 p-3">
-                <p className="text-xs font-semibold text-slate-700">Unggah master PSD baru</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">{uploadFile.name} · {(uploadFile.size / 1024 / 1024).toFixed(1)} MB · layer sudah terbaca, siap diunggah ke situs.</p>
-                <label className="mt-2 block">
-                  <span className="text-[11px] font-semibold text-slate-600">Nama desain</span>
-                  <Input className="mt-1 w-full" value={uploadName} onChange={(e) => setUploadName(e.target.value)} placeholder="mis. Biru Langit" />
-                </label>
-                {githubPatSet === false && (
-                  <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2">
-                    <p className="text-[11px] leading-relaxed text-amber-800">Token GitHub belum diatur — unggah master butuh token sekali simpan. Buat fine-grained token di GitHub (hanya repo lakshatuah.github.io, Contents: Read and write), lalu tempel di sini.</p>
-                    <label className="mt-2 block">
-                      <span className="text-[11px] font-semibold text-slate-600">Token GitHub</span>
-                      <Input className="mt-1 w-full" type="password" autoComplete="off" value={githubPatInput} onChange={(e) => setGithubPatInput(e.target.value)} placeholder="github_pat_…" />
-                    </label>
-                    <div className="mt-2">
-                      <Button size="sm" onClick={() => void saveGithubPat()} disabled={savingGithubPat || !githubPatInput.trim()}>{savingGithubPat ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan Token</Button>
-                    </div>
+            )}
+            {activeDesign && (
+              <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 flex-1 text-sm font-semibold text-slate-800">
+                    {activeDesignLabel} <Badge tone="green">Aktif</Badge>
+                    {activeDesign.custom ? <Badge tone="amber">Tambahan</Badge> : <Badge tone="slate">Resmi</Badge>}
+                  </p>
+                  <Button size="sm" onClick={() => setPengaturanId(activeDesign.id)}>
+                    <Settings2 size={14} /> Pengaturan
+                  </Button>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  {activeDesign.custom
+                    ? `${draft.canvasWidth} × ${draft.canvasHeight} px · desain tambahan dari Tambah Template. Atur bagian yang berubah otomatis atau tetap seperti desain di Pengaturan.`
+                    : `${draft.canvasWidth} × ${draft.canvasHeight} px · desain resmi Laksha. Semua bagian mengikuti data peserta/event.`}
+                </p>
+                {renameTarget === activeDesign.id ? (
+                  <div className="mt-2 flex gap-2">
+                    <Input className="min-w-0 flex-1" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder={activeDesign.name} />
+                    <Button size="sm" onClick={() => void renameDesign(activeDesign.id)} disabled={busy}>Simpan</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
+                  </div>
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(activeDesign.id); setRenameValue(activeDesignLabel) }} disabled={busy}>Ganti nama</Button>
+                    {activeDesign.custom && (
+                      <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(activeDesign.id)} disabled={busy}><Trash2 size={14} /> Hapus desain</Button>
+                    )}
                   </div>
                 )}
-                {githubPatSet === true && (
-                  <p className="mt-2 text-[11px] font-semibold text-emerald-700">Token GitHub tersimpan — siap Unggah &amp; Pasang.</p>
-                )}
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => void confirmUploadMaster()} disabled={uploadingMaster || !uploadName.trim() || githubPatSet === false}>{uploadingMaster ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />} Unggah &amp; Pasang</Button>
-                  <Button size="sm" variant="ghost" onClick={() => { setUploadFile(null); setUploadName('') }} disabled={uploadingMaster}>Batal</Button>
-                </div>
-                <p className="mt-2 text-[10px] leading-relaxed text-slate-500">File PSD di-commit ke situs (lt2/app/public/templates/) dan tercatat sebagai opsi desain baru di template ini. Desain hasil upload di-generate dari master PSD + pemetaan layer, dan pratinjaunya memakai mini editor terbaru yang sama.</p>
               </div>
             )}
-            {deployPending && (
-              <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-amber-800">Master {deployPending.file} sedang di-deploy ke situs (~2 menit). Di perangkat ini sudah bisa dipakai; perangkat lain menunggu deploy selesai.</p>
-                <Button size="sm" variant="ghost" onClick={() => void checkDeploy()} disabled={checkingDeploy}>{checkingDeploy ? <Loader2 size={14} className="animate-spin" /> : null} Periksa deploy</Button>
-              </div>
-            )}
-            {allDesigns.length > 1 && activeDesign && (
-              <div className="mb-2">
-                <p className="text-[11px] text-slate-600">Desain aktif: <strong className="text-slate-800">{activeDesignLabel}</strong></p>
-                {visibleDesigns.filter((d) => d.id !== activeDesign.id).length > 0 && (
-                  <details className="group mt-1">
-                    <summary className="flex cursor-pointer list-none select-none items-center gap-1 text-[11px] font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
-                      Desain lain ({visibleDesigns.filter((d) => d.id !== activeDesign.id).length})
-                      <ChevronDown size={13} className="text-slate-400 transition-transform group-open:rotate-180" />
-                    </summary>
-                    <div className="mt-1.5 space-y-1.5">
-                      {visibleDesigns.filter((d) => d.id !== activeDesign.id).map((d) => (
-                        <div key={d.id} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5">
-                          <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-700">{designLabelFor(d, draft.layoutConfig)}</span>
-                          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
+            {allDesigns.filter((d) => d.id !== activeDesign?.id).length > 0 && (
+              <details className="group mt-2">
+                <summary className="flex cursor-pointer list-none select-none items-center gap-1 text-[12px] font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
+                  Desain lain ({allDesigns.filter((d) => d.id !== activeDesign?.id).length})
+                  <ChevronDown size={14} className="text-slate-400 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-1.5 space-y-1.5">
+                  {allDesigns.filter((d) => d.id !== activeDesign?.id).map((d) => {
+                    const hidden = !!d.custom && (draft.layoutConfig?.hiddenDesigns?.includes(d.id) ?? false)
+                    const label = designLabelFor(d, draft.layoutConfig)
+                    return (
+                      <div key={d.id} className="rounded-lg bg-slate-50 px-2.5 py-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-700">
+                            {label} {hidden && <Badge tone="slate">Disembunyikan</Badge>}
+                          </span>
+                          {!hidden && (
+                            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectDesign(d.id)}>Pakai desain ini</Button>
+                          )}
+                          <Button size="sm" variant="ghost" onClick={() => setPengaturanId(d.id)}>
+                            <Settings2 size={13} /> Pengaturan
+                          </Button>
                         </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </div>
+                        {renameTarget === d.id ? (
+                          <div className="mt-2 flex gap-2">
+                            <Input className="min-w-0 flex-1" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder={d.name} />
+                            <Button size="sm" onClick={() => void renameDesign(d.id)} disabled={busy}>Simpan</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
+                          </div>
+                        ) : (
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(d.id); setRenameValue(label) }} disabled={busy}>Ganti nama</Button>
+                            {d.custom && (hidden
+                              ? <Button size="sm" variant="ghost" onClick={() => void restoreDesign(d.id)} disabled={busy}>Tampilkan lagi</Button>
+                              : <Button size="sm" variant="ghost" onClick={() => void hideDesign(d.id)} disabled={busy || visibleDesigns.length <= 1}>Sembunyikan</Button>)}
+                            {d.custom && <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(d.id)} disabled={busy}><Trash2 size={13} /> Hapus</Button>}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </details>
             )}
-            {isProtoActive || (type === 'PARTICIPANT_FRAME' && activeDesign?.custom) ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-                {activeDesign?.custom ? (
-                  <>
-                    Master: <strong>{activeDesign.file}</strong> <span className="text-xs text-slate-500">(desain unggahan — master PSD)</span>
-                    <p className="mt-1 text-xs text-slate-500">{draft.canvasWidth} × {draft.canvasHeight} px · {layers.length} layer</p>
-                    <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">Master hasil unggahan sudah di-commit ke situs (deploy Pages ~2 menit); di browser ini langsung bisa dipakai generate.</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[11px] leading-relaxed text-slate-500">{type === 'WINNER_SINGLE_FRAME'
-                      ? 'Desain resmi — poster desain resmi (kanvas 1080×1350, foto arch, artwork resmi), tanpa master PSD dan tanpa pemetaan token. Font diatur per unit teks di bawah.'
-                      : isGridType(type)
-                        ? 'Desain resmi — grid desain resmi (kanvas 1080×1350, 20 sel foto, artwork resmi), tanpa master PSD dan tanpa pemetaan token. Font diatur per unit teks di bawah.'
-                        : isAwardType(type)
-                          ? `Desain resmi — desain resmi (kanvas ${AWARD_DEFS[type].width}×${AWARD_DEFS[type].height}, artwork resmi), tanpa master PSD dan tanpa pemetaan token. Font diatur per unit teks di bawah.`
-                          : isBannerType(type)
-                            ? 'Desain resmi — banner/slide desain resmi (kanvas 1080×1350, artwork resmi, data event asli), tanpa master PSD dan tanpa pemetaan token. Font diatur per unit teks di bawah.'
-                        : 'Desain resmi v14 — frame desain resmi (kanvas 1254×1254, foto besar + plakat nama + kolom kanan terbuka), tanpa master PSD dan tanpa pemetaan token. Font diatur per unit teks di bawah.'}</p>
-                    <p className="mt-1 text-xs text-slate-500">{draft.canvasWidth} × {draft.canvasHeight} px · desain resmi</p>
-                  </>
-                )}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-                {draft.photopea?.fileName ? <>Master: <strong>{draft.photopea.fileName}</strong></> : 'Belum ada master PSD desain upload. Unggah file PSD untuk membuat opsi desain sendiri.'}
-                <p className="mt-1 text-xs text-slate-500">{draft.canvasWidth} × {draft.canvasHeight} px · {layers.length} layer</p>
-                {/* Label jujur: master hasil upload sudah di-commit ke
-                    situs (deploy Pages ~2 menit), bukan hanya di
-                    browser ini. */}
-                {draft.photopea?.assetKey ? (
-                  <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800">Master hasil unggahan sudah di-commit ke situs (deploy Pages ~2 menit); di browser ini langsung bisa dipakai generate.</p>
-                ) : null}
+            {allDesigns.length <= 1 && (
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">Baru ada desain resmi. Pakai Tambah Template di atas untuk menambah desain lain.</p>
+            )}
+            {masalahBagian.length > 0 && (
+              <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
+                <p className="text-[12px] font-semibold text-rose-800">Ada bagian yang belum ketemu</p>
+                {masalahBagian.map((m) => <p key={m} className="mt-0.5 text-[11px] leading-relaxed text-rose-700">{m}</p>)}
+                <p className="mt-1 text-[11px] leading-relaxed text-rose-700">Pilih tulisan/gambar di desain yang menjadi bagian itu, lalu simpan.</p>
+                <div className="mt-2 space-y-2">
+                  {tokenEntries.filter((t) => !mapping[t.key]).map((t) => (
+                    <label key={t.key} className="block">
+                      <span className="text-[11px] font-semibold text-slate-600">{t.label}</span>
+                      <Select className="mt-1 w-full" value="" onChange={(e) => changeMap(t.key, e.target.value)}>
+                        <option value="">— pilih dari desain —</option>
+                        {layers.map((layer) => <option key={layer.name} value={layer.name}>{layer.name}{layer.text ? ` "${layer.text.slice(0, 14)}"` : ''}</option>)}
+                      </Select>
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => void simpanPerbaikanBagian()} disabled={busy}>Simpan perbaikan</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setMapping(autoMap(layers))}>Cari otomatis lagi</Button>
+                </div>
               </div>
             )}
             {status && <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-[11px] text-brand-800">{status}</p>}
-            {!hideMasterTools && (
-              <details className="group mt-2">
-              <summary className="flex cursor-pointer list-none select-none items-center justify-between gap-2 text-[11px] font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
-                <span>Detail master & ukuran kanvas</span>
-                <ChevronDown size={14} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="mt-2 space-y-2">
-                <p className="text-[11px] leading-relaxed text-slate-500">Semua proses lokal di browser: layer dibaca dari file PSD, pratinjau & generate PNG dirender langsung dari layer PSD (tanpa Photopea, tanpa internet), dan PSD editable ditulis dari parse yang sama — jauh lebih cepat.</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Input label="Lebar" type="number" value={draft.canvasWidth} onChange={(e) => setDraft({ ...draft, canvasWidth: Number(e.target.value) })} />
-                  <Input label="Tinggi" type="number" value={draft.canvasHeight} onChange={(e) => setDraft({ ...draft, canvasHeight: Number(e.target.value) })} />
-                </div>
-                <Button variant="ghost" size="sm" className="w-full" onClick={() => { setDraft(newDraft(eventId, type)); setMapping({}); setLayers([]) }}><Trash2 size={14} /> Kosongkan</Button>
-              </div>
-              </details>
-            )}
+            <ConfirmDialog
+              open={deleteTarget !== null}
+              title="Hapus desain?"
+              message={deleteTarget ? `Desain "${designLabelFor(designById(type, deleteTarget, draft.layoutConfig) ?? { id: deleteTarget, name: deleteTarget, file: '' }, draft.layoutConfig)}" dihapus dari pilihan template ini. File-nya juga dihapus dari situs bila tidak dipakai template lain.` : ''}
+              confirmLabel="Ya, hapus desain"
+              danger
+              onConfirm={() => { const id = deleteTarget; setDeleteTarget(null); if (id) void deleteDesign(id) }}
+              onClose={() => setDeleteTarget(null)}
+            />
           </Card>
 
           <Card dense>
             <p className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-700"><Eye size={15} /> Pratinjau Langsung</p>
-            <p className="mb-2 text-[10px] text-slate-500">{hideMasterTools ? 'Dari desain bawaan resmi (tanpa master PSD)' : draft.photopea?.assetKey ? 'Dari master PSD asli (desain unggahan)' : 'Unggah PSD untuk pratinjau desain unggahan'}</p>
+            <p className="mb-2 text-[10px] text-slate-500">{hideMasterTools ? 'Dari desain resmi Laksha' : draft.photopea?.assetKey ? 'Dari desain tambahan yang aktif' : 'Pakai Tambah Template untuk desain tambahan'}</p>
             <label className="mb-2 block">
               <span className="text-[11px] font-semibold text-slate-600">Data pratinjau</span>
               <Select className="mt-1 w-full" value={previewRegId} onChange={(e) => setPreviewRegId(e.target.value)}>
@@ -1843,7 +1840,7 @@ export function Template() {
               loadPsd={loadTemplateEditorPsd}
               onSavePsd={saveTemplateEditorPsd}
             />
-            <p className="mt-1 text-center text-[10px] text-slate-400">Pratinjau memakai editor terbaru versi mini dan tergembok — buka gembok untuk edit, Full screen untuk layar penuh, lalu Simpan ke Laksha untuk memasangnya sebagai master aktif template ini.</p>
+            <p className="mt-1 text-center text-[10px] text-slate-400">Pratinjau memakai editor terbaru versi mini dan tergembok — buka gembok untuk edit, Full screen untuk layar penuh, lalu Simpan ke Laksha untuk memasangnya sebagai desain aktif template ini.</p>
             {allDesigns.length > 1 && activeDesign && (
               <p className="mt-2 text-[11px] font-semibold text-slate-600">Desain: {activeDesignLabel}</p>
             )}
@@ -1860,64 +1857,17 @@ export function Template() {
         <div className="min-w-0 space-y-2">
           {!hideMasterTools && (
             <>
-          <Fold title="Petakan Token → Layer" summary={`${mappedCount}/${tokenEntries.length} terpetakan`}>
-            <div className="flex items-center justify-end">
-              <button className="text-[11px] font-semibold text-brand-600 underline" onClick={() => setMapping(autoMap(layers))}>petakan otomatis</button>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {tokenEntries.map((token) => (
-                <span key={token.key} className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${mapping[token.key] ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                  {mapping[token.key] ? `✓ ${token.label}` : `○ ${token.label}`}
-                </span>
-              ))}
-            </div>
-            <div className="mt-3 space-y-2">
-              {tokenEntries.map((token) => (
-                <label key={token.key} className="block">
-                  <span className="text-[11px] font-semibold text-slate-600">{token.key.startsWith('foto_') ? `Slot ${token.label}` : token.label}</span>
-                  <Select className="mt-1 w-full" value={mapping[token.key] ?? ''} onChange={(e) => changeMap(token.key, e.target.value)}>
-                    <option value="">— tidak dipakai —</option>
-                    {layers.map((layer) => <option key={layer.name} value={layer.name}>{layer.name} · {layer.kind}{layer.text ? ` "${layer.text.slice(0, 14)}"` : ''}</option>)}
-                  </Select>
-                </label>
-              ))}
-            </div>
-            {activeDesign?.custom && (
-              <div className="mt-4 border-t border-slate-100 pt-3">
-                <p className="text-[11px] font-semibold text-slate-700">Saklar Token</p>
-                <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">Hidup = diganti data peserta saat generate. Mati = teks contoh di master tampil apa adanya (tetap bisa diedit di PSD).</p>
-                <div className="mt-2 space-y-1.5">
-                  {TOKEN_TOGGLES.map(({ token, label }) => {
-                    const enabled = !disabledTokens.includes(token)
-                    return (
-                      <label key={token} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
-                        <span className="text-[11px] font-semibold text-slate-700">{label} <span className={enabled ? 'text-emerald-700' : 'text-slate-400'}>· {enabled ? 'Hidup' : 'Mati'}</span></span>
-                        <input
-                          type="checkbox"
-                          className="h-5 w-5 accent-emerald-700"
-                          checked={enabled}
-                          onChange={(e) => void toggleToken(token, e.target.checked)}
-                          aria-label={`Saklar token ${label}`}
-                        />
-                      </label>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-          </Fold>
-
-          <Fold title="Font per Layer Teks" summary={textLayers.length ? `${textLayers.length} layer teks` : 'Belum ada layer teks'}>
-            <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap layer teks — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font asli PSD. Teks melengkung (arc) tetap memakai font master.</p>
+          <Fold title="Font tulisan" summary={textLayers.length ? `${textLayers.length} tulisan` : 'Belum ada tulisan'}>
+            <p className="text-[10px] leading-relaxed text-slate-500">Pilih font untuk tiap tulisan — font bawaan + font yang diunggah di <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>. Kosong = font asli desain. Tulisan melengkung tetap memakai font desain.</p>
             {textLayers.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">Belum ada layer teks yang dipetakan — petakan token ke layer dulu.</p>
+              <p className="mt-2 text-xs text-slate-500">Belum ada tulisan yang terbaca di desain ini.</p>
             ) : (
               <div className="mt-3 space-y-2">
                 {textLayers.map(({ layer, psdFont }) => (
                   <label key={layer} className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">{layer}{psdFont ? ` · PSD: ${psdFont}` : ''}</span>
+                    <span className="text-[11px] font-semibold text-slate-600">{layer}{psdFont ? ` · font desain: ${psdFont}` : ''}</span>
                     <Select className="mt-1 w-full" value={draft.layoutConfig?.layerFonts?.[layer] ?? ''} onChange={(e) => setLayerFont(layer, e.target.value)}>
-                      <option value="">{psdFont ? `Font PSD (${psdFont})` : 'Font PSD bawaan'}</option>
+                      <option value="">{psdFont ? `Font desain (${psdFont})` : 'Font desain bawaan'}</option>
                       {fontFamilies.map((f) => <option key={f} value={f}>{f}</option>)}
                     </Select>
                   </label>
@@ -2024,54 +1974,78 @@ export function Template() {
             </Fold>
           )}
 
-          <div data-fokus="kelola-desain" /><Fold title="Kelola Desain" summary={`Aktif: ${activeDesignLabel}`}>
-            <p className="text-[10px] leading-relaxed text-slate-500">Desain bawaan resmi selalu ada dan tidak bisa disembunyikan/dihapus. Desain hasil upload bisa diganti nama, disembunyikan dari pemilih (file master-nya tetap di situs, bisa dipulihkan), atau dihapus (file master ikut dihapus dari situs bila tidak dipakai template lain). Bila desain upload aktif disembunyikan/dihapus, desain aktif beralih ke desain resmi.</p>
-            <div className="mt-3 space-y-2">
-              {allDesigns.map((d) => {
-                const hidden = draft.layoutConfig?.hiddenDesigns?.includes(d.id)
-                const label = designLabelFor(d, draft.layoutConfig)
-                const isActive = activeDesign?.id === d.id
+        </div>
+      </div>
+
+      {/* Panel Pengaturan per desain: bahasa awam, satu layar HP. */}
+      <Modal
+        open={!!pengaturanDesign}
+        onClose={() => setPengaturanId(null)}
+        title={pengaturanDesign ? `Pengaturan — ${designLabelFor(pengaturanDesign, draft.layoutConfig)}` : 'Pengaturan'}
+      >
+        {pengaturanDesign && (() => {
+          const pengaturan = pengaturanUntukDesain(pengaturanDesign)
+          const bagian = bagianUntukDesain(
+            pengaturanDesign.custom
+              ? (pengaturanDesign.mapping ?? (pengaturanDesign.id === activeDesign?.id ? mapping : undefined))
+              : undefined,
+          )
+          const adaFoto = !pengaturanDesign.custom
+            || !!(pengaturanDesign.mapping?.foto || Object.keys(pengaturanDesign.mapping ?? {}).some((k) => k.startsWith('foto_')))
+          return (
+            <div className="space-y-2">
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                Pilih tiap bagian: <strong>Berubah otomatis</strong> mengikuti data peserta/event,
+                atau <strong>Tetap seperti desain</strong> memakai tulisan contoh di desain apa adanya.
+                Perubahan langsung tersimpan dan berlaku pada generate berikutnya.
+              </p>
+              {pengaturanPreview && (
+                <img src={pengaturanPreview} alt="Contoh tampilan desain dengan pengaturan ini" className="mx-auto max-h-[34dvh] w-auto max-w-full rounded-xl border border-slate-200 object-contain" />
+              )}
+              {!pengaturanDesign.custom && (
+                <p className="rounded-lg bg-slate-50 px-2.5 py-2 text-[11px] leading-relaxed text-slate-600">
+                  Desain resmi tidak punya tulisan contoh tetap — semua bagian selalu berubah otomatis mengikuti data.
+                  Untuk tulisan yang tetap (mis. biaya selalu 20rbu), pakai desain tambahan dari Tambah Template lalu atur di sini.
+                </p>
+              )}
+              {adaFoto && (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
+                  <span className="min-w-0 text-[12px] font-semibold text-slate-700">Foto
+                    <span className="block text-[10px] font-normal text-slate-500">selalu foto peserta</span>
+                  </span>
+                  <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">Berubah otomatis</span>
+                </div>
+              )}
+              {bagian.map((b) => {
+                const otomatis = pengaturan[b.token] ?? true
                 return (
-                  <div key={d.id} className="rounded-xl border border-slate-100 p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-700">{label}</p>
-                      {isActive && <Badge tone="green">Aktif</Badge>}
-                      {d.custom && <Badge tone="amber">Upload</Badge>}
-                      {hidden && <Badge tone="slate">Tersembunyi</Badge>}
-                    </div>
-                    {renameTarget === d.id ? (
-                      <div className="mt-2 flex gap-2">
-                        <Input className="min-w-0 flex-1" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} placeholder={d.name} />
-                        <Button size="sm" onClick={() => void renameDesign(d.id)} disabled={busy}>Simpan</Button>
-                        <Button size="sm" variant="ghost" onClick={() => setRenameTarget(null)}>Batal</Button>
-                      </div>
-                    ) : (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <Button size="sm" variant="ghost" onClick={() => { setRenameTarget(d.id); setRenameValue(label) }} disabled={busy}>Ganti nama</Button>
-                        {d.custom && (hidden
-                          ? <Button size="sm" variant="ghost" onClick={() => void restoreDesign(d.id)} disabled={busy}>Pulihkan</Button>
-                          : <Button size="sm" variant="ghost" onClick={() => void hideDesign(d.id)} disabled={busy || visibleDesigns.length <= 1}>Sembunyikan</Button>)}
-                        {d.custom && <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(d.id)} disabled={busy}><Trash2 size={14} /> Hapus</Button>}
-                      </div>
-                    )}
+                  <div key={b.token} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
+                    <span className="min-w-0 text-[12px] font-semibold text-slate-700">{b.label}
+                      <span className="block text-[10px] font-normal text-slate-500">
+                        {otomatis ? `mengikuti ${b.contoh}` : 'tulisan di desain tampil apa adanya'}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 gap-1" role="group" aria-label={`Pengaturan ${b.label}`}>
+                      <Button size="sm" variant={otomatis ? undefined : 'ghost'} disabled={!pengaturanDesign.custom}
+                        onClick={() => void setPengaturan(pengaturanDesign, b.token, true)}>
+                        Berubah otomatis
+                      </Button>
+                      <Button size="sm" variant={!otomatis ? undefined : 'ghost'} disabled={!pengaturanDesign.custom}
+                        onClick={() => void setPengaturan(pengaturanDesign, b.token, false)}>
+                        Tetap
+                      </Button>
+                    </span>
                   </div>
                 )
               })}
+              <p className="text-[10px] leading-relaxed text-slate-400">
+                Font tulisan diatur di lipatan Font tulisan / halaman <Link to="/owner/font" className="font-bold text-brand-700 underline">Kelola Font</Link>.
+              </p>
+              <Button className="w-full" onClick={() => setPengaturanId(null)}>Selesai</Button>
             </div>
-            {allDesigns.length <= 1 && <p className="mt-2 text-[11px] text-slate-500">Kategori ini memakai desain bawaan resmi. Unggah master PSD untuk menambah opsi desain sendiri.</p>}
-            <ConfirmDialog
-              open={deleteTarget !== null}
-              title="Hapus desain?"
-              message={deleteTarget ? `Desain "${designLabelFor(designById(type, deleteTarget, draft.layoutConfig) ?? { id: deleteTarget, name: deleteTarget, file: '' }, draft.layoutConfig)}" dihapus dari opsi template ini. File master-nya juga dihapus dari situs bila tidak dipakai template lain.` : ''}
-              confirmLabel="Ya, hapus desain"
-              danger
-              onConfirm={() => { const id = deleteTarget; setDeleteTarget(null); if (id) void deleteDesign(id) }}
-              onClose={() => setDeleteTarget(null)}
-            />
-          </Fold>
-
-        </div>
-      </div>
+          )
+        })()}
+      </Modal>
 
       {/* Ruang gulir di bawah konten (≥ tinggi bar aksi + safe-area):
           bar aksi menempel (sticky bottom-0) sehingga tanpa ruang ini

@@ -13,6 +13,7 @@ import { fetchPhotoDataUrl, prefetchPhotos, resolveRegistrationPhotos } from '..
 import { PhotoImg } from '../../components/PhotoImg'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { GeneratedThumb } from '../../components/GeneratedThumb'
+import { PhotoPreview, type PhotoPreviewItem } from '../../components/PhotoPreview'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
 import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, loadRenderSetup, templateHasMaster, valuesOf } from '../../lib/assetGenerator'
 import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
@@ -86,6 +87,8 @@ export function AsetPeserta() {
   const [sharing, setSharing] = useState(false)
   const [sharingKey, setSharingKey] = useState<string | null>(null)
   const [archiveMarks, setArchiveMarks] = useState<Record<string, LocalArchiveMark>>(() => readLocalArchiveMarks())
+  // Preview foto besar folder peserta: ketuk thumbnail, geser antar foto.
+  const [preview, setPreview] = useState<{ kind: ShareKind; index: number } | null>(null)
   const [archiving, setArchiving] = useState<string | null>(null)
   const event = getEvent(state.events, eventId)
   const template = effectiveTemplate(event, 'PARTICIPANT_FRAME')
@@ -111,6 +114,7 @@ export function AsetPeserta() {
     prefetchPhotos(folder.registration.photos.map((ph) => ph.id))
     setOpenKey(folder.key)
     setShareKind('framed')
+    setPreview(null)
     setShareOpenKey(null)
     setFolderMenuOpen(false)
     setShowEngagement(false)
@@ -522,7 +526,9 @@ export function AsetPeserta() {
             <div className="mt-2 flex flex-wrap gap-2">
               {reg.photos.map((p, i) => (
                 <div key={p.id} className="group relative">
-                  <PhotoImg photoId={p.id} src={p.rawPhotoUrl} alt={`Foto mentah ${p.photoIndex} ${reg.childFullName}`} className="h-24 w-20 rounded-xl border border-slate-200 object-cover" />
+                  <button type="button" onClick={() => setPreview({ kind: 'raw', index: i })} aria-label={`Preview foto mentah ${i + 1}`} className="block">
+                    <PhotoImg photoId={p.id} src={p.rawPhotoUrl} alt={`Foto mentah ${p.photoIndex} ${reg.childFullName}`} className="h-24 w-20 rounded-xl border border-slate-200 object-cover" />
+                  </button>
                   <button title="Unduh frame foto ini" disabled={busy === `${reg.id}-${i}`} onClick={() => downloadOne(reg, p, i)} className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-1 rounded-md bg-slate-900/70 px-1 py-1 text-[11px] font-semibold text-white disabled:opacity-70">
                     {busy === `${reg.id}-${i}` ? <><Loader2 size={12} className="animate-spin" /> Membuat…</> : <><Download size={12} /> Frame</>}
                   </button>
@@ -538,16 +544,16 @@ export function AsetPeserta() {
           ) : (
             <>
             <div className="mt-2 flex flex-wrap gap-2">
-              {folder.framedDesigns.map((design) => (
+              {[...folder.framedDesigns].sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b)).map((design, di) => (
                 <div key={design.id} className="flex w-16 flex-col items-stretch gap-1">
-                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-20 w-16 object-cover" />
+                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-20 w-16 object-cover" onPreview={() => setPreview({ kind: 'framed', index: di })} />
                   <button type="button" onClick={() => setEditingDesign(design)} aria-label={`Edit Foto ${framedPhotoIndex(design)}`} className="app-press flex min-h-9 items-center justify-center gap-1 rounded-lg border border-brand-200 bg-white px-1 text-[11px] font-bold text-brand-700">
                     <Pencil size={12} /> Foto {framedPhotoIndex(design)}
                   </button>
                 </div>
               ))}
             </div>
-            <p className="mt-1 text-[11px] text-slate-400">Ketuk tombol Foto di bawah frame untuk mengedit frame itu persis.</p>
+            <p className="mt-1 text-[11px] text-slate-400">Ketuk foto untuk preview besar (geser antar foto), tombol Foto untuk mengedit frame itu persis.</p>
             </>
           )}
 
@@ -562,6 +568,75 @@ export function AsetPeserta() {
           )}
 
         </Card>
+        {preview && (() => {
+          const framedSorted = [...folder.framedDesigns].sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b))
+          const items: PhotoPreviewItem[] = preview.kind === 'framed'
+            ? framedSorted.map((design) => ({
+              id: design.id,
+              title: `Foto ${framedPhotoIndex(design)} ber-frame — ${reg.childFullName}`,
+              subtitle: `${design.designLabel ? `Desain ${design.designLabel} · ` : ''}PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'none' ? 'PNG siap' : design.psdStatus}${archiveMarks[design.id] ? ` · Arsip Telegram: ${archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}` : ''}`,
+              loadSrc: async () => (await resolveArtwork(design.pngKey)) ?? null,
+            }))
+            : reg.photos.map((p, i) => ({
+              id: p.id,
+              title: `Foto ${i + 1} mentah — ${reg.childFullName}`,
+              subtitle: 'Foto asli peserta, belum ber-frame',
+              src: p.rawPhotoUrl ?? null,
+              loadSrc: async () => (await resolvePhotoUrl(p)) ?? null,
+            }))
+          const actionClass = 'flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-white/10 px-2 text-sm font-bold text-white ring-1 ring-white/25 hover:bg-white/20'
+          return (
+            <PhotoPreview
+              items={items}
+              index={preview.index}
+              onClose={() => setPreview(null)}
+              onIndexChange={(index) => setPreview({ kind: preview.kind, index })}
+              actions={(_item, index) => {
+                if (preview.kind === 'framed') {
+                  const design = framedSorted[index]
+                  if (!design) return null
+                  const photoIdx = framedPhotoIndex(design) - 1
+                  return (
+                    <>
+                      <button type="button" className={actionClass} onClick={() => { setPreview(null); setEditingDesign(design) }}>
+                        <Pencil size={16} /> Edit
+                      </button>
+                      <button type="button" className={actionClass} onClick={() => void downloadDesign(design)}>
+                        <Download size={16} /> Unduh
+                      </button>
+                      <button type="button" className={actionClass} disabled={sharing} onClick={() => void shareFolder(folder, 'share', { kind: 'framed', checked: { [`${folder.key}:${photoIdx}`]: true } })}>
+                        <Share2 size={16} /> Bagikan
+                      </button>
+                    </>
+                  )
+                }
+                const photo = reg.photos[index]
+                if (!photo) return null
+                return (
+                  <>
+                    <button type="button" className={actionClass} onClick={() => {
+                      setPreview(null)
+                      const design = folder.framedDesigns.find((d) => framedPhotoIndex(d) === index + 1)
+                      setEditingDesign(design ?? participantFrameEditDesign(reg, index + 1))
+                    }}>
+                      <Pencil size={16} /> Edit
+                    </button>
+                    <button type="button" className={actionClass} onClick={async () => {
+                      const url = await resolvePhotoUrl(photo)
+                      if (url) downloadDataUrl(url, `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-mentah-${index + 1}.${extOf(url)}`)
+                      else toast('Foto gagal dimuat — belum bisa diunduh.', 'error')
+                    }}>
+                      <Download size={16} /> Unduh
+                    </button>
+                    <button type="button" className={actionClass} disabled={sharing} onClick={() => void shareFolder(folder, 'share', { kind: 'raw', checked: { [`${folder.key}:${index}`]: true } })}>
+                      <Share2 size={16} /> Bagikan
+                    </button>
+                  </>
+                )
+              }}
+            />
+          )
+        })()}
         {editPickerOpen && (
           <Modal open onClose={() => setEditPickerOpen(false)} title={`Pilih frame yang mau diedit — ${reg.childFullName}`}>
             <div className="flex flex-wrap gap-3">
