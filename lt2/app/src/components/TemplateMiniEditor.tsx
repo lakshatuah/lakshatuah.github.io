@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Lock, LockOpen, Maximize2, Minimize2 } from 'lucide-react'
 import {
-  cleanFontOverrides, craftExpectedOrigin, craftFontsPayload, craftIframeUrl, isCraftMessageFrom,
+  cleanFontOverrides, craftExpectedOrigin, fontOverrideSadarLayers, craftFontsPayload, craftIframeUrl, isCraftMessageFrom,
   type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
 import { ensureCraftWarm } from '../lib/craftWarm'
@@ -12,6 +12,7 @@ export interface TemplateEditorPayload {
   participant?: CraftParticipant
   tokenMap?: CraftTokenMap | null
   fontOverrides?: Record<string, string>
+  fontOverrideIntent?: Record<string, unknown>
   psdCacheable?: boolean
 }
 
@@ -62,6 +63,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       ...(payload.participant ? { participant: payload.participant } : {}),
       tokenMap: payload.tokenMap ?? null,
       fontOverrides: cleanFontOverrides(payload.fontOverrides),
+      fontOverrideSadar: fontOverrideSadarLayers(payload.fontOverrides, payload.fontOverrideIntent),
       psdCacheable: !!payload.psdCacheable,
       fonts,
     }, origin, [bytesCopy]))

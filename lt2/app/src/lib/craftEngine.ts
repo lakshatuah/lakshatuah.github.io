@@ -111,6 +111,12 @@ export interface CraftLoadMessage {
   /** Override font sadar Owner per nama layer (panel Font tulisan).
    *  Kosong/default tidak dikirim — font desain yang berlaku. */
   fontOverrides?: Record<string, string>
+  /** Penanda pilihan font sadar Owner per layer (layoutConfig.fontIntent).
+   *  Override font fallback lama tanpa penanda ini dianggap basi oleh
+   *  Craft dan font desain yang menang. */
+  fontOverrideIntent?: Record<string, unknown>
+  /** Layer override yang dipilih sadar (turunan fontOverrideIntent). */
+  fontOverrideSadar?: string[]
 }
 
 /** Saring override font tersimpan: hanya nilai family non-kosong yang
@@ -125,6 +131,19 @@ export const cleanFontOverrides = (
     if (typeof family === 'string' && family.trim()) out[layer] = family.trim()
   }
   return Object.keys(out).length ? out : undefined
+}
+
+/** Layer yang override font-nya dipilih sadar Owner (ada penanda intent).
+ *  Hanya layer ini yang boleh memakai font fallback lama sebagai pilihan;
+ *  override fallback tanpa penanda = basi dari kode lama. */
+export const fontOverrideSadarLayers = (
+  layerFonts?: Record<string, string> | null,
+  intent?: Record<string, unknown> | null,
+): string[] | undefined => {
+  const clean = cleanFontOverrides(layerFonts)
+  if (!clean || !intent) return undefined
+  const out = Object.keys(clean).filter((layer) => intent[layer] != null && intent[layer] !== '')
+  return out.length ? out : undefined
 }
 
 /** Satu font yang dikirim ke editor Craft lewat bridge. */
@@ -294,6 +313,7 @@ export interface CraftGenerateBridgeOptions {
   participants: CraftParticipant[]
   tokenMap?: CraftTokenMap | null
   fontOverrides?: Record<string, string>
+  fontOverrideIntent?: Record<string, unknown>
   /** Simpan satu hasil; ack dikirim hanya sesudah promise ini selesai. */
   onResult: (index: number, pngBlob: Blob, psdBytes: ArrayBuffer) => Promise<void>
   onProgress?: (done: number, total: number, title: string) => void
@@ -375,6 +395,7 @@ export const runCraftGenerateBridge = (opts: CraftGenerateBridgeOptions): Promis
         participants: opts.participants,
         tokenMap: opts.tokenMap ?? null,
         fontOverrides: cleanFontOverrides(opts.fontOverrides),
+        fontOverrideSadar: fontOverrideSadarLayers(opts.fontOverrides, opts.fontOverrideIntent),
         fonts,
       }
       postToChild(message, [bytesCopy])
@@ -572,6 +593,7 @@ export const generateCraftRows = async (
         participants: eligible.map(({ row }) => participantFromRow(row)),
         tokenMap: tokenMapFromMapping(setup.mapping, setup.disabledTokens),
         fontOverrides: template.layoutConfig?.layerFonts,
+        fontOverrideIntent: template.layoutConfig?.fontIntent,
         onResult: saveResult,
         onLoaded: (info) => { warnings.push(...warningsFromInfo(info)) },
         onProgress: (done, _total, title) => {

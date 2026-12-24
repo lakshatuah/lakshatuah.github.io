@@ -63,7 +63,7 @@ import { GeneratedThumb } from '../src/components/GeneratedThumb'
 import { FabricDesignEditor } from '../src/components/FabricDesignEditor'
 import { ProtoFrameEditor } from '../src/components/ProtoFrameEditor'
 import { ProtoPosterEditor } from '../src/components/ProtoPosterEditor'
-import { cleanFontOverrides, craftIframeUrl, participantFromRow, tokenMapFromMapping } from '../src/lib/craftEngine'
+import { cleanFontOverrides, craftIframeUrl, fontOverrideSadarLayers, participantFromRow, tokenMapFromMapping } from '../src/lib/craftEngine'
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns, participantFrameEditDesign, framedPhotoIndex } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
@@ -8885,7 +8885,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v128'), 'CACHE sw.js belum naik ke v126')
+  assert.ok(sw.includes('laksha-tuah-v129'), 'CACHE sw.js belum naik ke v126')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8904,7 +8904,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v128')
+  assert.equal(APP_VERSION, 'v129')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -9426,7 +9426,7 @@ test('preview segar: tema panjang 2 baris, tagline contoh terisi, kunci cache ve
   assert.ok(psdSrc.includes('loadedPsdFontFiles'), 'font gagal muat tidak dicoba lagi')
   assert.ok(psdSrc.includes('!isPersonalDataLayer(name)'), 'nilai kosong tagline masih menghapus contoh desain')
   const craft = readSrc('public/craft/v1/index.html')
-  assert.ok(craft.includes('v4-sha256-'), 'kunci cache roots Craft belum naik versi')
+  assert.ok(craft.includes('v5-sha256-'), 'kunci cache roots Craft belum naik versi')
 })
 
 test('cache pratinjau per desain+event+peserta, terbatas jumlahnya', () => {
@@ -11550,7 +11550,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v128'), 'CACHE sw.js belum naik ke v126')
+  assert.ok(sw.includes('laksha-tuah-v129'), 'CACHE sw.js belum naik ke v126')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13109,7 +13109,7 @@ test('mini editor contoh: perlakuan sama generate + font terjaga (2026-12-24)', 
 test('cache roots lama: fontFamily basi disembuhkan dari psdFont (2026-12-24)', () => {
   const craft = readSrc('public/craft/v1/index.html')
   assert.ok(craft.includes('healElementFonts'), 'Craft tidak menyembuhkan fontFamily basi dari cache roots')
-  assert.ok(craft.includes('v4-sha256-'), 'kunci cache PSD belum dinaikkan versinya (roots basi lama masih dipakai)')
+  assert.ok(craft.includes('v5-sha256-'), 'kunci cache PSD belum dinaikkan versinya (roots basi lama masih dipakai)')
   const bridge = readSrc('public/craft/v1/assets/bridge.js')
   assert.ok(bridge.includes('el.fontFamily!==want'), 'fontWarning tidak mendeteksi fontFamily tidak cocok registry')
 })
@@ -13124,11 +13124,30 @@ test('tema mini editor sembuh dari keadaan kotor (2026-12-24 v128)', () => {
   assert.ok(craft.includes('data:font/woff2;base64,'), 'Yellowtail belum tertanam di Craft (masih bisa gagal jaringan)')
   assert.ok(craft.includes('applyFontOverrides'), 'Craft tidak menerapkan override font sadar Owner')
   assert.ok(craft.includes('e._fontOverride'), 'heal masih menimpa override sadar Owner')
-  assert.ok(craft.includes('v4-sha256-'), 'kunci cache roots belum v4')
+  assert.ok(craft.includes('v5-sha256-'), 'kunci cache roots belum v5')
   const bridge = readSrc('public/craft/v1/assets/bridge.js')
-  assert.ok(bridge.includes('applyFontOverrides(e.fontOverrides)'), 'bridge tidak meneruskan fontOverrides')
+  assert.ok(bridge.includes('applyFontOverrides(e.fontOverrides,e.fontOverrideSadar)'), 'bridge tidak meneruskan fontOverrides+sadar')
   assert.ok(bridge.includes('f.status==="loaded"'), 'fontWarning tidak memeriksa status face nyata')
   assert.equal(bridge.includes('document.fonts.check'), false, 'fontWarning masih memakai check() yang true untuk family tak dikenal')
   const mini = readSrc('src/components/TemplateMiniEditor.tsx')
   assert.ok(mini.includes('cleanFontOverrides(payload.fontOverrides)'), 'mini editor tidak mengirim override tersaring')
+})
+
+test('override fallback basi sembuh, pilihan sadar menang (2026-12-24 v129)', () => {
+  // layerFonts tema_event=Plus Jakarta Sans tanpa penanda intent = basi
+  // dari kode lama: tidak masuk daftar sadar, Craft menyembuhkannya ke
+  // font desain. Dengan penanda intent (Owner baru memilih di panel
+  // Font tulisan) pilihan yang sama dihormati.
+  assert.equal(fontOverrideSadarLayers({ tema_event: 'Plus Jakarta Sans' }, undefined), undefined)
+  assert.equal(fontOverrideSadarLayers({ tema_event: 'Plus Jakarta Sans' }, {}), undefined)
+  assert.deepEqual(
+    fontOverrideSadarLayers({ tema_event: 'Plus Jakarta Sans', nama_anak: 'Poppins' }, { tema_event: 123 }),
+    ['tema_event'],
+  )
+  assert.equal(fontOverrideSadarLayers(undefined, { tema_event: 123 }), undefined)
+  const craft = readSrc('public/craft/v1/index.html')
+  assert.ok(craft.includes('staleFallbackOverride'), 'Craft tidak menyembuhkan override fallback basi')
+  assert.ok(craft.includes('_fontOverrideSadar'), 'heal tidak membedakan override sadar vs basi')
+  const tpl = readSrc('src/features/owner/Template.tsx')
+  assert.ok(tpl.includes('fontIntent[layerName] = Date.now()'), 'panel Font tulisan tidak mencatat penanda sadar')
 })

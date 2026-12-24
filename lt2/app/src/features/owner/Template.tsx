@@ -336,9 +336,10 @@ export function Template() {
   const setLayerFont = (layerName: string, family: string) => {
     setDraft((d) => {
       const layerFonts = { ...(d.layoutConfig?.layerFonts ?? {}) }
-      if (family) layerFonts[layerName] = family
-      else delete layerFonts[layerName]
-      return { ...d, layoutConfig: { ...d.layoutConfig, layerFonts } }
+      const fontIntent = { ...(d.layoutConfig?.fontIntent ?? {}) }
+      if (family) { layerFonts[layerName] = family; fontIntent[layerName] = Date.now() }
+      else { delete layerFonts[layerName]; delete fontIntent[layerName] }
+      return { ...d, layoutConfig: { ...d.layoutConfig, layerFonts, fontIntent } }
     })
   }
   // Desain kategori yang dipilih (lihat TEMPLATE_DESIGNS): desain
@@ -475,7 +476,7 @@ export function Template() {
     if (!key || !fileName) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
     const bytes = await loadMasterBytes(key, fileName)
     const effectiveMapping = Object.keys(mapping).length ? mapping : (design?.mapping ?? {})
-    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping, disabledTokensForDesign(design)), fontOverrides: draft.layoutConfig?.layerFonts, psdCacheable: true }
+    return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping, disabledTokensForDesign(design)), fontOverrides: draft.layoutConfig?.layerFonts, fontOverrideIntent: draft.layoutConfig?.fontIntent, psdCacheable: true }
   }
 
   // Simpan hasil edit mini editor kembali ke template: PSD hasil edit

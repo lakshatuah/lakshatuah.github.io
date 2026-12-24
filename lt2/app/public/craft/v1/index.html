@@ -366,13 +366,31 @@ function fontString(el,size){
    yang sama terus memakai roots basi itu dan font desain tidak pernah
    tampil, tanpa peringatan pula (psdFont dikenal + font termuat).
    fontFamily selalu diturunkan ulang dari psdFont lewat registry. */
+var FALLBACK_FONT='Plus Jakarta Sans';
+function designFontOf(e){
+  if(!e.psdFont)return null;
+  var f=fontFromPsd(e.psdFont);
+  var base=String(e.psdFont).replace(/-(Regular|Bold|SemiBold|Medium|Light|Italic|Black|ExtraBold).*$/,'');
+  return (f.psd===e.psdFont||f.psd.indexOf(base)===0)?f:null;
+}
+/* Override basi: font fallback lama (Plus Jakarta Sans) yang menempel
+   pada elemen ber-font desain terdaftar lain BUKAN pilihan sadar Owner
+   (panel Font tulisan lama/kode lama menyimpannya ke layerFonts, lalu
+   v128 meneruskannya ke Craft). Pilihan sadar baru tercatat penanda
+   intent di parent dan dikirim sebagai daftar sadar; tanpa itu font
+   desain menang. */
+function staleFallbackOverride(e,fam){
+  if(fam!==FALLBACK_FONT)return false;
+  var f=designFontOf(e);
+  return !!f&&f.css!==FALLBACK_FONT;
+}
 function healElementFonts(roots){
   walkEls(roots,function(e){
-    if(e.kind!=='text'||!e.psdFont||e._fontOverride)return;
-    var f=fontFromPsd(e.psdFont);
-    var base=String(e.psdFont).replace(/-(Regular|Bold|SemiBold|Medium|Light|Italic|Black|ExtraBold).*$/,'');
-    var known=f.psd===e.psdFont||f.psd.indexOf(base)===0;
-    if(!known)return;
+    if(e.kind!=='text'||!e.psdFont)return;
+    if(e._fontOverride&&(!staleFallbackOverride(e,e._fontOverride)||e._fontOverrideSadar))return;
+    if(e._fontOverride)delete e._fontOverride;
+    var f=designFontOf(e);
+    if(!f)return;
     e.fontFamily=f.css;
     e.fontWeight=/semibold/i.test(e.psdFont)?600:(/extrabold/i.test(e.psdFont)?800:(/bold/i.test(e.psdFont)?700:(f.weight||400)));
   });
@@ -380,13 +398,25 @@ function healElementFonts(roots){
 /* Override font sadar Owner (panel Font tulisan): diterapkan bridge
    sesudah tokenMap, ditandai _fontOverride supaya heal tidak menimpanya.
    Nilai kosong/default tidak pernah sampai sini (disaring parent). */
-function applyFontOverrides(map){
+function applyFontOverrides(map,sadar){
   if(!doc||!map||typeof map!=='object')return;
+  var sadarSet={};
+  if(Array.isArray(sadar))sadar.forEach(function(n){sadarSet[n]=1});
   walkEls(doc.roots,function(e){
     if(e.kind!=='text')return;
     var fam=map[e.name];
     if(typeof fam==='string'&&fam.trim()){
-      e.fontFamily=fam.trim();e._fontOverride=fam.trim();
+      fam=fam.trim();
+      if(staleFallbackOverride(e,fam)&&!sadarSet[e.name]){
+        /* Override basi fallback: font desain menang, fit dihitung
+           ulang dari font desain (previewParticipant sesudah ini). */
+        if(e._fontOverride)delete e._fontOverride;
+        var f=designFontOf(e);
+        if(f){e.fontFamily=f.css;e.fontWeight=/semibold/i.test(e.psdFont)?600:(/extrabold/i.test(e.psdFont)?800:(/bold/i.test(e.psdFont)?700:(f.weight||400)))}
+        if(e.live)measureTextEl(e);
+        return;
+      }
+      e.fontFamily=fam;e._fontOverride=fam;if(sadarSet[e.name])e._fontOverrideSadar=1;else delete e._fontOverrideSadar;
       if(e.live)measureTextEl(e);
     }
   });
@@ -530,7 +560,7 @@ var psdMemCache=new Map();
 function psdHashKey(buf){
   if(window.crypto&&crypto.subtle&&crypto.subtle.digest){
     return crypto.subtle.digest('SHA-256',buf).then(function(h){
-      return 'v4-sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
+      return 'v5-sha256-'+Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('');
     }).catch(function(){return psdSampleKey(buf)});
   }
   return Promise.resolve(psdSampleKey(buf));
@@ -542,7 +572,7 @@ function psdSampleKey(buf){
     var off=Math.floor(i*(u.length-size)/chunks);
     for(var j=0;j<size;j+=16){h^=u[off+j];h=Math.imul(h,0x01000193)}
   }
-  return 'v4-fnv-'+u.length+'-'+(h>>>0).toString(16);
+  return 'v5-fnv-'+u.length+'-'+(h>>>0).toString(16);
 }
 function cloneCachedValue(v,key){
   if(v===null||typeof v!=='object')return v;

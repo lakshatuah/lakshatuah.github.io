@@ -126,6 +126,11 @@ export interface LayoutConfig {
    *  (psdEngine/canvasEngine/assetGenerator) menggantikan font PSD layer.
    *  '' / tidak ada = font PSD bawaan layer. */
   layerFonts?: Record<string, string>
+  /** Penanda pilihan font sadar Owner per layer (layer → timestamp pilih
+   *  di panel Font tulisan). Override font fallback lama (Plus Jakarta
+   *  Sans) TANPA penanda ini dianggap basi dari kode lama dan font
+   *  desain yang menang di editor/generate/preview. */
+  fontIntent?: Record<string, number>
   /** Varian desain AKTIF kategori ini untuk event ini (id desain di
    *  TEMPLATE_DESIGNS, mis. 'maroon' / 'pink' untuk Frame Peserta).
    *  Dipilih sekali per event di Template Designer; generate/preview
