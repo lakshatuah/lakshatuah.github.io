@@ -45,6 +45,8 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   const [diag, setDiag] = useState<{ temaFont: string; temaPsdFont: string; bridgeVersion?: string } | null>(null)
   const [diagTimeout, setDiagTimeout] = useState(false)
   const [iframeKey, setIframeKey] = useState(0)
+  const [editorStuck, setEditorStuck] = useState(false)
+  const freshReloadRef = useRef(0)
   const iframeReloadedRef = useRef(false)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const requestIdRef = useRef('')
@@ -157,6 +159,43 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     return () => window.removeEventListener('message', onMessage)
   }, [])
 
+  // BONGKAR (2026-12-24): diag ditarik parent LANGSUNG same-origin
+  // (contentWindow.__lakshaBridge), bukan menunggu postMessage yang di
+  // HP user tidak pernah tiba (iframe/bridge lama dari cache SW saat
+  // jaringan lambat). Heal paksa + diag tiap detik sampai tema benar.
+  useEffect(() => {
+    if (phase !== 'ready') return
+    let ticks = 0
+    const iv = window.setInterval(() => {
+      ticks += 1
+      try {
+        const api = (iframeRef.current?.contentWindow as unknown as {
+          __lakshaBridge?: { version: string; heal: () => { temaFont: string; temaPsdFont: string; bridgeVersion: string } }
+        } | null)?.__lakshaBridge
+        if (api && api.version === APP_VERSION) {
+          const d = api.heal()
+          setDiag({ temaFont: d.temaFont, temaPsdFont: d.temaPsdFont, bridgeVersion: d.bridgeVersion })
+          setDiagTimeout(false)
+          setEditorStuck(false)
+          return
+        }
+      } catch { /* iframe belum siap / beda origin sesaat */ }
+      // API langsung tidak ada = bridge lama/tidak nyambung. Muat ulang
+      // iframe sekali dengan URL segar; masih gagal = pesan + tombol.
+      if (ticks === 6 && freshReloadRef.current < 1) {
+        freshReloadRef.current += 1
+        childReadyRef.current = false
+        loadSentRef.current = false
+        setPhase('loading')
+        setIframeKey((k) => k + 1)
+      } else if (ticks >= 16) {
+        setEditorStuck(true)
+        setDiagTimeout(true)
+      }
+    }, 1000)
+    return () => window.clearInterval(iv)
+  }, [phase, iframeKey])
+
   useEffect(() => {
     if (phase !== 'ready' || diag) return
     const ping = () => {
@@ -218,11 +257,20 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
           tunggu sebentar atau tambah font-nya lewat Tambah Template.
         </p>
       )}
+      {editorStuck && (
+        <p className="flex items-center gap-2 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
+          <span className="min-w-0 flex-1">Editor tidak nyambung (versi lama/jaringan lambat). Muat ulang editor untuk mengambil versi terbaru.</span>
+          <button type="button" className="shrink-0 rounded-lg bg-brand-600 px-3 py-2 font-bold text-white"
+            onClick={() => { freshReloadRef.current = 0; childReadyRef.current = false; loadSentRef.current = false; setEditorStuck(false); setDiag(null); setPhase('loading'); setIframeKey((k) => k + 1) }}>
+            Muat ulang editor
+          </button>
+        </p>
+      )}
       <div className={full ? 'relative min-h-0 w-full flex-1' : 'relative h-[540px] w-full'}>
         <iframe
           key={iframeKey}
           ref={iframeRef}
-          src={craftIframeUrl()}
+          src={iframeKey ? `${craftIframeUrl()}&fresh=${iframeKey}` : craftIframeUrl()}
           title={`Mini editor template — ${title}`}
           className={`h-full w-full border-0 ${locked ? 'pointer-events-none' : ''}`}
         />

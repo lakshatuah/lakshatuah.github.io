@@ -1,14 +1,14 @@
-const CACHE = 'laksha-tuah-v131'
+const CACHE = 'laksha-tuah-v132'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
 // Nama berkas tidak ber-hash, tapi setiap deploy menaikkan CACHE dan
 // activate menghapus cache lama — salinan basi tidak bertahan.
 const CRAFT = [
-  './craft/v1/index.html?embed=1',
+  './craft/v1/index.html?embed=1&v=v132',
   './craft/v1/assets/ag-psd.js',
   './craft/v1/assets/txt2-port.js',
-  './craft/v1/assets/bridge.js',
+  './craft/v1/assets/bridge.js?v=v132',
   './craft/v1/assets/fonts/Cinzel-Regular.woff2',
   './craft/v1/assets/fonts/EBGaramond-Regular.woff2',
   './craft/v1/assets/fonts/Montserrat-Bold.woff2',
@@ -95,8 +95,14 @@ self.addEventListener('fetch', (event) => {
           .then((cached) => cached || network.then((response) => response || caches.match(event.request, { ignoreSearch: true }))),
       )
     } else {
+      // Kode editor berversi (?v=v132): cache lama TIDAK boleh menjawab
+      // bila jaringan gagal — bridge lama tanpa diag/heal membuat tema
+      // salah diam-diam di HP jaringan lambat (kasus 2026-12-24).
+      // Tanpa versi / versi sama: cache cadangan offline tetap jalan.
+      const wantV = url.searchParams.get('v')
+      const cacheOk = !wantV || CACHE.endsWith(wantV)
       event.respondWith(
-        network.then((response) => response || caches.match(event.request, { ignoreSearch: true })),
+        network.then((response) => response || (cacheOk ? caches.match(event.request, { ignoreSearch: true }) : null)),
       )
     }
     return
