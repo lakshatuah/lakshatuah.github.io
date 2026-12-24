@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart, Image as ImageIcon, Loader2, MessageCircle, MoreVertical, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select } from '../../components/ui'
@@ -19,6 +19,7 @@ import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, lo
 import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
 import { designForTemplate } from '../../assets/masterPsd'
 import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
+import { setUpdateBusy } from '../../lib/appUpdate'
 import {
   buildParticipantFolders, filterParticipantFolders, framedPhotoIndex, participantFrameEditDesign,
   orphanFramedDesigns, type ParticipantFolder, type ParticipantFolderFilter,
@@ -87,6 +88,12 @@ export function AsetPeserta() {
   const [sharing, setSharing] = useState(false)
   const [sharingKey, setSharingKey] = useState<string | null>(null)
   const [archiveMarks, setArchiveMarks] = useState<Record<string, LocalArchiveMark>>(() => readLocalArchiveMarks())
+  // Auto-update: jangan reload di tengah generate/upload berjalan.
+  const anyJobGenerating = Object.values(state.autoGenerateJobs ?? {}).some((job) => job?.status === 'generating')
+  useEffect(() => {
+    setUpdateBusy('generate-aset', generating || anyJobGenerating)
+    return () => setUpdateBusy('generate-aset', false)
+  }, [generating, anyJobGenerating])
   // Preview foto besar folder peserta: ketuk thumbnail, geser antar foto.
   const [preview, setPreview] = useState<{ kind: ShareKind; index: number } | null>(null)
   const [archiving, setArchiving] = useState<string | null>(null)

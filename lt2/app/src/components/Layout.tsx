@@ -2,6 +2,7 @@ import { Camera, Check, CreditCard, Crown, Home, Images, LayoutDashboard, Layout
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
+import { APP_VERSION } from '../lib/appUpdate'
 import { Badge } from './ui'
 import { NavBadge, useAttentionItems } from './attention'
 import { attentionByRoute } from '../lib/attention'
@@ -257,6 +258,7 @@ export function Layout({ children }: { children: ReactNode }) {
   // di atas sheet.
   const renderSessionBlock = (withSwitch: boolean, compact = false) => (
     <div className={`border-t border-[var(--line)] ${compact ? 'px-3 py-2' : 'p-3'}`}>
+      <p className="px-2 pb-1 text-[11px] font-semibold text-[var(--dim)]">Versi {APP_VERSION}</p>
       {session ? (
         <>
           <p className="px-2 text-[11px] font-semibold text-[var(--dim)]">Masuk sebagai</p>

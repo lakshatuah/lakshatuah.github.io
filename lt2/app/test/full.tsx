@@ -8885,7 +8885,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v125'), 'CACHE sw.js belum naik ke v125')
+  assert.ok(sw.includes('laksha-tuah-v126'), 'CACHE sw.js belum naik ke v126')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8898,7 +8898,34 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
   // supaya iframe editor tidak dijawab index aplikasi (splash bertumpuk).
   assert.ok(sw.includes("craft/v1/index.html?embed=1"), 'sw.js tidak precache editor Craft')
   assert.ok(sw.indexOf("includes('/craft/')") < sw.indexOf("mode === 'navigate'"), 'cabang /craft/ harus sebelum handler navigasi aplikasi')
-  assert.ok(sw.includes("caches.match('./index.html')"), 'navigasi SWR: index cache harus disajikan dulu')
+  assert.ok(sw.includes('NETWORK-FIRST'), 'navigasi harus network-first agar tidak nyangkut versi lama')
+  assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'SW baru harus langsung aktif + claim')
+})
+
+test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
+  const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
+  assert.equal(APP_VERSION, 'v126')
+  const now = 1_000_000
+  assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
+  assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
+  assert.equal(decideUpdateAction({ hadController: true, busy: true, lastReloadAt: null, now }), 'banner', 'sibuk = banner, bukan reload')
+  assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: now - 1000, now }), 'none', 'anti-loop reload')
+  assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: now - 10 * 60 * 1000, now }), 'reload', 'deploy berikutnya dalam tab sama tetap reload')
+  const emptyDoc = { querySelector: () => null, querySelectorAll: () => [] }
+  assert.equal(isBusyFromDom(emptyDoc, '#/owner/template'), false)
+  const editorDoc = { querySelector: (sel: string) => (sel.includes('craft') ? {} : null), querySelectorAll: () => [] }
+  assert.equal(isBusyFromDom(editorDoc, '#/admin/aset'), true, 'editor Craft terbuka = sibuk')
+  const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
+  assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
+  assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
+  setUpdateBusy('generate-uji', true)
+  assert.equal(isBusyFromDom(emptyDoc, '#/admin/aset'), true, 'generate berjalan = sibuk')
+  setUpdateBusy('generate-uji', false)
+  const main = readSrc('src/main.tsx')
+  assert.ok(main.includes("updateViaCache: 'none'"), 'cek SW harus lewati HTTP cache')
+  assert.ok(main.includes('UPDATE_CHECK_INTERVAL_MS'), 'cek update berkala hilang')
+  assert.ok(main.includes('Versi baru siap'), 'banner versi baru hilang')
+  assert.ok(readSrc('src/components/Layout.tsx').includes('Versi {APP_VERSION}'), 'indikator versi hilang')
 })
 
 test('editor Craft hangat: dipanaskan di Aset, dipakai ulang, bridge preload/adopt', () => {
@@ -11503,7 +11530,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v125'), 'CACHE sw.js belum naik ke v125')
+  assert.ok(sw.includes('laksha-tuah-v126'), 'CACHE sw.js belum naik ke v126')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

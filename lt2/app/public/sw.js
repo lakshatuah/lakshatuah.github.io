@@ -1,4 +1,4 @@
-const CACHE = 'laksha-tuah-v125'
+const CACHE = 'laksha-tuah-v126'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
@@ -39,10 +39,10 @@ self.addEventListener('install', (event) => {
             }
           }
         } catch (e) { /* manifest tidak ada — shell saja */ }
-        await cache.addAll(SHELL.concat(assets))
+        await cache.addAll(SHELL.concat(assets).map((url) => new Request(url, { cache: 'reload' })))
         // Editor Craft di-precache terpisah: gagal satu berkas editor
         // tidak boleh menggagalkan install SW aplikasi.
-        await Promise.allSettled(CRAFT.map((url) => cache.add(url)))
+        await Promise.allSettled(CRAFT.map((url) => cache.add(new Request(url, { cache: 'reload' }))))
       })
       // Update OTOMATIS (2026-12-17): prompt "Perbarui" yang tidak
       // diketuk membuat HP terjebak bundle lama berhari-hari (grid foto
@@ -74,36 +74,48 @@ self.addEventListener('fetch', (event) => {
   // "Memuat data dari server…" dan editor tidak pernah siap di HP yang
   // SW-nya sudah aktif). Cache-first dari precache di atas.
   if (url.pathname.includes('/craft/')) {
-    event.respondWith(
-      caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || fetch(event.request)
-        .then((response) => {
-          const copy = response.clone()
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy))
-          return response
-        })),
-    )
-    return
-  }
-
-  if (event.request.mode === 'navigate') {
-    // Stale-while-revalidate (percepatan muat 2026-12-11): index.html
-    // dari cache tampil seketika (splash inline + bundle precache),
-    // salinan segar diambil di latar untuk kunjungan berikutnya.
-    // Bundle ber-hash yang dirujuk index lama tetap ada di cache,
-    // jadi pasangan index+bundle selalu konsisten.
-    const network = fetch(event.request)
+    // Kode editor (index/bridge/js) NETWORK-FIRST: cache-first membuat
+    // bridge/font registry lama bertahan sesudah deploy (kasus
+    // Yellowtail/roots basi). Font woff2 stale-while-revalidate.
+    // Offline tetap jalan dari precache.
+    const isFont = url.pathname.endsWith('.woff2')
+    const network = fetch(event.request, { cache: 'no-store' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone()
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy))
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy))
         }
         return response
       })
       .catch(() => null)
-    event.waitUntil(network)
+    if (isFont) {
+      event.waitUntil(network)
+      event.respondWith(
+        caches.match(event.request, { ignoreSearch: true })
+          .then((cached) => cached || network.then((response) => response || caches.match(event.request, { ignoreSearch: true }))),
+      )
+    } else {
+      event.respondWith(
+        network.then((response) => response || caches.match(event.request, { ignoreSearch: true })),
+      )
+    }
+    return
+  }
+
+  if (event.request.mode === 'navigate') {
+    // NETWORK-FIRST (auto-update 2026-12-24): index dari cache dulu
+    // membuat HP nyangkut versi lama sesudah deploy. Jaringan dulu
+    // (no-store, lewati HTTP cache), cache hanya cadangan offline.
     event.respondWith(
-      caches.match('./index.html')
-        .then((cached) => cached || network.then((response) => response || caches.match('./'))),
+      fetch(event.request, { cache: 'no-store' })
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone()
+            caches.open(CACHE).then((cache) => cache.put('./index.html', copy))
+          }
+          return response
+        })
+        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./'))),
     )
     return
   }
