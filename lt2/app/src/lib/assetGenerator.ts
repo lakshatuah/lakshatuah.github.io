@@ -13,7 +13,7 @@ import { isGridType } from './protoEngine/gridDesign'
 import { generateBannerRows } from './protoEngine/generateBanner'
 import { isBannerType } from './protoEngine/bannerDesign'
 import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, PosterArtworkLoader } from './protoEngine/render'
-import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes } from '../assets/masterPsd'
+import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterBytesCacheKey } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
 import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
 
@@ -350,21 +350,27 @@ const photoSlots = (template: EventTemplate) => {
  *  `fallbackFileName` diisi, byte diambil dari berkas master upload
  *  di situs (`public/templates/<file>`), bukan gagal. */
 const masterBytesCache = new Map<string, ArrayBuffer>()
-export const loadMasterBytes = async (masterKey: string, fallbackFileName?: string): Promise<ArrayBuffer> => {
-  const cached = masterBytesCache.get(masterKey)
+export const loadMasterBytes = async (masterKey: string, fallbackFileName?: string, masterVersion?: string): Promise<ArrayBuffer> => {
+  const cacheKey = masterBytesCacheKey(masterKey, masterVersion)
+  const cached = masterBytesCache.get(cacheKey)
   if (cached) return cached
   const masterUrl = await resolveArtwork(masterKey)
   if (masterUrl) {
     const bytes = await (await fetch(masterUrl)).arrayBuffer()
-    masterBytesCache.set(masterKey, bytes)
+    masterBytesCache.set(cacheKey, bytes)
     return bytes
   }
   if (fallbackFileName) {
-    const bytes = await loadSiteMasterBytes(fallbackFileName)
-    masterBytesCache.set(masterKey, bytes)
+    const bytes = await loadSiteMasterBytes(fallbackFileName, masterVersion)
+    masterBytesCache.set(cacheKey, bytes)
     return bytes
   }
   throw new Error('Master PSD tidak ditemukan.')
+}
+
+/** Buang cache byte master satu file (sesudah simpan edit di tempat). */
+export const lupakanMasterBytesCache = (fileName: string): void => {
+  for (const k of [...masterBytesCache.keys()]) if (k.includes(fileName)) masterBytesCache.delete(k)
 }
 
 export interface GenerateTypeResult {
@@ -457,6 +463,7 @@ export const loadRenderSetup = async (template: EventTemplate): Promise<RenderSe
   // merender artwork yang salah untuk desain aktif lain.
   const photopeaMatchesDesign = template.photopea?.fileName === design.file
   const customKey = photopeaMatchesDesign && template.photopea?.assetKey && !isBundledAssetKey(template.photopea.assetKey)
+    && (!design.masterVersion || template.photopea.masterVersion === design.masterVersion)
     ? template.photopea.assetKey
     : undefined
   const masterKey = customKey ?? bundledAssetKeyForFile(design.file)
@@ -465,7 +472,7 @@ export const loadRenderSetup = async (template: EventTemplate): Promise<RenderSe
   // Byte master upload: lokal (IndexedDB browser pengunggah) dulu,
   // bila tidak ada jatuh ke berkas master upload di situs
   // (public/templates/<file>, ter-deploy lewat backend).
-  const masterBytes = await loadMasterBytes(masterKey, design.file)
+  const masterBytes = await loadMasterBytes(masterKey, design.file, design.masterVersion)
   // Master di-parse SEKALI (composite + layer teks); semua baris memakai hasil parse ini.
   const master = loadMasterPsd(masterBytes)
   // Pemetaan: default dari layer master yang terbaca, ditimpa mapping

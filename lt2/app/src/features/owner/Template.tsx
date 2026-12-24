@@ -6,10 +6,10 @@ import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, Select, useFokusSorot } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { saveArtwork } from '../../lib/assetStore'
-import { buildRowsDetailed, loadMasterBytes, type AssetRow } from '../../lib/assetGenerator'
+import { buildRowsDetailed, loadMasterBytes, lupakanMasterBytesCache, type AssetRow } from '../../lib/assetGenerator'
 import { bytesToDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
 import { readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
-import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, siteMasterUrl, visibleDesignsForType } from '../../assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterVersionOfBytes, siteMasterUrl, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadFont, gasUploadMaster } from '../../lib/gas'
 import { detectVariableFont, loadFontRegistry, registerLocalFont, validateFontFile, type FontEntry, type FontFormat } from '../../lib/fonts'
 import {
@@ -465,10 +465,10 @@ export function Template() {
     // situs (templates/<file>) — mini editor TIDAK boleh kosong/error
     // hanya karena assetKey belum terpasang di browser ini.
     const fileName = design?.custom ? design.file : draft.photopea?.fileName
-    const key = (draft.photopea?.fileName === fileName ? draft.photopea?.assetKey : undefined)
+    const key = (draft.photopea?.fileName === fileName && (!design?.masterVersion || draft.photopea?.masterVersion === design.masterVersion) ? draft.photopea?.assetKey : undefined)
       ?? (fileName ? bundledAssetKeyForFile(fileName) : undefined)
     if (!key || !fileName) throw new Error('Master PSD template ini belum terpasang — unggah master dulu, lalu mini editor bisa dibuka.')
-    const bytes = await loadMasterBytes(key, fileName)
+    const bytes = await loadMasterBytes(key, fileName, design?.custom ? design.masterVersion : undefined)
     const effectiveMapping = Object.keys(mapping).length ? mapping : (design?.mapping ?? {})
     return { bytes: bytes.slice(0), participant, tokenMap: tokenMapFromMapping(effectiveMapping, disabledTokensForDesign(design)), fontOverrides: draft.layoutConfig?.layerFonts, fontOverrideIntent: draft.layoutConfig?.fontIntent, psdCacheable: true }
   }
@@ -501,9 +501,12 @@ export function Template() {
         rencana.overwrite ? { overwrite: true, replaceFileName: rencana.file } : undefined,
       )
       const custom: CustomDesign = { id: res.design.id, name: res.design.name, file: res.design.file }
+      const masterVersion = await masterVersionOfBytes(psdBytes.slice(0))
+      lupakanMasterBytesCache(res.design.file)
+      setDesignThumbs((prev) => { const next = { ...prev }; delete next[res.design.id]; return next })
       const ok = await installDesign(
         { ...custom, custom: true }, draft, false, psdBytes,
-        { disabledTokensOverride: disabledTokensForDesign(activeDesign) },
+        { disabledTokensOverride: disabledTokensForDesign(activeDesign), masterVersion },
       )
       setDeployPending({ file: res.design.file, url: res.pagesUrl })
       if (ok) {
@@ -752,9 +755,11 @@ export function Template() {
       const disabled = easyMapping.biaya_daftar
         ? disabledWithBiayaAuto(preserved, easyBiayaAuto)
         : preserved
+      const masterVersion = await masterVersionOfBytes(easyBytes.slice(0))
+      lupakanMasterBytesCache(res.design.file)
       const ok = await installDesign(
         { id: res.design.id, name: res.design.name, file: res.design.file, custom: true },
-        base, false, easyBytes.slice(0), { disabledTokensOverride: disabled },
+        base, false, easyBytes.slice(0), { disabledTokensOverride: disabled, masterVersion },
       )
       setDeployPending({ file: res.design.file, url: res.pagesUrl })
       // Arsip master ke Telegram (latar belakang; gagal tidak menggagalkan pasang).
@@ -810,7 +815,7 @@ export function Template() {
   // `bundled:<namaFile>` stabil lintas browser; byte-nya diambil dari
   // situs saat generate). Desain bawaan resmi TIDAK dipasang lewat
   // sini — ia mesin prototipe tanpa master PSD.
-  const installDesign = async (design: { id: string; name: string; file: string; custom?: boolean }, base: EventTemplate, auto: boolean, bytesOverride?: ArrayBuffer, opts?: { disabledTokensOverride?: string[] }): Promise<boolean> => {
+  const installDesign = async (design: { id: string; name: string; file: string; custom?: boolean }, base: EventTemplate, auto: boolean, bytesOverride?: ArrayBuffer, opts?: { disabledTokensOverride?: string[]; masterVersion?: string }): Promise<boolean> => {
     if (!design.custom || !design.file) {
       toast('Desain bawaan resmi tidak memakai master PSD.', 'error')
       return false
@@ -836,7 +841,7 @@ export function Template() {
         buffer = await loadMasterBytes(base.photopea.assetKey, fileName)
         localKey = base.photopea.assetKey
       } else {
-        buffer = await loadSiteMasterBytes(fileName)
+        buffer = await loadSiteMasterBytes(fileName, (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.masterVersion)
       }
       step = 'membaca file PSD'
       const result = readPsdLayers(buffer)
@@ -872,6 +877,7 @@ export function Template() {
           layers: mapped,
           photoBounds: { x: box.x, y: box.y, width: box.width, height: box.height },
           fileName,
+          masterVersion: opts?.masterVersion ?? (base.photopea?.fileName === fileName ? base.photopea.masterVersion : undefined),
         },
         // §B10: desain hasil upload dicatat di layoutConfig.customDesigns
         // (beserta mapping-nya) — itulah yang membuat desain muncul di
@@ -879,7 +885,7 @@ export function Template() {
         layoutConfig: {
           ...base.layoutConfig, photoBox: box, designId: design.id,
           ...(design.custom
-            ? { customDesigns: [...(base.layoutConfig.customDesigns ?? []).filter((c) => c.id !== design.id), { id: design.id, name: design.name, file: design.file, mapping: mapped, disabledTokens: opts?.disabledTokensOverride ?? (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.disabledTokens ?? disabledTokensForDesign(design) }] }
+            ? { customDesigns: [...(base.layoutConfig.customDesigns ?? []).filter((c) => c.id !== design.id), { id: design.id, name: design.name, file: design.file, mapping: mapped, disabledTokens: opts?.disabledTokensOverride ?? (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.disabledTokens ?? disabledTokensForDesign(design), masterVersion: opts?.masterVersion ?? (base.layoutConfig.customDesigns ?? []).find((c) => c.id === design.id)?.masterVersion }] }
             : {}),
         },
         updatedAt: new Date().toISOString(),
@@ -1165,13 +1171,13 @@ export function Template() {
   // dengan panel Pengaturan, sekali per desain+file, gagal = tile inisial.
   useEffect(() => {
     let alive = true
-    const targets = allDesigns.filter((d) => d.custom && d.file && !(d.id in designThumbs))
+    const targets = allDesigns.filter((d) => d.custom && d.file && !(`${d.id}@${d.masterVersion ?? ''}` in designThumbs))
     if (!targets.length) return
     void (async () => {
       for (const design of targets) {
         if (!alive) return
         try {
-          const bytes = await loadMasterBytes(bundledAssetKeyForFile(design.file), design.file)
+          const bytes = await loadMasterBytes(draft.photopea?.fileName === design.file && draft.photopea?.masterVersion === design.masterVersion && draft.photopea?.assetKey ? draft.photopea.assetKey : bundledAssetKeyForFile(design.file), design.file, design.masterVersion)
           const mappingDesain = design.mapping ?? {}
           const sample: Record<string, string> = {
             nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
@@ -1191,9 +1197,9 @@ export function Template() {
             .filter(([token]) => token === 'foto' || token.startsWith('foto_'))
             .map(([, layer]) => ({ layerName: layer, dataUrl: SAMPLE_PHOTO }))
           const png = await renderPsdPng(bytes.slice(0), values, photos, { disabledLayers })
-          if (alive) setDesignThumbs((prev) => ({ ...prev, [design.id]: png }))
+          if (alive) setDesignThumbs((prev) => ({ ...prev, [`${design.id}@${design.masterVersion ?? ''}`]: png }))
         } catch {
-          if (alive) setDesignThumbs((prev) => ({ ...prev, [design.id]: '' }))
+          if (alive) setDesignThumbs((prev) => ({ ...prev, [`${design.id}@${design.masterVersion ?? ''}`]: '' }))
         }
       }
     })()
@@ -1236,7 +1242,7 @@ export function Template() {
     const design = pengaturanDesign
     void (async () => {
       try {
-        const bytes = await loadMasterBytes(bundledAssetKeyForFile(design.file), design.file)
+        const bytes = await loadMasterBytes(bundledAssetKeyForFile(design.file), design.file, design.masterVersion)
         const mappingDesain = design.mapping ?? {}
         const sample: Record<string, string> = {
           nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
@@ -1569,7 +1575,7 @@ export function Template() {
             const isActive = d.id === activeDesign?.id
             const hidden = !!d.custom && (draft.layoutConfig?.hiddenDesigns?.includes(d.id) ?? false)
             const label = designLabelFor(d, draft.layoutConfig)
-            const thumb = designThumbs[d.id]
+            const thumb = designThumbs[`${d.id}@${d.masterVersion ?? ''}`]
             return (
               <div key={d.id} className={isActive
                 ? 'rounded-xl border-2 border-emerald-200 bg-emerald-50/60 p-3'

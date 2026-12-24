@@ -26,7 +26,7 @@ const loadCustomMasterBytes = async (template: EventTemplate): Promise<ArrayBuff
     const url = await resolveArtwork(key)
     if (url) return (await fetch(url)).arrayBuffer()
   }
-  return loadSiteMasterBytes(design.file)
+  return loadSiteMasterBytes(design.file, design.masterVersion)
 }
 
 /** Render PNG dari master PSD desain upload. Pemetaan token→layer:

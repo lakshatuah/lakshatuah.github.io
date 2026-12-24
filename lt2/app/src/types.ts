@@ -176,6 +176,10 @@ export interface CustomDesign {
    *  hidup, kecuali desain frame hijau Candid (biaya_daftar mati secara
    *  default — lihat disabledTokensForDesign di masterPsd.ts). */
   disabledTokens?: string[]
+  /** Versi isi master (hash byte PSD saat simpan/upload). URL master
+   *  memakai ?v=<versi> supaya cache tidak menyajikan master lama
+   *  sesudah edit disimpan di tempat (file sama, isi baru). */
+  masterVersion?: string
 }
 
 export interface PhotopeaTemplate {
@@ -184,6 +188,8 @@ export interface PhotopeaTemplate {
   layers: Record<string, string>
   photoBounds?: { x: number; y: number; width: number; height: number }
   fileName?: string
+  /** Versi isi master yang byte lokalnya disimpan di assetKey ini. */
+  masterVersion?: string
 }
 
 export interface EventTemplate {

@@ -82,6 +82,8 @@ export interface TemplateDesign {
   mapping?: Record<string, string>
   /** Token teks mati (saklar Template Designer) — lihat CustomDesign. */
   disabledTokens?: string[]
+  /** Versi isi master (hash) — URL ?v= anti cache lama. */
+  masterVersion?: string
 }
 
 /** Token teks yang punya saklar hidup/mati di Template Designer.
@@ -113,7 +115,7 @@ export const disabledTokensForDesign = (
  *  Diurutkan setelah desain bawaan resmi — picker menampilkan resmi dulu. */
 export const customDesignsForType = (layoutConfig?: { customDesigns?: CustomDesign[] }): TemplateDesign[] =>
   (layoutConfig?.customDesigns ?? []).map((c) => ({
-    id: c.id, name: c.name, file: c.file, custom: true, engine: 'master' as const, mapping: c.mapping, disabledTokens: c.disabledTokens,
+    id: c.id, name: c.name, file: c.file, custom: true, engine: 'master' as const, mapping: c.mapping, disabledTokens: c.disabledTokens, masterVersion: c.masterVersion,
   }))
 
 /** true bila desain hasil upload master PSD (bukan bawaan resmi). */
@@ -277,11 +279,22 @@ export const bundledFileFromKey = (key?: string): string | undefined =>
   isBundledAssetKey(key) ? key.slice(BUNDLED_ASSET_KEY_PREFIX.length) : undefined
 
 /** URL berkas master upload di situs (public/templates/<file>). */
-export const siteMasterUrl = (fileName: string): string => `${baseUrl()}templates/${fileName}`
+export const siteMasterUrl = (fileName: string, masterVersion?: string): string =>
+  `${baseUrl()}templates/${fileName}${masterVersion ? `?v=${encodeURIComponent(masterVersion)}` : ''}`
+
+/** Kunci cache byte master: file sama isi baru = kunci beda. */
+export const masterBytesCacheKey = (masterKey: string, masterVersion?: string): string =>
+  masterVersion ? `${masterKey}@${masterVersion}` : masterKey
+
+/** Versi isi dari byte PSD (SHA-256, 16 hex pertama). */
+export const masterVersionOfBytes = async (bytes: ArrayBuffer): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16)
+}
 
 /** Unduh byte master PSD (hasil upload Owner) dari situs itu sendiri. */
-export function loadSiteMasterBytes(fileName: string): Promise<ArrayBuffer> {
-  return fetch(siteMasterUrl(fileName)).then((res) => {
+export function loadSiteMasterBytes(fileName: string, masterVersion?: string): Promise<ArrayBuffer> {
+  return fetch(siteMasterUrl(fileName, masterVersion), masterVersion ? undefined : { cache: 'no-cache' }).then((res) => {
     if (!res.ok) throw new Error(`Master ${fileName} tidak dapat dimuat dari situs (${res.status}).`);
     return res.arrayBuffer();
   });

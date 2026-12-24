@@ -9,7 +9,7 @@
  * berjalan dalam mode lokal (localStorage) seperti biasa — file ini tidak
  * dipakai sama sekali. Token API (`VITE_GAS_API_TOKEN`) ikut terbawa ke
  * bundle frontend publik dan BISA dilihat lewat DevTools; token ini bukan
- * kata sandi — aksi sensitif tetap butuh sesi staf (`staffLogin`, 24 jam).
+ * kata sandi — aksi sensitif tetap butuh sesi staf (`staffLogin`, 30 hari).
  */
 
 import type { FontEntry } from './fonts'
@@ -96,7 +96,7 @@ export const unwrapGasResponse = <T>(json: unknown): T => {
   return json as T
 }
 
-// --- Sesi staf GAS (token dari staffLogin, berlaku 24 jam) ---
+// --- Sesi staf GAS (token dari staffLogin, berlaku 30 hari) ---
 // Masa kedaluwarsa dicatat di localStorage berdampingan dengan token
 // (MA-3: RequireStaff menolak sesi kedaluwarsa tanpa menunggu server).
 let sessionMemory: string | null = null
@@ -105,13 +105,16 @@ const GAS_SESSION_EXPIRY_KEY = 'laksha-gas-session-expires-at'
 export const getGasSession = (): string | null => {
   if (sessionMemory) return sessionMemory
   try {
-    // Sesi hanya di sessionStorage (per tab/sesi browser), bukan
-    // localStorage persisten — token staf tidak tertinggal di
-    // perangkat bersama sesudah browser ditutup. Sisa localStorage
-    // lama dibersihkan.
-    localStorage.removeItem(GAS_SESSION_KEY)
-    localStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
-    sessionMemory = sessionStorage.getItem(GAS_SESSION_KEY)
+    // Sesi awet di localStorage (keputusan user 2026-12-25: tiap buka
+    // jangan suruh login lagi). Token sesi backend 30 hari, bukan
+    // password; logout/kedaluwarsa membersihkannya. Migrasi sisa
+    // sessionStorage lama sekali jalan.
+    sessionMemory = localStorage.getItem(GAS_SESSION_KEY) || sessionStorage.getItem(GAS_SESSION_KEY)
+    if (sessionMemory && !localStorage.getItem(GAS_SESSION_KEY)) {
+      localStorage.setItem(GAS_SESSION_KEY, sessionMemory)
+      const exp = sessionStorage.getItem(GAS_SESSION_EXPIRY_KEY)
+      if (exp) localStorage.setItem(GAS_SESSION_EXPIRY_KEY, exp)
+    }
   } catch {
     sessionMemory = null
   }
@@ -121,7 +124,7 @@ export const getGasSession = (): string | null => {
 /** Masa kedaluwarsa token GAS (ISO) — null bila tidak tercatat. */
 export const getGasSessionExpiry = (): string | null => {
   try {
-    return sessionStorage.getItem(GAS_SESSION_EXPIRY_KEY)
+    return localStorage.getItem(GAS_SESSION_EXPIRY_KEY) || sessionStorage.getItem(GAS_SESSION_EXPIRY_KEY)
   } catch {
     return null
   }
@@ -139,12 +142,12 @@ export const isGasSessionValid = (): boolean => {
 export const setGasSession = (token: string | null, expiresAt?: string | null): void => {
   sessionMemory = token
   try {
-    if (token) sessionStorage.setItem(GAS_SESSION_KEY, token)
-    else sessionStorage.removeItem(GAS_SESSION_KEY)
-    if (expiresAt) sessionStorage.setItem(GAS_SESSION_EXPIRY_KEY, expiresAt)
-    else if (!token) sessionStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
-    localStorage.removeItem(GAS_SESSION_KEY)
-    localStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
+    if (token) localStorage.setItem(GAS_SESSION_KEY, token)
+    else localStorage.removeItem(GAS_SESSION_KEY)
+    if (expiresAt) localStorage.setItem(GAS_SESSION_EXPIRY_KEY, expiresAt)
+    else if (!token) localStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
+    sessionStorage.removeItem(GAS_SESSION_KEY)
+    sessionStorage.removeItem(GAS_SESSION_EXPIRY_KEY)
   } catch {
     // Penyimpanan tidak tersedia — sesi hanya di memori.
   }
@@ -200,7 +203,17 @@ export async function gas<T>(
   } catch {
     throw new GasError('Backend mengembalikan respons yang bukan JSON.')
   }
-  return unwrapGasResponse<T>(json)
+  const out = unwrapGasResponse<T>(json)
+  // Refresh diam-diam: sesi yang berhasil dipakai diperpanjang lokal
+  // 30 hari (backend menggeser masa berlakunya juga) — buka lagi
+  // webapp tidak minta login selama sesi aktif dipakai.
+  if (session) {
+    const exp = getGasSessionExpiry()
+    if (!exp || new Date(exp).getTime() - Date.now() < 15 * 24 * 3600 * 1000) {
+      setGasSession(session, new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString())
+    }
+  }
+  return out
 }
 
 // --- Foto: resize + kompres di browser sebelum diunggah (wajib per SETUP.md) ---

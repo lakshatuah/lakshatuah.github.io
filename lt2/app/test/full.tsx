@@ -41,7 +41,7 @@ import {
   totalPrizeCash, prizeCashBreakdown, parseStatusQuery, parseEnabledCategories, enabledCategoriesOf, adjustAgeText, prizeSlotCount, prizeCategories, prizeDetailLine, prizeDisplayTitle, prizePublicLabel, formatDateTimeWib, registrationAgeError, birthDateBoundsForEvent, wibDateInputValue, wibDateToIso,
 } from '../src/lib/utils'
 import { sha256Hex, randomRecoveryCode, hashRecoveryCode, randomSalt, hashPassword, verifyPassword } from '../src/lib/hash'
-import { buildGasPayload, clearGasSession, computeResizeDimensions, dataUrlToBase64, gas, gasCreateStaffUser, gasSetStaffPassword, gasUploadMaster, isGasEnabled, isInstagramPostUrl, normalizePostUrl, setGasSession, unwrapGasResponse, GasError, uploadPhotoToGas, validateTestimonialMediaFile, GAS_REQUEST_TIMEOUT_MS, GAS_UPLOAD_TIMEOUT_MS } from '../src/lib/gas'
+import { buildGasPayload, clearGasSession, computeResizeDimensions, dataUrlToBase64, gas, gasCreateStaffUser, gasSetStaffPassword, gasUploadMaster, isGasEnabled, isInstagramPostUrl, normalizePostUrl, setGasSession, getGasSession, isGasSessionValid, unwrapGasResponse, GasError, uploadPhotoToGas, validateTestimonialMediaFile, GAS_REQUEST_TIMEOUT_MS, GAS_UPLOAD_TIMEOUT_MS } from '../src/lib/gas'
 import { applyGasHydration, applyServerPhotoIds, buildPackageIdMap, buildReversePackageIdMap, catalogPackageCode, dedupeFaqItems, eventCouponToGasRow, loadGasState, mapGasCouponToLocal, mapGasPrizeToLocal, mapGasRegistrationToLocal, mapGasTemplateToLocal, mapGasTestimonialToLocal, mapGasWinnerListItemToLocal, mapGasWinnerToLocal, mapGasEventToLocal, eventToGasRow, publicFaqItemsForEvent, registerGasRegistrationId, resolveGasRegistrationId, testimonialToGasRow } from '../src/lib/gasMap'
 import { clearPhotoCache, fetchPhotoDataUrl, fetchPhotoDataUrlTimed, fetchTestimonialMediaDataUrl, PHOTO_LOAD_TIMEOUT_MS, PHOTO_MAX_CONCURRENT, PHOTO_CACHE_TTL_MS, planPhotoCacheEviction, resetPhotoMemoryCache, setPhotoCacheBackendForTest } from '../src/lib/gasPhoto'
 import { scheduleHeavyChunkPrefetch, shouldPrefetchHeavyChunks } from '../src/lib/prefetch'
@@ -93,7 +93,7 @@ import { bannerInputFromRow } from '../src/lib/protoEngine/generateBanner'
 import { layerLabel, moveUnit, canMoveUnit, sanitizeOrder, mergeOrder, reorderStack, unitObjs } from '../src/lib/protoEngine/layerModel'
 import { loadMasterPsd, renderPsdPng, renderPsdPngFromParsed, renderPsdPngFromParsedDetailed, generatePsd, readPsdLayers, mostCommonColor, psdFontStack, psdColorCss, isSubstitutedPsdFont, isBundledPsdFont, ensurePsdFonts, PSD_FONT_FILES, findFullCanvasBackgroundLayer, parseArcDef, computeArcLetters, findClipLayer, splitTextLines, reflowTextValue, adaptNomorPesertaValue, adaptLabelValue, anchorsFromInkBands, measureLayerTextInkBands, temaPreviewLines } from '../src/lib/psdEngine'
 import { BUILTIN_FONT_FILES, detectStyleFromFileName, detectVariableFont, detectWeightFromFileName, fontFamilyError, fontFileNameFor, fontPagesUrl, fontStackFor, countFontFamilies, fontUsageByFamily, formatFontBytes, genericFallbackForFamily, normalizeFamilyName, registryFamilies, resolveRegistryFamily, suggestFamilyName, validateFontFile } from '../src/lib/fonts'
-import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, disabledTokensForDesign, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType } from '../src/assets/masterPsd'
+import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, bundledFileFromKey, customDesignIdFromName, defaultMappingForLayers, designEngine, disabledTokensForDesign, isBundledAssetKey, isCustomDesign, TEMPLATE_DESIGNS, designsForType, defaultDesignForType, designById, designForTemplate, designLabelFor, designBadgeLabel, visibleDesignsForType, siteMasterUrl, masterBytesCacheKey } from '../src/assets/masterPsd'
 import { makeDefaultPreset, DEFAULT_ENABLED_CATEGORIES } from '../src/lib/defaultPreset'
 import { normalizePaymentMethodType, paymentMethodTypeLabel } from '../src/lib/paymentMethod'
 import { costItemToGasRow, mapGasCostItemToLocal, mapGasPaymentMethodToLocal } from '../src/lib/gasMap'
@@ -8248,7 +8248,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v136'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v137'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8934,12 +8934,12 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v136'), 'CACHE sw.js belum naik ke v136')
+  assert.ok(sw.includes('laksha-tuah-v137'), 'CACHE sw.js belum naik ke v137')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
   assert.ok(sw.includes('/fonts/'), 'sw.js tidak punya cabang khusus font (/fonts/)')
-  assert.ok(sw.includes('Stale-while-revalidate (percepatan Edit'), 'cabang SWR font/PSD hilang')
+  assert.ok(sw.includes('Stale-while-revalidate (percepatan Edit'), 'cabang SWR font hilang')
   // Percepatan muat: precache JS/CSS entry dari manifest build +
   // navigasi stale-while-revalidate.
   assert.ok(sw.includes('precache-manifest.json'), 'sw.js tidak precache aset entry dari manifest build')
@@ -8953,7 +8953,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v136')
+  assert.equal(APP_VERSION, 'v137')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8976,21 +8976,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v136'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v137'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v136') && sw.includes('bridge.js?v=v136'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v137') && sw.includes('bridge.js?v=v137'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v136'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v137'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v136'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v137'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -11607,16 +11607,16 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
   cancel()
 })
 
-test('percepat-2: sw.js artwork resmi cache-first, master upload PSD SWR, versi naik', () => {
+test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v136'), 'CACHE sw.js belum naik ke v136')
+  assert.ok(sw.includes('laksha-tuah-v137'), 'CACHE sw.js belum naik ke v137')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
   const protoIdx = sw.indexOf("'/templates/resmi/'")
   const protoBranch = sw.slice(protoIdx, protoIdx + 600)
   assert.ok(protoBranch.indexOf('caches.match') >= 0 && protoBranch.indexOf('caches.match') < protoBranch.indexOf('fetch('), 'artwork resmi harus cache-first (match dulu, fetch hanya bila kosong)')
-  assert.ok(sw.includes("endsWith('.psd')"), 'master PSD harus tetap cabang khusus SWR')
+  assert.ok(sw.includes("endsWith('.psd')"), 'master PSD harus tetap cabang khusus')
 })
 
 test('percepat-2: slide Beranda terkompres (total < 400 KB)', () => {
@@ -13209,4 +13209,27 @@ test('override fallback basi sembuh, pilihan sadar menang (2026-12-24 v129)', ()
   assert.ok(craft.includes('_fontOverrideSadar'), 'heal tidak membedakan override sadar vs basi')
   const tpl = readSrc('src/features/owner/Template.tsx')
   assert.ok(tpl.includes('fontIntent[layerName] = Date.now()'), 'panel Font tulisan tidak mencatat penanda sadar')
+})
+
+test('edit simpan di tempat awet: master berversi isi (2026-12-25 v137)', () => {
+  assert.ok(siteMasterUrl('frame.psd', 'abc123').endsWith('templates/frame.psd?v=abc123'), 'URL master tidak berversi isi')
+  assert.ok(siteMasterUrl('frame.psd').endsWith('templates/frame.psd'), 'URL tanpa versi berubah bentuk')
+  assert.notEqual(masterBytesCacheKey('bundled:frame.psd', 'v1'), masterBytesCacheKey('bundled:frame.psd', 'v2'), 'kunci cache byte tidak beda per versi isi')
+  const sw = readSrc('public/sw.js')
+  assert.ok(sw.includes("url.searchParams.has('v')"), 'SW tidak membedakan master berversi')
+  assert.ok(sw.includes('network-first — edit simpan-di-tempat'), 'SW PSD tanpa versi bukan network-first')
+  const tpl = readSrc('src/features/owner/Template.tsx')
+  assert.ok(tpl.includes('masterVersionOfBytes(psdBytes'), 'simpan edit tidak menghitung versi isi')
+  assert.ok(tpl.includes('lupakanMasterBytesCache(res.design.file)'), 'cache byte lama tidak dilupakan sesudah simpan')
+})
+
+test('sesi login awet di localStorage (2026-12-25 v137)', () => {
+  const gasSrc = readSrc('src/lib/gas.ts')
+  assert.ok(gasSrc.includes('localStorage.setItem(GAS_SESSION_KEY, token)'), 'sesi tidak disimpan persisten')
+  assert.equal(gasSrc.includes('sessionStorage.setItem(GAS_SESSION_KEY'), false, 'sesi masih hanya sessionStorage (hilang tutup tab)')
+  setGasSession('SES-AWET', new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString())
+  assert.equal(getGasSession(), 'SES-AWET')
+  assert.equal(isGasSessionValid(), true)
+  clearGasSession()
+  assert.equal(getGasSession(), null)
 })
