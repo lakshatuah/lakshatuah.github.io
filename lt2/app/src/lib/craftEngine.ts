@@ -195,7 +195,7 @@ export const craftIframeUrl = (): string => {
   } catch {
     // Bukan lingkungan Vite — pakai root.
   }
-  return `${base}craft/v1/index.html?embed=1`
+  return `${base}craft/v1/index.html?embed=1&v=v131`
 }
 
 /**

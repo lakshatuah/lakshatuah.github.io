@@ -42,13 +42,20 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [fontWarning, setFontWarning] = useState<string[]>([])
-  const [diag, setDiag] = useState<{ temaFont: string; temaPsdFont: string } | null>(null)
+  const [diag, setDiag] = useState<{ temaFont: string; temaPsdFont: string; bridgeVersion?: string } | null>(null)
+  const [diagTimeout, setDiagTimeout] = useState(false)
+  const [iframeKey, setIframeKey] = useState(0)
+  const iframeReloadedRef = useRef(false)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const requestIdRef = useRef('')
   const payloadRef = useRef<TemplateEditorPayload | null>(null)
   const childReadyRef = useRef(false)
   const loadSentRef = useRef(false)
   const latestRef = useRef({ loadPsd, onSavePsd, title })
+  const lockedRef = useRef(true)
+  const fullRef = useRef(false)
+  lockedRef.current = locked
+  fullRef.current = full
   latestRef.current = { loadPsd, onSavePsd, title }
 
   const sendLoad = () => {
@@ -88,6 +95,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     setError(null)
     setFontWarning([])
     setDiag(null)
+    setDiagTimeout(false)
     void latestRef.current.loadPsd().then((payload) => {
       if (cancelled) return
       payloadRef.current = payload
@@ -103,8 +111,21 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!isCraftMessageFrom(event, iframeRef.current?.contentWindow)) return
-      const data = event.data as { type?: string; requestId?: string; psdBytes?: ArrayBuffer; message?: string; fonts?: string[]; temaFont?: string; temaPsdFont?: string }
+      const data = event.data as { type?: string; requestId?: string; psdBytes?: ArrayBuffer; message?: string; fonts?: string[]; temaFont?: string; temaPsdFont?: string; bridgeVersion?: string }
       if (data.type === 'laksha:ready') {
+        if (data.bridgeVersion !== APP_VERSION && !iframeReloadedRef.current) {
+          iframeReloadedRef.current = true
+          const boleh = lockedRef.current && !fullRef.current
+            ? true
+            : window.confirm('Editor versi lama terdeteksi. Muat ulang editor sekarang? Edit yang belum disimpan bisa hilang.')
+          if (boleh) {
+            childReadyRef.current = false
+            loadSentRef.current = false
+            setDiag(null)
+            setIframeKey((k) => k + 1)
+            return
+          }
+        }
         childReadyRef.current = true
         sendLoadRef.current()
         return
@@ -116,7 +137,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       if (data.type === 'laksha:fontWarning' && Array.isArray(data.fonts)) {
         setFontWarning(data.fonts.filter((f) => typeof f === 'string' && f))
       }
-      if (data.type === 'laksha:diag') setDiag({ temaFont: data.temaFont ?? '', temaPsdFont: data.temaPsdFont ?? '' })
+      if (data.type === 'laksha:diag') { setDiag({ temaFont: data.temaFont ?? '', temaPsdFont: data.temaPsdFont ?? '', bridgeVersion: data.bridgeVersion }); setDiagTimeout(false) }
       if (data.type === 'laksha:close') setFull(false)
       if (data.type === 'laksha:error') {
         setError(data.message || 'Mini editor mengalami kesalahan.')
@@ -135,6 +156,19 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
+
+  useEffect(() => {
+    if (phase !== 'ready' || diag) return
+    const ping = () => {
+      const target = iframeRef.current?.contentWindow
+      const origin = craftExpectedOrigin()
+      if (target && origin) target.postMessage({ type: 'laksha:ping', requestId: requestIdRef.current }, origin)
+    }
+    ping()
+    const t1 = window.setTimeout(() => setDiagTimeout(true), 4000)
+    const iv = window.setInterval(ping, 3000)
+    return () => { window.clearTimeout(t1); window.clearInterval(iv) }
+  }, [phase, diag, iframeKey])
 
   return (
     <div data-laksha-busy={!locked || full ? '1' : undefined} className={full
@@ -172,7 +206,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       </div>
       {/* Penanda diagnostik: versi + font tema terpakai, supaya keadaan HP terlihat dari screenshot. */}
       <p data-testid="mini-editor-diag" className="bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-500">
-        Versi {APP_VERSION} · Tema: {diag?.temaFont || '…'}
+        Versi {APP_VERSION} · Editor {diag?.bridgeVersion || '…'} · Tema: {diag?.temaFont || (diagTimeout ? 'belum terbaca' : '…')}
         {diag && diag.temaPsdFont && diag.temaFont && !diag.temaPsdFont.startsWith(diag.temaFont.replace(/\s+/g, '')) ? ` (desain: ${diag.temaPsdFont})` : ''}
       </p>
       {error && (
@@ -186,6 +220,7 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd }: {
       )}
       <div className={full ? 'relative min-h-0 w-full flex-1' : 'relative h-[540px] w-full'}>
         <iframe
+          key={iframeKey}
           ref={iframeRef}
           src={craftIframeUrl()}
           title={`Mini editor template — ${title}`}
