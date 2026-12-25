@@ -27,10 +27,74 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122001
-export const WEBAPP_VERSION_LABEL = 'Webapp 20 Des 2026'
+export const WEBAPP_REVISION = 2026122501
+export const WEBAPP_VERSION_LABEL = 'Webapp 25 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-25-beranda-galeri-bersih",
+    "date": "2026-12-25",
+    "scope": "webapp",
+    "version": "Webapp 25 Des 2026",
+    "title": "Beranda lebih jelas untuk pendaftar baru, galeri dibersihkan",
+    "items": [
+      "Galeri dibersihkan dari data uji, jadi yang tampil hanya peserta asli. Halaman Pemenang dan Testimoni disembunyikan dari publik selama masih kosong dan muncul sendiri begitu ada isinya.",
+      "Pengunjung yang membuka situs selalu mendarat di Beranda publik, bukan halaman login. Menu Admin dan nomor versi tidak lagi tampil di menu publik; staf tetap masuk lewat tombol Masuk.",
+      "Tulisan Beranda kini konsisten: tema Sadar Kamera, terbuka untuk Baby (0–2,5 tahun) dan Kids (2,6–sebelum 14 tahun), dan kategori Open diberi tanda tidak dibuka pada event ini.",
+      "Harga mulai dan cara bayar tampil di layar pertama Beranda (mulai Rp20.000, bayar QRIS/DANA/BNI, mengikuti data paket), lengkap dengan keterangan verifikasi pembayaran dan akibat bila pembayaran atau foto ditolak.",
+      "FAQ ditambah: amanah dan bukti hadiah, refund, pengumuman pemenang, hak pakai foto anak, dan lama verifikasi. Form daftar kini ada penjelasan privasi data anak, dan kontak WhatsApp/Instagram lebih mudah ditemukan."
+    ]
+  },
+  {
+    "id": "webapp-2026-12-25-aset-folder-generate",
+    "date": "2026-12-25",
+    "scope": "webapp",
+    "version": "Webapp 25 Des 2026",
+    "title": "Aset semua jenis rapi per folder, generate selalu bisa jalan",
+    "items": [
+      "Aset Pemenang dan Semua Jenis kini tampilannya sama seperti Frame Peserta: daftar folder rapi, cari dan filter, tombol utama per folder, aksi ZIP dan grid masuk menu titik tiga, keadaan kosong bersih.",
+      "Tombol generate selalu bisa dipakai: pekerjaan lama yang macet sembuh sendiri, proses berjalan dengan antrean, indikator kemajuan, dan tombol batal.",
+      "Thumbnail kartu foto Aset kotak rapi dan tombolnya tidak terpotong di layar HP."
+    ]
+  },
+  {
+    "id": "webapp-2026-12-24-template-designer-bersih",
+    "date": "2026-12-24",
+    "scope": "webapp",
+    "version": "Webapp 24 Des 2026",
+    "title": "Template Designer dibersihkan, edit desain tersimpan di template yang sama",
+    "items": [
+      "Template Designer Owner kini inti saja: Tambah Template, pratinjau-editor desain aktif, dan daftar desain dengan Pakai/Edit/Pengaturan; sisanya masuk menu titik tiga.",
+      "Mengedit desain aktif lalu Simpan kini tersimpan di template yang sama, bukan jadi template baru, dan hasil ubahannya langsung dipakai generate massal. Simpanan awet, tidak tertimpa salinan lama di perangkat.",
+      "Editor mini tampil fullscreen rapi, pad geser posisi hanya ada di menu Posisi, dan panel pengaturan melayang tanpa mengecilkan kanvas.",
+      "Sesi login staf persisten 30 hari dan diperbarui diam-diam, jadi tidak perlu masuk berulang-ulang di HP yang sama."
+    ]
+  },
+  {
+    "id": "webapp-2026-12-24-auto-update-font-editor",
+    "date": "2026-12-24",
+    "scope": "webapp",
+    "version": "Webapp 24 Des 2026",
+    "title": "Aplikasi memperbarui diri tanpa nyangkut, font tema editor tampil benar",
+    "items": [
+      "Versi baru aplikasi kini terpasang otomatis dengan benar: aplikasi mengecek update berkala dan saat dibuka lagi, memuat ulang sendiri sekali per update, dan menunda dengan pemberitahuan bila editor, generate, atau form sedang dipakai. Indikator Versi tampil di menu.",
+      "Font tema pada editor mini kini tampil dengan font aslinya (mis. Yellowtail pada frame hijau Candid), termasuk sesudah font tiba terlambat karena jaringan lambat, dan ada peringatan bila font desain tidak tersedia.",
+      "Tombol muat ulang editor kini benar-benar mengganti editor lama dengan yang baru."
+    ]
+  },
+  {
+    "id": "webapp-2026-12-24-frame-hijau-template-editable",
+    "date": "2026-12-24",
+    "scope": "webapp",
+    "version": "Webapp 24 Des 2026",
+    "title": "Frame hijau Candid jadi master editable, Tambah Template satu tombol",
+    "items": [
+      "Frame peserta hijau Candid kini master PSD editable yang terpasang resmi: foto peserta, tema, tagline, biaya, nama, usia, domisili, dan nomor peserta berkode kategori (001-K/001-B/001-O) terisi otomatis saat generate.",
+      "Tambah Template kini mudah: satu tombol untuk unggah desain sendiri, font dicek dua jalur tanpa penggantian diam-diam, nama sama menimpa desain lama, dan cara lama yang membingungkan dibuang.",
+      "Setiap desain punya Pengaturan sendiri: nilai seperti biaya bisa Berubah otomatis mengikuti data atau Tetap sesuai tulisan desain, diatur dengan bahasa biasa.",
+      "Di editor ada Pilih desain dan pad geser posisi, pratinjau memakai foto peserta dari Aset, dan Admin bisa Generate ulang paksa per peserta atau massal sesudah mengganti template."
+    ]
+  },
   {
     id: "webapp-2026-12-20-template-resmi",
     date: "2026-12-20",
