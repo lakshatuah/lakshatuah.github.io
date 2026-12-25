@@ -4,6 +4,7 @@ import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, Info
 import { handleImgError } from '../features/public/imgFallback'
 import { useLocation } from 'react-router-dom'
 import { parseDeepLink, tabAwalDariUrl } from '../lib/deepLink'
+import { ZoomableImage } from './ZoomableImage'
 
 /** Deep-link fokus: scroll ke elemen `data-fokus="<id>"` lalu sorot
  *  sebentar (ring emas) supaya mata langsung ketemu tempatnya. */
@@ -487,9 +488,8 @@ export const StatCard = ({ label, value, sub, icon, animate = false }: { label: 
 
 export interface LightboxImage { src: string; alt: string; caption?: string }
 
-/** Penampil foto layar penuh: geser / panah / keyboard, dengan penghitung posisi. */
+/** Penampil foto layar penuh: cubit/ketuk dua kali untuk zoom, geser / panah / keyboard antar foto, dengan penghitung posisi. */
 export function Lightbox({ images, index, onClose, onIndex }: { images: LightboxImage[]; index: number | null; onClose: () => void; onIndex: (i: number) => void }) {
-  const touchX = useRef<number | null>(null)
   const count = images.length
   const go = useCallback((dir: number) => {
     if (index === null || count === 0) return
@@ -519,13 +519,6 @@ export function Lightbox({ images, index, onClose, onIndex }: { images: Lightbox
       className="animate-fade fixed inset-0 z-[100] flex flex-col bg-slate-950/95 backdrop-blur-sm"
       role="dialog" aria-modal="true" aria-label="Pratinjau foto"
       onClick={onClose}
-      onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? null }}
-      onTouchEnd={(e) => {
-        if (touchX.current === null) return
-        const dx = (e.changedTouches[0]?.clientX ?? touchX.current) - touchX.current
-        if (Math.abs(dx) > 48) go(dx < 0 ? 1 : -1)
-        touchX.current = null
-      }}
     >
       <div className="flex items-center justify-between px-4 pb-[env(safe-area-inset-top,0px)] pt-4 text-white">
         <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">{Math.min(index, count - 1) + 1} / {count}</span>
@@ -533,7 +526,7 @@ export function Lightbox({ images, index, onClose, onIndex }: { images: Lightbox
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center px-2 pb-2" onClick={(e) => e.stopPropagation()}>
         {/* m8: foto gagal muat di Lightbox menampilkan placeholder, bukan rusak. */}
-        <img key={current.src} src={current.src} alt={current.alt} onError={handleImgError} className="animate-zoom max-h-full max-w-full rounded-xl object-contain shadow-2xl" />
+        <ZoomableImage key={current.src} src={current.src} alt={current.alt} resetKey={`${index}-${current.src}`} onSwipe={go} onError={handleImgError} />
         {count > 1 && (
           <>
             <button onClick={() => go(-1)} aria-label="Foto sebelumnya" className="app-press absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/25"><ChevronLeft size={20} /></button>

@@ -23,6 +23,7 @@ interface ZoomableImageProps {
   resetKey: string | number
   /** Swipe horizontal saat zoom 1x: -1 foto sebelumnya, 1 foto berikutnya. */
   onSwipe?: (arah: -1 | 1) => void
+  onError?: React.ReactEventHandler<HTMLImageElement>
 }
 
 /**
@@ -33,7 +34,7 @@ interface ZoomableImageProps {
  * Saat zoom 1x seret horizontal tetap swipe antar foto; saat zoom >1
  * seret menggeser foto, tidak berpindah foto.
  */
-export function ZoomableImage({ src, alt, resetKey, onSwipe }: ZoomableImageProps) {
+export function ZoomableImage({ src, alt, resetKey, onSwipe, onError }: ZoomableImageProps) {
   const [zoom, setZoom] = useState<ZoomState>(RESET)
   const boxRef = useRef<HTMLDivElement | null>(null)
   const zoomRef = useRef(zoom)
@@ -211,6 +212,7 @@ export function ZoomableImage({ src, alt, resetKey, onSwipe }: ZoomableImageProp
         src={src}
         alt={alt}
         draggable={false}
+        onError={onError}
         className="max-h-full max-w-full select-none rounded-xl object-contain"
         style={{
           transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`,
