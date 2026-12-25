@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Award, Download, Folder, Grid3X3, Loader2, Sparkles, Sticker } from 'lucide-react'
+import { Award, ChevronRight, Download, Folder, Grid3X3, Loader2, MoreVertical, Pencil, Search, Sticker, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Button, Card, SectionTitle, Select } from '../../components/ui'
+import { Button, Card, EmptyState, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { GeneratedResults } from '../../components/GeneratedResults'
+import { GeneratedThumb } from '../../components/GeneratedThumb'
+import { PhotoImg } from '../../components/PhotoImg'
+import { PhotoPreview } from '../../components/PhotoPreview'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
-import { downloadDataUrl, getEvent, isApprovedStatus, padNumber } from '../../lib/utils'
+import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus, padNumber } from '../../lib/utils'
 import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate, renderGrid20Detailed, renderTemplateDetailed, withDpi } from '../../lib/canvasEngine'
 import { designEngine, designForTemplate } from '../../assets/masterPsd'
 import { isAwardType, type AwardType } from '../../lib/protoEngine/awardDesign'
@@ -28,6 +31,11 @@ export function AsetPemenang() {
   const [busy, setBusy] = useState('')
   const [summary, setSummary] = useState('')
   const [editingDesign, setEditingDesign] = useState<GeneratedDesign | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('ALL')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ winnerId: string; index: number } | null>(null)
   const event = getEvent(state.events, eventId)
   const winners = state.winners.filter((w) => w.eventId === eventId)
   // Auto-generate: poster yang dibuat otomatis saat pemenang diterbitkan
@@ -254,6 +262,17 @@ export function AsetPemenang() {
     return true
   }
 
+  const designsOf = (w: Winner) => generated.filter((d) => d.registrationId === w.registrationId)
+  const orphanDesigns = generated.filter((d) => !winners.some((w) => w.registrationId === d.registrationId))
+  const visibleWinners = winners.filter((w) => {
+    const reg = regOf(w)
+    const name = reg?.childFullName ?? w.childFullName ?? ''
+    const q = query.trim().toLowerCase()
+    if (category !== 'ALL' && (reg?.category ?? w.category) !== category) return false
+    return !q || name.toLowerCase().includes(q) || String(reg?.participantNumber ?? w.participantNumber ?? '').includes(q.replace('#', ''))
+  })
+  const menuItemClass = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 hover:bg-brand-50'
+
   const actions = [
     { id: 'poster', label: 'Poster ZIP', title: 'Poster Pemenang (ZIP)', icon: Download, fn: () => batch('WINNER_SINGLE_FRAME') },
     { id: 'cert', label: 'Sertifikat ZIP', title: 'E-Sertifikat Semua Peserta (ZIP)', icon: Award, fn: () => batch('E_CERTIFICATE') },
@@ -264,67 +283,163 @@ export function AsetPemenang() {
 
   return (
     <div className="space-y-3">
-      <Card dense>
-        <SectionTitle dense title="Aset Pemenang" subtitle="Folder per pemenang — poster, grid 20, sertifikat, dan stiker cetak piala" action={
-          <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="w-40">
+      <Card>
+        {/* Pola folder sama persis Frame Peserta (keputusan user
+            2026-12-25): header ringkas + event + titik tiga, cari/filter,
+            daftar folder, tombol utama marun per folder. Aksi ZIP/grid
+            khusus pemenang masuk titik tiga, selalu bisa ditekan. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-slate-900">Aset Pemenang</h2>
+            <p className="text-xs text-slate-500">{winners.length} pemenang · poster siap {generated.length}</p>
+          </div>
+          <Select value={eventId} onChange={(e) => { setEventId(Number(e.target.value)); setOpenId(null) }} className="w-36" aria-label="Pilih event">
             {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
           </Select>
-        } />
-        {/* Baris aksi ringkas di atas folder (pola Frame Peserta):
-            fungsi ZIP/grid yang sama, tidak lagi bertumpuk penuh. */}
-        <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
-          {actions.map((a) => (
-            <Button key={a.id} size="sm" title={a.title} aria-label={a.title} variant={a.id === 'poster' ? 'primary' : 'ghost'} className="min-w-0 px-1.5 text-[11px]"
-              disabled={!!busy || (a.id === 'sticker' ? winners.length === 0 && antiZonk.length === 0 : winners.length === 0)}
-              onClick={() => run(a.id, a.title, a.fn)}>
-              {busy === a.id ? <Loader2 size={13} className="animate-spin" /> : <a.icon size={13} />} {a.label}
-            </Button>
-          ))}
+          <div className="relative">
+            <button type="button" aria-label="Menu lain aset pemenang" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} className="app-press flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-50 hover:text-brand-700">
+              <MoreVertical size={18} />
+            </button>
+            {menuOpen && (
+              <div role="menu" aria-label="Menu lain" className="absolute right-0 top-12 z-20 w-64 overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_16px_40px_-16px_rgba(94,20,46,0.45)]">
+                {actions.map((a) => (
+                  <button key={a.id} type="button" role="menuitem" title={a.title} aria-label={a.title} className={menuItemClass}
+                    onClick={() => { setMenuOpen(false); void run(a.id, a.title, a.fn) }}>
+                    {busy === a.id ? <Loader2 size={15} className="animate-spin" /> : <a.icon size={15} />} {a.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
         {(tpl('WINNER_SINGLE_FRAME') && isGenericFallbackTemplate(tpl('WINNER_SINGLE_FRAME')!) && !templateHasMaster(tpl('WINNER_SINGLE_FRAME')!)) && (
-          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{GENERIC_FALLBACK_LABEL} — poster memakai desain sederhana sampai master PSD dipasang di halaman Template.</p>
+          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">{GENERIC_FALLBACK_LABEL} — poster memakai desain sederhana sampai master PSD dipasang di halaman Template.</p>
         )}
-        {summary && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{summary}</p>}
+        {summary && <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{summary}</p>}
         {winners.length === 0 ? (
-          <div className="overflow-hidden rounded-xl border border-slate-200">
-            <div className="flex min-h-11 items-center gap-2 bg-slate-50 px-3 py-2">
-              <Folder size={16} className="shrink-0 text-brand-500" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-slate-800">Belum ada pemenang</span>
-                <span className="block text-[11px] text-slate-500">0 hasil · PSD siap 0/0</span>
-              </span>
-            </div>
-            <p className="px-3 py-3 text-sm leading-relaxed text-slate-500">
-              Terbitkan pemenang di panel penjurian Owner terlebih dahulu — folder per pemenang (poster + hasil generate) muncul di sini, sama seperti folder Frame Peserta.
-            </p>
-          </div>
+          <EmptyState icon={<Folder size={28} />} title="Belum ada pemenang" description="Terbitkan pemenang di Penjurian Owner — folder posternya muncul di sini." />
         ) : (
           <>
-            <p className="mb-2 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">Poster pemenang dibuat otomatis saat Owner menerbitkan pemenang di Penjurian — hasilnya masuk folder pemenang di bawah.</p>
-            <p className="mb-2 text-xs font-medium text-slate-600">
-              {winners.length} pemenang event ini — alamat, resi, dan status pengiriman di{' '}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <div className="relative min-w-44 flex-1">
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama / nomor…" aria-label="Cari pemenang menurut nama atau nomor"
+                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand-400" />
+              </div>
+              <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-32" aria-label="Saring kategori pemenang">
+                <option value="ALL">Semua kategori</option>
+                <option value="BABY">Baby</option>
+                <option value="KIDS">Kids</option>
+                <option value="OPEN">Open</option>
+              </Select>
+            </div>
+            {visibleWinners.length === 0 ? (
+              <p className="mt-3 rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Tidak ada pemenang yang cocok. Coba kata kunci atau saringan lain.</p>
+            ) : (
+              <div className="mt-2 divide-y divide-slate-100">
+                {visibleWinners.map((w) => {
+                  const reg = regOf(w)
+                  const name = reg?.childFullName ?? w.childFullName ?? w.awardTitle
+                  const photo = photoOf(w)
+                  const designs = designsOf(w)
+                  const open = openId === w.id
+                  return (
+                    <div key={w.id} className="py-2.5">
+                      <button type="button" onClick={() => setOpenId(open ? null : w.id)} aria-expanded={open} aria-label={`Buka folder ${name}`} className="app-press flex min-h-14 w-full items-center gap-3 text-left">
+                        {photo
+                          ? <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${name}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />
+                          : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><Award size={17} /></span>}
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-sm font-bold text-slate-900">#{padNumber(reg?.participantNumber ?? w.participantNumber ?? 0)} · {name}</span>
+                          <span className="block text-xs text-slate-500">
+                            <span className="font-bold text-emerald-700">{w.awardTitle}</span>
+                            {` · Poster siap ${designs.length} · ${categoryLabel(reg?.category ?? w.category ?? 'KIDS')}`}
+                          </span>
+                        </span>
+                        <ChevronRight size={17} className={`shrink-0 text-slate-300 transition-transform ${open ? 'rotate-90' : ''}`} />
+                      </button>
+                      <button type="button" onClick={() => designs[0] ? void downloadDesign(designs[0]) : void run('poster', 'Poster Pemenang (ZIP)', () => batch('WINNER_SINGLE_FRAME'))}
+                        aria-label={`${designs[0] ? 'Unduh poster' : 'Buat poster'} — ${name}`}
+                        className="app-press mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-sm font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+                        {busy === 'poster' ? <><Loader2 size={17} className="animate-spin" /> Membuat poster…</> : <><Download size={17} /> {designs[0] ? 'Unduh poster' : 'Buat poster'}</>}
+                      </button>
+                      {open && (
+                        designs.length === 0 ? (
+                          <p className="mt-2 rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Poster belum dibuat. Tekan Buat poster, atau menu titik tiga untuk Poster ZIP dan lainnya.</p>
+                        ) : (
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            {designs.map((design, designIndex) => (
+                              <div key={design.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-100 p-2">
+                                <GeneratedThumb pngKey={design.pngKey} alt={`Poster — ${design.title}`} className="w-full" onPreview={() => setPreview({ winnerId: w.id, index: designIndex })} />
+                                <span className="min-w-0 break-words text-[12px] font-medium leading-snug text-slate-800">{design.title}</span>
+                                <div className="mt-auto grid grid-cols-2 gap-1.5">
+                                  <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => setEditingDesign(design)}><Pencil size={14} /> Edit</Button>
+                                  <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => void downloadDesign(design)}><Download size={14} /> PNG</Button>
+                                  {design.psdKey && <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => void downloadPsd(design)}><Download size={14} /> PSD</Button>}
+                                  <Button size="sm" variant="ghost" className="min-w-0 px-1" aria-label={`Hapus ${design.title}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={14} /> Hapus</Button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <p className="mt-3 text-xs font-medium text-slate-600">
+              Alamat, resi, dan status pengiriman di{' '}
               <Link to="/admin/pengiriman" className="font-bold text-brand-700 underline">Pengiriman Hadiah</Link>.
             </p>
           </>
         )}
-        <div className="mt-4 border-t border-slate-100 pt-3">
-          <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-700"><Sparkles size={15} /> Hasil Generate ({generated.length})</p>
-          {/* Folder per peserta, pola sama dengan Aset Peserta: kepala
-              folder nomor/nama + jumlah hasil + PSD siap, ZIP PNG/PSD,
-              buka folder = grid hasil dengan Bagikan/Edit per hasil. */}
-          <GeneratedResults
-            designs={generated}
-            registrations={state.registrations}
-            activeEventId={eventId}
-            events={state.events}
-            emptyText="Belum ada hasil generate pemenang."
-            onEdit={setEditingDesign}
-            onDownloadPng={(design) => void downloadDesign(design)}
-            onDownloadPsd={(design) => void downloadPsd(design)}
-            onDelete={(design) => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}
-          />
-        </div>
+        {orphanDesigns.length > 0 && (
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <p className="mb-2 text-sm font-semibold text-slate-700">Hasil Generate ({orphanDesigns.length})</p>
+            <GeneratedResults
+              designs={orphanDesigns}
+              registrations={state.registrations}
+              activeEventId={eventId}
+              events={state.events}
+              emptyText="Belum ada hasil generate pemenang."
+              onEdit={setEditingDesign}
+              onDownloadPng={(design) => void downloadDesign(design)}
+              onDownloadPsd={(design) => void downloadPsd(design)}
+              onDelete={(design) => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}
+            />
+          </div>
+        )}
       </Card>
+      {preview && (() => {
+        const w = winners.find((x) => x.id === preview.winnerId)
+        if (!w) return null
+        const designs = designsOf(w)
+        const actionClass = 'flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-white/10 px-2 text-sm font-bold text-white ring-1 ring-white/25 hover:bg-white/20'
+        return (
+          <PhotoPreview
+            items={designs.map((design) => ({
+              id: design.id,
+              title: design.title,
+              subtitle: w.awardTitle,
+              loadSrc: async () => (await resolveArtwork(design.pngKey)) ?? null,
+            }))}
+            index={preview.index}
+            onClose={() => setPreview(null)}
+            onIndexChange={(index) => setPreview({ winnerId: preview.winnerId, index })}
+            actions={(_item, index) => {
+              const design = designs[index]
+              if (!design) return null
+              return (
+                <>
+                  <button type="button" className={actionClass} onClick={() => { setPreview(null); setEditingDesign(design) }}><Pencil size={16} /> Edit</button>
+                  <button type="button" className={actionClass} onClick={() => void downloadDesign(design)}><Download size={16} /> Unduh</button>
+                </>
+              )
+            }}
+          />
+        )
+      })()}
       <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
     </div>
   )

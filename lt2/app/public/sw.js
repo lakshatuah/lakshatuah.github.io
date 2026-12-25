@@ -1,14 +1,14 @@
-const CACHE = 'laksha-tuah-v139'
+const CACHE = 'laksha-tuah-v140'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-v2.svg']
 // Editor Craft (mesin utama sejak 2026-12-17): precache penuh saat SW
 // terpasang supaya membuka Edit tidak mengunduh apa pun lagi di HP.
 // Nama berkas tidak ber-hash, tapi setiap deploy menaikkan CACHE dan
 // activate menghapus cache lama — salinan basi tidak bertahan.
 const CRAFT = [
-  './craft/v1/index.html?embed=1&v=v139',
+  './craft/v1/index.html?embed=1&v=v140',
   './craft/v1/assets/ag-psd.js',
   './craft/v1/assets/txt2-port.js',
-  './craft/v1/assets/bridge.js?v=v139',
+  './craft/v1/assets/bridge.js?v=v140',
   './craft/v1/assets/fonts/Cinzel-Regular.woff2',
   './craft/v1/assets/fonts/EBGaramond-Regular.woff2',
   './craft/v1/assets/fonts/Montserrat-Bold.woff2',
@@ -48,8 +48,8 @@ self.addEventListener('install', (event) => {
         // sebelum dibutuhkan, supaya muat ulang editor bekerja walau
         // jaringan mati. Berkas lain (ag-psd/font) best-effort.
         const kritis = [
-          ['./craft/v1/index.html?embed=1&v=v139', 'bridge.js?v=v139'],
-          ['./craft/v1/assets/bridge.js?v=v139', '__lakshaBridge'],
+          ['./craft/v1/index.html?embed=1&v=v140', 'bridge.js?v=v140'],
+          ['./craft/v1/assets/bridge.js?v=v140', '__lakshaBridge'],
         ]
         for (const [url, marker] of kritis) {
           for (let coba = 0; coba < 3; coba++) {
@@ -113,7 +113,7 @@ self.addEventListener('fetch', (event) => {
           .then((cached) => cached || network.then((response) => response || caches.match(event.request, { ignoreSearch: true }))),
       )
     } else {
-      // Kode editor berversi (?v=v139): CACHE EXACT dulu — salinan
+      // Kode editor berversi (?v=v140): CACHE EXACT dulu — salinan
       // precache terverifikasi versi ini yang menjawab, walau jaringan
       // mati/lambat. TIDAK PERNAH ignoreSearch: dulu parameter fresh
       // diabaikan cache dan editor lama yang tampil lagi (kasus tombol

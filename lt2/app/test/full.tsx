@@ -2439,6 +2439,11 @@ test('editor Craft: hasil E-Sertifikat + Stiker Piala punya tombol Edit dan memb
       )
       await new Promise((resolve) => setTimeout(resolve, 300))
     })
+    for (const label of ['E-Sertifikat', 'Stiker Piala 1 Kaki', 'Stiker Piala 2 Kaki', 'Stiker Piala 4 Kaki']) {
+      const folderBtn = r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === `Buka folder ${label}`)
+      assert.ok(folderBtn, `folder ${label} tidak ada`)
+      await act(async () => { folderBtn.props.onClick(); await new Promise((resolve) => setTimeout(resolve, 100)) })
+    }
     const editButtons = r.root.findAllByType('button').filter((b: any) => flatText(b.props.children).trim() === 'Edit')
     assert.equal(editButtons.length, 4, `hasil sertifikat + 3 stiker harus masing-masing punya tombol Edit (dapat ${editButtons.length})`)
     // Klik Edit sertifikat → editor award terbuka. Baris kini terfolder
@@ -2573,6 +2578,9 @@ test('editor Craft: hasil Grid 20 lama punya tombol Edit dan membuka editor Craf
       )
       await new Promise((resolve) => setTimeout(resolve, 300))
     })
+    const gridFolder = r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === 'Buka folder Grid 20 Golden Ticket')
+    assert.ok(gridFolder, 'folder Grid 20 Golden Ticket tidak ada')
+    await act(async () => { gridFolder.props.onClick(); await new Promise((resolve) => setTimeout(resolve, 100)) })
     const editButtons = r.root.findAllByType('button').filter((b: any) => flatText(b.props.children).trim() === 'Edit')
     assert.equal(editButtons.length, 1, `hasil grid lama harus punya tombol Edit (dapat ${editButtons.length})`)
     await act(async () => {
@@ -2713,6 +2721,9 @@ test('editor Craft: hasil banner lama punya tombol Edit dan membuka editor Craft
       )
       await new Promise((resolve) => setTimeout(resolve, 300))
     })
+    const bannerFolder = r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === 'Buka folder Banner Utama')
+    assert.ok(bannerFolder, 'folder Banner Utama tidak ada')
+    await act(async () => { bannerFolder.props.onClick(); await new Promise((resolve) => setTimeout(resolve, 100)) })
     const editButtons = r.root.findAllByType('button').filter((b: any) => flatText(b.props.children).trim() === 'Edit')
     assert.equal(editButtons.length, 1, `hasil banner lama harus punya tombol Edit (dapat ${editButtons.length})`)
     await act(async () => {
@@ -4461,7 +4472,7 @@ const pages: [string, () => ReactElement, string[]][] = [
   ['/admin/verifikasi', Verifikasi, ['Antrean Verifikasi', 'Approve']],
   ['/admin/manual', Manual, ['Input Manual']],
   ['/admin/aset-semua?tab=peserta', AsetPeserta, ['Aset Peserta', 'Cari nama / nomor', 'belum posting']],
-  ['/admin/aset-semua?tab=pemenang', AsetPemenang, ['Aset Pemenang', 'Grid 20 Golden Ticket']],
+  ['/admin/aset-semua?tab=pemenang', AsetPemenang, ['Aset Pemenang', 'Cari nama / nomor']],
   ['/admin/publikasi', Publikasi, ['Publikasi SOP', 'Katalog Caption']],
   ['/admin/pengiriman', Pengiriman, ['Pengiriman Hadiah']],
   ['/owner/dashboard', OwnerDashboard, ['Pusat Kendali Owner']],
@@ -4530,9 +4541,14 @@ test('halaman Aset Pemenang menyediakan semua tombol unduh', () => {
       <StoreProvider><ToastProvider><AsetPemenang /></ToastProvider></StoreProvider>
     </MemoryRouter>,
   )
+  // Pola folder sama Frame Peserta (2026-12-25): aksi ZIP/grid khusus
+  // pemenang ada di menu titik tiga, bukan tombol di permukaan.
+  assert.ok(html.includes('Aset Pemenang') && html.includes('Menu lain aset pemenang'), 'header pola folder pemenang tidak tampil')
+  const srcPemenang = readFileSync('src/features/admin/AsetPemenang.tsx', 'utf8')
   for (const label of ['Poster Pemenang (ZIP)', 'E-Sertifikat Semua Peserta (ZIP)', 'Stiker Piala (ZIP)', 'Grid 20 Golden Ticket', 'Grid 20 Voucher']) {
-    assert.ok(html.includes(label), `tombol "${label}" tidak ada`)
+    assert.ok(srcPemenang.includes(label), `aksi titik tiga "${label}" tidak ada`)
   }
+  assert.equal(srcPemenang.includes('disabled={!!busy'), false, 'aksi pemenang tidak boleh terkunci disabled')
 })
 
 test('Layout menyediakan navigasi bawah bergaya aplikasi untuk mobile', () => {
@@ -8265,7 +8281,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v138'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v140'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8951,7 +8967,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v138'), 'CACHE sw.js belum naik ke v138')
+  assert.ok(sw.includes('laksha-tuah-v140'), 'CACHE sw.js belum naik ke v140')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8970,7 +8986,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v138')
+  assert.equal(APP_VERSION, 'v140')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8993,21 +9009,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v138'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v140'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v138') && sw.includes('bridge.js?v=v138'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v140') && sw.includes('bridge.js?v=v140'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v138'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v140'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v138'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v140'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -9407,7 +9423,7 @@ test('Template merender bersih tanpa Photopea', () => {
   assert.ok(mini.includes('useState(true)') && mini.includes('mini-editor-lock') && mini.includes('Buka gembok untuk edit') && mini.includes('Gembok lagi'), 'mini editor harus tergembok default + bisa dibuka/digembok lagi')
   assert.ok(src.includes('bundledAssetKeyForFile(fileName)'), 'master/custom tanpa assetKey harus dimuat dari file desain di situs')
   const pemenang = readSrc('src/features/admin/AsetPemenang.tsx')
-  assert.ok(pemenang.includes('Belum ada pemenang') && pemenang.includes('Hasil Generate ('), 'Aset Pemenang harus folder + hasil generate selalu tampil')
+  assert.ok(pemenang.includes('Belum ada pemenang') && pemenang.includes('Cari nama / nomor') && pemenang.includes('Menu lain aset pemenang'), 'Aset Pemenang harus pola folder sama Frame Peserta')
   const hasil = readSrc('src/components/GeneratedResults.tsx')
   assert.ok(hasil.includes('ZIP PNG') && hasil.includes('ZIP PSD') && hasil.includes('Bagikan') && hasil.includes('grid-cols-2'), 'folder hasil harus ZIP PNG/PSD + grid + Bagikan/Edit')
   // Daftar desain bersih: kartu nama utuh + aksi inti + titik tiga
@@ -11053,7 +11069,10 @@ test('AsetPemenang: tidak ada toast sukses bila tidak ada poster yang dibuat (BU
         { createNodeMock: testNodeMock },
       )
     })
-    const posterBtn = r.root.findAllByType(Button).find((b: any) => textOf(b.props.children).includes('Poster ZIP'))
+    const menuBtn = r.root.findAllByType('button').find((b: any) => b.props['aria-label'] === 'Menu lain aset pemenang')
+    assert.ok(menuBtn, 'tombol titik tiga aset pemenang tidak ada')
+    await act(async () => { menuBtn.props.onClick() })
+    const posterBtn = r.root.findAllByType('button').find((b: any) => textOf(b.props.children).includes('Poster ZIP'))
     assert.ok(posterBtn, 'tombol Poster Pemenang (ZIP) tidak ada')
     await act(async () => { await posterBtn.props.onClick() })
     const text = textOf(r.toJSON())
@@ -11626,7 +11645,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v138'), 'CACHE sw.js belum naik ke v138')
+  assert.ok(sw.includes('laksha-tuah-v140'), 'CACHE sw.js belum naik ke v140')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12463,11 +12482,12 @@ test('aset sederhana 1+2+3: daftar peserta jalur utama, jenis lain di titik tiga
   assert.ok(store.includes("gas('markFrameReady'"), 'frame lengkap ditandai frameReady ke server')
   assert.ok(store.includes('triggerApprovedFrames'), 'approve massal memicu frame berurutan')
   const pemenang = renderPublic('/admin/aset-semua?tab=pemenang', AsetGabungan)
-  assert.ok(pemenang.includes('Poster Pemenang (ZIP)'), 'tab pemenang tidak memuat batch poster')
-  assert.ok(pemenang.includes('E-Sertifikat Semua Peserta (ZIP)'), 'label e-sertifikat semua peserta tidak jelas')
+  assert.ok(pemenang.includes('Aset Pemenang') && pemenang.includes('Cari nama / nomor'), 'tab pemenang tidak pola folder Frame Peserta')
   const semua = renderPublic('/admin/aset-semua?tab=semua', AsetGabungan)
-  assert.ok(semua.includes('Semua Jenis Aset'), 'tab semua jenis tidak tampil')
-  assert.ok(semua.includes('Bersihkan file yatim'), 'tab semua jenis kehilangan bersih file yatim')
+  assert.ok(semua.includes('Semua Jenis Aset') && semua.includes('Cari jenis aset'), 'tab semua jenis tidak pola folder Frame Peserta')
+  const srcSemua = readSrc('src/features/admin/AsetSemua.tsx')
+  assert.ok(srcSemua.includes('Bersihkan file yatim') && srcSemua.includes('Generate Semua') && srcSemua.includes('enqueue'), 'aksi titik tiga semua jenis + antrean generate hilang')
+  assert.equal(srcSemua.includes('disabled={!!busy'), false, 'generate semua jenis tidak boleh terkunci disabled')
 })
 
 test('rapikan: kode mati terhapus dan tidak ada import photopeaExport di src', () => {

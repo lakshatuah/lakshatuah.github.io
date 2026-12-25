@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { Loader2, Package, Sparkles, Trash2 } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { ChevronRight, Loader2, MoreVertical, Package, Search, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
-import { Button, Card, ConfirmDialog, SectionTitle, Select } from '../../components/ui'
+import { Button, Card, ConfirmDialog, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { cleanupOrphanArtwork, resolveArtwork } from '../../lib/assetStore'
 import { GeneratedResults } from '../../components/GeneratedResults'
@@ -47,6 +47,16 @@ export function AsetSemua() {
   const [confirmCleanup, setConfirmCleanup] = useState(false)
   const [cleaning, setCleaning] = useState(false)
   const [editingDesign, setEditingDesign] = useState<GeneratedDesign | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [openTypes, setOpenTypes] = useState<Set<TemplateType>>(new Set())
+  // Generate selalu bisa ditekan: permintaan saat generate lain jalan
+  // masuk antrean berurutan, bukan tombol terkunci (pola v138).
+  const queueRef = useRef<Promise<void>>(Promise.resolve())
+  const enqueue = (job: () => Promise<void>) => {
+    queueRef.current = queueRef.current.then(job, job)
+    return queueRef.current
+  }
   const event = getEvent(state.events, eventId)
   const designs = (state.generatedDesigns ?? []).filter((d) =>
     d.eventId === eventId
@@ -65,7 +75,7 @@ export function AsetSemua() {
     return { type, template, rows: detailed.rows.length, skipped: detailed.skipped }
   }), [event, state, eventId])
 
-  const runType = async (type: TemplateType) => {
+  const runTypeNow = async (type: TemplateType) => {
     const template = effectiveTemplate(event, type)
     // Desain resmi selalu bisa generate — tidak wajib upload dulu.
     if (!template || !templateHasMaster(template)) { toast(`${TEMPLATE_LABELS[type]}: template belum tersedia.`, 'error'); return }
@@ -99,7 +109,7 @@ export function AsetSemua() {
     } finally { setBusy(''); setLabel('') }
   }
 
-  const runAll = async () => {
+  const runAllNow = async () => {
     setSummary('')
     const configured = types.filter((t) => t.template && templateHasMaster(t.template) && t.rows > 0)
     if (!configured.length) { toast('Belum ada jenis aset + data yang siap digenerate.', 'error'); return }
@@ -128,6 +138,9 @@ export function AsetSemua() {
     setBusy(''); setLabel(''); setSummary(notes.join(' · '))
     toast('Semua aset selesai diproses.')
   }
+
+  const runType = (type: TemplateType) => enqueue(() => runTypeNow(type))
+  const runAll = () => enqueue(runAllNow)
 
   const download = async (design: GeneratedDesign, key: 'pngKey' | 'psdKey') => {
     const url = await resolveArtwork(design[key])
@@ -166,77 +179,122 @@ export function AsetSemua() {
     }
   }
 
+  const menuItemClass = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 hover:bg-brand-50'
+  const visibleTypes = types.filter((item) =>
+    (filterType === 'ALL' || item.type === filterType)
+    && (!query.trim() || TEMPLATE_LABELS[item.type].toLowerCase().includes(query.trim().toLowerCase())),
+  )
+  const allDesigns = (state.generatedDesigns ?? []).filter((d) => d.eventId === eventId)
+
   return (
     <div className="space-y-3">
       <Card>
-        <SectionTitle title="Semua Jenis Aset" subtitle="15 jenis aset dari desain aktif — generate per jenis atau semua, unduh per ZIP" action={
-          <div className="flex flex-wrap gap-2">
-            <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="w-48">
-              {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
-            </Select>
-            <Button size="sm" onClick={runAll} disabled={!!busy}><Sparkles size={14} /> Generate Semua</Button>
-            <Button size="sm" variant="ghost" onClick={async () => {
-              const groups = await Promise.all(TYPES.filter((type) => zips[type]?.length).map(async (type) => ({ type, files: await toZipFiles(zips[type]!) })))
-              await downloadAllZip(groups)
-            }} disabled={!Object.values(zips).some((files) => files?.length)}>
-              <Package size={14} /> Unduh Semua (ZIP)
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirmCleanup(true)} disabled={cleaning}>
-              <Trash2 size={14} /> {cleaning ? 'Membersihkan…' : 'Bersihkan file yatim'}
-            </Button>
+        {/* Pola folder sama persis Frame Peserta (keputusan user
+            2026-12-25): header ringkas + event + titik tiga, cari/filter,
+            daftar folder per jenis, buka folder = hasil + aksi. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-slate-900">Semua Jenis Aset</h2>
+            <p className="text-xs text-slate-500">{`${types.length} jenis aset · hasil siap ${allDesigns.length}`}</p>
           </div>
-        } />
+          <Select value={eventId} onChange={(e) => { setEventId(Number(e.target.value)); setOpenTypes(new Set()) }} className="w-36" aria-label="Pilih event">
+            {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
+          </Select>
+          <div className="relative">
+            <button type="button" aria-label="Menu lain semua jenis aset" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} className="app-press flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-50 hover:text-brand-700">
+              <MoreVertical size={18} />
+            </button>
+            {menuOpen && (
+              <div role="menu" aria-label="Menu lain" className="absolute right-0 top-12 z-20 w-64 overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_16px_40px_-16px_rgba(94,20,46,0.45)]">
+                <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMenuOpen(false); void runAll() }}>
+                  {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Generate Semua
+                </button>
+                <button type="button" role="menuitem" className={menuItemClass} onClick={async () => {
+                  setMenuOpen(false)
+                  const groups = await Promise.all(TYPES.filter((type) => zips[type]?.length).map(async (type) => ({ type, files: await toZipFiles(zips[type]!) })))
+                  if (!groups.length) { toast('Belum ada ZIP — generate dulu jenisnya.', 'info'); return }
+                  await downloadAllZip(groups)
+                }}>
+                  <Package size={15} /> Unduh Semua (ZIP)
+                </button>
+                <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setMenuOpen(false); setConfirmCleanup(true) }}>
+                  <Trash2 size={15} /> {cleaning ? 'Membersihkan…' : 'Bersihkan file yatim'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
         {busy && (
-          <div className="mt-4 rounded-xl bg-brand-50 p-3">
+          <div className="mt-2 rounded-xl bg-brand-50 p-3">
             <p className="text-xs font-semibold text-brand-800">{label} — {done}/{total}</p>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-brand-500" style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
           </div>
         )}
-        {summary && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{summary}</p>}
-
-        <div className="mt-5 grid gap-2 md:grid-cols-2">
-          {types.map((item) => (
-            <div key={item.type} className="flex flex-col gap-2 rounded-xl border border-slate-100 p-3 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-slate-800">{TEMPLATE_LABELS[item.type]}</p>
-                <p className="text-[11px] text-slate-400">{item.rows} aset · {item.template ? (designForTemplate(item.template)?.custom ? 'master upload siap' : 'desain resmi') : 'template belum tersedia'}{item.template ? ` · Desain: ${designLabelForTemplate(item.template)}` : ''}</p>
-                {item.skipped.length > 0 && (
-                  <p className="mt-0.5 text-[11px] leading-snug text-amber-700">
-                    Dilewati: {item.skipped.map((s) => s.reason).join(' ')}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2 sm:shrink-0 sm:border-t-0 sm:pt-0">
-              <Button size="sm" variant="ghost" onClick={() => runType(item.type)} disabled={!!busy || !item.template || !templateHasMaster(item.template) || !item.rows}><Loader2 size={13} className={busy === item.type ? 'animate-spin' : 'hidden'} /> Generate</Button>
-              {zips[item.type]?.length ? <Button size="sm" onClick={async () => downloadTypeZip(item.type, await toZipFiles(zips[item.type]!))}><Package size={13} /> ZIP</Button> : null}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card>
-        <SectionTitle title="Hasil Generate" subtitle={`${designs.length} aset tersimpan untuk Event Ke-${event?.eventNumber ?? '-'}`} />
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Select className="w-52" value={filterType} onChange={(e) => setFilterType(e.target.value)}>
+        {summary && <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{summary}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <div className="relative min-w-44 flex-1">
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari jenis aset…" aria-label="Cari jenis aset"
+              className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand-400" />
+          </div>
+          <Select value={filterType} onChange={(e) => setFilterType(e.target.value)} className="w-40" aria-label="Saring jenis aset">
             <option value="ALL">Semua jenis</option>
             {TYPES.map((type) => <option key={type} value={type}>{TEMPLATE_LABELS[type]}</option>)}
           </Select>
         </div>
-        {/* Folder per peserta + pencarian nama/nomor (pola sama dengan
-            Aset Peserta); filter jenis di atas tetap berlaku. */}
-        <GeneratedResults
-          designs={designs}
-          registrations={state.registrations}
-          activeEventId={eventId}
-          events={state.events}
-          emptyText="Belum ada aset. Klik Generate pada jenis di atas, atau Generate Semua untuk semua jenis."
-          canEdit={(design) => design.templateType === 'PARTICIPANT_FRAME' || design.templateType === 'WINNER_SINGLE_FRAME' || isAwardType(design.templateType) || isGridType(design.templateType) || isBannerType(design.templateType)}
-          onEdit={setEditingDesign}
-          onDownloadPng={(design) => void download(design, 'pngKey')}
-          onDownloadPsd={(design) => void download(design, 'psdKey')}
-          onDelete={(design) => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}
-        />
+        {visibleTypes.length === 0 ? (
+          <p className="mt-3 rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Tidak ada jenis yang cocok. Coba kata kunci atau saringan lain.</p>
+        ) : (
+          <div className="mt-2 divide-y divide-slate-100">
+            {visibleTypes.map((item) => {
+              const open = openTypes.has(item.type)
+              const typeDesigns = allDesigns.filter((d) => d.templateType === item.type)
+              return (
+                <div key={item.type} className="py-2.5">
+                  <button type="button" onClick={() => setOpenTypes((prev) => { const next = new Set(prev); if (next.has(item.type)) next.delete(item.type); else next.add(item.type); return next })} aria-expanded={open} aria-label={`Buka folder ${TEMPLATE_LABELS[item.type]}`} className="app-press flex min-h-14 w-full items-center gap-3 text-left">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><Package size={17} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm font-bold text-slate-900">{TEMPLATE_LABELS[item.type]}</span>
+                      <span className="block text-xs text-slate-500">
+                        {item.rows} aset · hasil siap {typeDesigns.length} · {item.template ? `${designForTemplate(item.template)?.custom ? 'master upload siap' : 'desain resmi'} · Desain: ${designLabelForTemplate(item.template)}` : 'template belum tersedia'}
+                      </span>
+                    </span>
+                    <ChevronRight size={17} className={`shrink-0 text-slate-300 transition-transform ${open ? 'rotate-90' : ''}`} />
+                  </button>
+                  {item.skipped.length > 0 && (
+                    <p className="mt-1 text-[11px] leading-snug text-amber-700">Dilewati: {item.skipped.map((sk) => sk.reason).join(' ')}</p>
+                  )}
+                  <button type="button" onClick={() => void runType(item.type)} aria-label={`Generate ${TEMPLATE_LABELS[item.type]}`}
+                    className="app-press mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-sm font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+                    {busy === item.type ? <><Loader2 size={17} className="animate-spin" /> Menggenerate…</> : <><Sparkles size={17} /> Generate</>}
+                  </button>
+                  {open && (
+                    <div className="mt-2 space-y-2">
+                      {item.skipped.length > 0 && (
+                        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">Dilewati: {item.skipped.map((sk) => sk.reason).join(' ')}</p>
+                      )}
+                      {zips[item.type]?.length ? (
+                        <Button size="sm" className="w-full" onClick={async () => downloadTypeZip(item.type, await toZipFiles(zips[item.type]!))}><Package size={14} /> Unduh ZIP {TEMPLATE_LABELS[item.type]}</Button>
+                      ) : null}
+                      <GeneratedResults
+                        designs={typeDesigns}
+                        registrations={state.registrations}
+                        activeEventId={eventId}
+                        events={state.events}
+                        emptyText={`Belum ada hasil ${TEMPLATE_LABELS[item.type]}. Tekan Generate di atas.`}
+                        canEdit={(design) => design.templateType === 'PARTICIPANT_FRAME' || design.templateType === 'WINNER_SINGLE_FRAME' || isAwardType(design.templateType) || isGridType(design.templateType) || isBannerType(design.templateType)}
+                        onEdit={setEditingDesign}
+                        onDownloadPng={(design) => void download(design, 'pngKey')}
+                        onDownloadPsd={(design) => void download(design, 'psdKey')}
+                        onDelete={(design) => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
       </Card>
       <ConfirmDialog
         open={confirmCleanup}
