@@ -340,18 +340,11 @@ export function Beranda() {
   // tiap pertanyaan sekali (pengumuman di atas memakai pola yang sama:
   // filter event + TEST).
   const faqItems = publicFaqItemsForEvent(state.faqs ?? state.faqItems ?? [], state.events, event.id)
-  // Harga mulai + metode bayar di layar pertama (review live
-  // 2026-12-25) — WAJIB diturunkan dari data paket/metode live event
-  // ini, tidak pernah hardcode. Promo Special Offer yang sedang jalan
-  // ikut dihitung supaya "mulai" benar-benar harga terendah yang bisa
-  // dibayar hari ini.
-  const activePackages = event.packages.filter((p) => p.isActive)
-  const cheapestPrice = activePackages.length > 0
-    ? Math.min(...activePackages.map((p) => {
-        const offer = isOpen ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
-        return offer && offer.promoPrice < p.price ? offer.promoPrice : p.price
-      }))
-    : null
+  // Metode bayar aktif event ini untuk keterangan di tab Paket —
+  // diturunkan dari data live, tidak pernah hardcode. (Blok harga/
+  // verifikasi/kontak di hero Beranda dicabut 2026-12-25 atas
+  // permintaan Owner; harga tetap di tab Paket, kontak di
+  // Lainnya/Tentang/Info, keterangan verifikasi/refund di FAQ.)
   const paymentLabels = state.paymentMethods
     .filter((m) => m.eventId === event.id && m.isActive)
     .map((m) => m.label.replace(/laksha tuah/i, '').trim() || m.label)
@@ -451,20 +444,6 @@ export function Beranda() {
                 <Link to="/public/status" className="btn btn-ghost px-3.5 py-2 text-[13px] md:px-5 md:py-3 md:text-base">{home.ctaSecondaryLabel}</Link>
               )}
             </div>
-            {isOpen && cheapestPrice !== null && (
-              <div className="mt-2 md:mt-4">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] font-bold text-slate-900 md:text-sm">
-                  <Banknote size={14} className="shrink-0 text-brand-600" />
-                  <span>Mulai {rupiah(cheapestPrice)}{paymentLabels.length > 0 ? <> · bayar {paymentLabels.join('/')}</> : ''}</span>
-                  <button type="button" onClick={() => setTab('paket')} className="font-semibold text-brand-700 underline">Lihat paket</button>
-                </p>
-                <p className="mt-0.5 break-words text-[10px] leading-relaxed text-slate-500 md:text-xs">
-                  Pembayaran diverifikasi manual oleh Admin — nomor peserta terbit setelah pendaftaran disetujui, pantau lewat Cek Status.
-                  {' '}Tanya panitia: <a href={eventWaLink(event)} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">WhatsApp {eventWa(event)}</a>
-                  {' '}· <a href={eventIgLink(event)} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">{eventIg(event)}</a>
-                </p>
-              </div>
-            )}
             {home.showCountdown && isOpen && !countdown.expired && (
               <div className="mt-2.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-2xl bg-brand-800 py-1.5 pl-2.5 pr-3 text-white shadow-[0_8px_20px_-10px_rgba(101,45,63,0.7)] md:mt-5 md:rounded-full" role="timer" aria-label="Sisa waktu pendaftaran">
                 <span className="pulse-dot h-2 w-2 rounded-full bg-gold-400" aria-hidden="true" />

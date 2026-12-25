@@ -27,7 +27,7 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122501
+export const WEBAPP_REVISION = 2026122502
 export const WEBAPP_VERSION_LABEL = 'Webapp 25 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
@@ -41,7 +41,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Galeri dibersihkan dari data uji, jadi yang tampil hanya peserta asli. Halaman Pemenang dan Testimoni disembunyikan dari publik selama masih kosong dan muncul sendiri begitu ada isinya.",
       "Pengunjung yang membuka situs selalu mendarat di Beranda publik, bukan halaman login. Menu Admin dan nomor versi tidak lagi tampil di menu publik; staf tetap masuk lewat tombol Masuk.",
       "Tulisan Beranda kini konsisten: tema Sadar Kamera, terbuka untuk Baby (0–2,5 tahun) dan Kids (2,6–sebelum 14 tahun), dan kategori Open diberi tanda tidak dibuka pada event ini.",
-      "Harga mulai dan cara bayar tampil di layar pertama Beranda (mulai Rp20.000, bayar QRIS/DANA/BNI, mengikuti data paket), lengkap dengan keterangan verifikasi pembayaran dan akibat bila pembayaran atau foto ditolak.",
+      "Blok harga, keterangan verifikasi, dan kontak di bawah tombol hero Beranda dicabut atas permintaan Owner supaya Beranda ringkas; harga dan cara bayar tetap ada di tab Paket, keterangan verifikasi dan refund tetap di FAQ, kontak tetap di menu Lainnya dan Tentang.",
       "FAQ ditambah: amanah dan bukti hadiah, refund, pengumuman pemenang, hak pakai foto anak, dan lama verifikasi. Form daftar kini ada penjelasan privasi data anak, dan kontak WhatsApp/Instagram lebih mudah ditemukan."
     ]
   },
