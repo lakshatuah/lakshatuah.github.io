@@ -543,7 +543,7 @@ export function AsetPeserta() {
             <>
             <div className="mt-2 grid grid-cols-2 gap-2">
               {[...folder.framedDesigns].sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b)).map((design, di) => (
-                <div key={design.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div key={design.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
                   <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="aspect-square w-full object-cover" onPreview={() => setPreview({ kind: 'framed', index: di })} />
                   <div className="space-y-1.5 p-2">
                     <p className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-700">
@@ -552,14 +552,14 @@ export function AsetPeserta() {
                       {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
                     </p>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <Button size="sm" variant="ghost" onClick={() => setEditingDesign(design)}><Pencil size={13} /> Edit</Button>
-                      <Button size="sm" variant="ghost" onClick={() => void downloadDesign(design)}><Download size={13} /> PNG</Button>
-                      {design.psdKey && <Button size="sm" variant="ghost" onClick={() => void downloadPsd(design)}><Download size={13} /> PSD</Button>}
-                      <Button size="sm" variant="ghost" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
+                      <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => setEditingDesign(design)}><Pencil size={13} /> Edit</Button>
+                      <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => void downloadDesign(design)}><Download size={13} /> PNG</Button>
+                      {design.psdKey && <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => void downloadPsd(design)}><Download size={13} /> PSD</Button>}
+                      <Button size="sm" variant="ghost" className="min-w-0 px-1" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
                         {archiving === design.id ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
                         {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang' : 'Arsipkan'}
                       </Button>
-                      <Button size="sm" variant="ghost" aria-label={`Hapus Foto ${framedPhotoIndex(design)}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /> Hapus</Button>
+                      <Button size="sm" variant="ghost" className="min-w-0 px-1" aria-label={`Hapus Foto ${framedPhotoIndex(design)}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /> Hapus</Button>
                     </div>
                   </div>
                 </div>

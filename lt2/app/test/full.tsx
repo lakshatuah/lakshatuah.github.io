@@ -1429,6 +1429,8 @@ test('live-edit: thumbnail hasil generate muncul dari blob tersimpan', async () 
     const thumbs = r.root.findAllByType('img').filter((im: any) => im.props['data-testid'] === 'generated-thumb')
     assert.equal(thumbs.length, 1, 'thumbnail hasil generate harus tampil sebagai <img>')
     assert.ok(typeof thumbs[0].props.src === 'string' && thumbs[0].props.src.length > 0, 'thumbnail harus punya src')
+    assert.ok(String(thumbs[0].props.className).includes('aspect-square w-full'), 'thumbnail kartu foto harus kotak selebar kartu')
+    assert.ok(String(thumbs[0].parent.props.className).includes('block w-full'), 'tombol thumbnail harus block w-full, bukan shrink-0 (akar thumbnail memanjang)')
   } finally {
     if (r) act(() => { r.unmount() })
     resetDemo()

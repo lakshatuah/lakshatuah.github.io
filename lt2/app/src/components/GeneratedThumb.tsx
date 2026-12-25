@@ -77,8 +77,14 @@ export function GeneratedThumb({ pngKey, alt, className, eager = false, onPrevie
     return () => { cancelled = true }
   }, [inView, pngKey, retryTick])
 
+  // className w-full (kartu foto Aset): pembungkus + tombol WAJIB ikut
+  // selebar kartu. Dulu inline-flex shrink-0 membuat w-full gambar
+  // mengacu lebar intrinsik PNG (1600px) -> thumbnail memanjang besar.
+  const fullWidth = (className ?? '').includes('w-full')
   const placeholder = (
-    <span className="flex h-16 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1 text-center text-[10px] font-medium leading-tight text-slate-400">
+    <span className={fullWidth
+      ? 'flex aspect-square w-full flex-col items-center justify-center gap-1 bg-slate-50 px-1 text-center text-[10px] font-medium leading-tight text-slate-400'
+      : 'flex h-16 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1 text-center text-[10px] font-medium leading-tight text-slate-400'}>
       <ImageOff size={16} />
       Pratinjau tidak tersedia
       <button type="button" onClick={() => { setFailed(false); setUrl(null); setRetryTick((x) => x + 1) }}
@@ -89,18 +95,18 @@ export function GeneratedThumb({ pngKey, alt, className, eager = false, onPrevie
   )
 
   return (
-    <span ref={ref} className="inline-flex shrink-0">
+    <span ref={ref} className={fullWidth ? 'block w-full' : 'inline-flex shrink-0'}>
       {failed ? placeholder : !url ? (
-        <span className="h-16 w-14 shrink-0 animate-pulse rounded-lg border border-slate-200 bg-slate-100" aria-label="Memuat pratinjau…" />
+        <span className={fullWidth ? 'block aspect-square w-full animate-pulse bg-slate-100' : 'h-16 w-14 shrink-0 animate-pulse rounded-lg border border-slate-200 bg-slate-100'} aria-label="Memuat pratinjau…" />
       ) : (
         <>
           <button
             type="button"
             onClick={() => (onPreview ? onPreview() : setFullOpen(true))}
             title="Ketuk untuk melihat penuh"
-            className="shrink-0 overflow-hidden rounded-lg border border-slate-200 transition hover:opacity-90"
+            className={fullWidth ? 'block w-full overflow-hidden transition hover:opacity-90' : 'shrink-0 overflow-hidden rounded-lg border border-slate-200 transition hover:opacity-90'}
           >
-            <img data-testid="generated-thumb" src={url} alt={alt} onError={() => { setUrl(null); setFailed(true) }} className={className ?? 'h-16 w-14 object-cover'} />
+            <img data-testid="generated-thumb" src={url} alt={alt} onError={() => { setUrl(null); setFailed(true) }} className={`${className ?? 'h-16 w-14 object-cover'} block`} />
           </button>
           {fullOpen && <Lightbox photos={[{ src: url, alt }]} index={0} onClose={() => setFullOpen(false)} />}
         </>
