@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122502
+export const WEBAPP_REVISION = 2026122503
 export const WEBAPP_VERSION_LABEL = 'Webapp 25 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-25-preview-zoom",
+    "date": "2026-12-25",
+    "scope": "webapp",
+    "version": "Webapp 25 Des 2026",
+    "title": "Preview foto bisa di-zoom di webapp dan aplikasi",
+    "items": [
+      "Preview foto besar kini bisa di-zoom: cubit dua jari untuk memperbesar mengikuti titik cubit, seret untuk menggeser saat zoom, ketuk dua kali untuk zoom masuk/keluar, dan roda mouse di desktop. Berlaku di Aset & Generate, Galeri, dan Verifikasi.",
+      "Saat zoom, seret menggeser foto dan tidak berpindah foto; saat ukuran normal, geser tetap berpindah antar foto seperti sebelumnya. Tombol panah, indikator posisi, dan aksi Edit/Unduh/Bagikan tetap ada.",
+      "Zoom yang sama juga dipasang di aplikasi Android (APK 2.8.4), jadi preview di webapp dan aplikasi berperilaku sama."
+    ]
+  },
   {
     "id": "webapp-2026-12-25-beranda-galeri-bersih",
     "date": "2026-12-25",

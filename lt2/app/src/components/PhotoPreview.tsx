@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react'
 import { indikatorPreview, navigasiPreview } from '../lib/simpelTemplate'
+import { ZoomableImage } from './ZoomableImage'
 
 export interface PhotoPreviewItem {
   id: string
@@ -31,7 +32,6 @@ interface PhotoPreviewProps {
 export function PhotoPreview({ items, index, onClose, onIndexChange, actions }: PhotoPreviewProps) {
   const [resolved, setResolved] = useState<Record<string, string | null>>({})
   const [loadingId, setLoadingId] = useState<string | null>(null)
-  const touchX = useRef<number | null>(null)
   const total = items.length
   const current = Math.max(0, Math.min(total - 1, index))
   const item = items[current]
@@ -77,13 +77,6 @@ export function PhotoPreview({ items, index, onClose, onIndexChange, actions }: 
       role="dialog"
       aria-modal="true"
       aria-label={`Preview — ${item.title}`}
-      onTouchStart={(e) => { touchX.current = e.touches[0].clientX }}
-      onTouchEnd={(e) => {
-        if (touchX.current === null) return
-        const dx = e.changedTouches[0].clientX - touchX.current
-        if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1)
-        touchX.current = null
-      }}
     >
       <div className="flex items-center justify-between px-4 py-3">
         <span className="text-sm font-semibold tabular-nums" aria-label={`Foto ${indikatorPreview(current, total)}`}>
@@ -99,7 +92,7 @@ export function PhotoPreview({ items, index, onClose, onIndexChange, actions }: 
             <Loader2 size={18} className="animate-spin" /> Memuat foto…
           </span>
         ) : src ? (
-          <img src={src} alt={item.title} className="max-h-full max-w-full rounded-xl object-contain" draggable={false} />
+          <ZoomableImage src={src} alt={item.title} resetKey={item.id} onSwipe={go} />
         ) : (
           <p className="px-6 text-center text-sm font-medium text-white/80">
             Foto ini belum bisa ditampilkan di perangkat ini.
