@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Award, ChevronRight, Download, Folder, Grid3X3, Loader2, MoreVertical, Pencil, Search, Sticker, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
@@ -36,6 +36,7 @@ export function AsetPemenang() {
   const [category, setCategory] = useState('ALL')
   const [openId, setOpenId] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ winnerId: string; index: number } | null>(null)
+  const [posterError, setPosterError] = useState<Record<string, string>>({})
   const event = getEvent(state.events, eventId)
   const winners = state.winners.filter((w) => w.eventId === eventId)
   // Auto-generate: poster yang dibuat otomatis saat pemenang diterbitkan
@@ -262,7 +263,65 @@ export function AsetPemenang() {
     return true
   }
 
+  // Poster satu pemenang saja (bukan batch ZIP semua pemenang): dipakai
+  // tombol Buat poster per folder dan pembuatan otomatis saat folder
+  // dibuka tetapi poster belum ada di perangkat ini (mis. dibuat di
+  // aplikasi Android) — folder tidak tampil kosong membingungkan.
+  const makePoster = async (w: Winner): Promise<boolean> => {
+    const template = tpl('WINNER_SINGLE_FRAME')
+    if (!template || !templateHasMaster(template)) {
+      setPosterError((prev) => ({ ...prev, [w.id]: 'Poster belum bisa dibuat — master poster belum terpasang di halaman Template.' }))
+      return false
+    }
+    const reg = regOf(w)
+    if (!reg) {
+      setPosterError((prev) => ({ ...prev, [w.id]: 'Data peserta pemenang tidak ditemukan.' }))
+      return false
+    }
+    setBusy(`poster-${w.id}`)
+    setPosterError((prev) => { const next = { ...prev }; delete next[w.id]; return next })
+    try {
+      const [resolved] = await resolveRegistrationPhotos([reg])
+      const merged = {
+        ...state,
+        registrations: state.registrations.map((r) => (r.id === reg.id ? resolved : r)),
+      }
+      const { rows, skipped } = buildRowsDetailed(merged, eventId, 'WINNER_SINGLE_FRAME')
+      const row = rows.find((r) => r.variant === `${w.id}-poster`)
+      if (!row) {
+        setPosterError((prev) => ({ ...prev, [w.id]: skipped[0]?.reason ?? 'Foto pemenang tidak ditemukan.' }))
+        return false
+      }
+      const { files, failed } = await generateType(template, [row], saveGeneratedDesign, () => {}, { actor: state.currentUser?.name ?? state.currentUser?.email ?? 'staf', event: event ?? null })
+      if (!files.length) {
+        setPosterError((prev) => ({ ...prev, [w.id]: failed[0] ?? 'Poster belum berhasil dibuat. Ketuk Buat poster untuk mencoba lagi.' }))
+        return false
+      }
+      return true
+    } catch {
+      setPosterError((prev) => ({ ...prev, [w.id]: 'Poster belum berhasil dibuat. Ketuk Buat poster untuk mencoba lagi.' }))
+      return false
+    } finally {
+      setBusy('')
+    }
+  }
+
   const designsOf = (w: Winner) => generated.filter((d) => d.registrationId === w.registrationId)
+
+  // Folder pemenang dibuka + poster belum ada di perangkat ini = buat
+  // otomatis sekali; gagal berhenti di slot foto + tombol Buat poster.
+  const autoPosterTried = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!openId) { autoPosterTried.current.clear(); return }
+    const w = winners.find((x) => x.id === openId)
+    if (!w || designsOf(w).length > 0) return
+    if (busy === `poster-${w.id}` || autoPosterTried.current.has(w.id)) return
+    autoPosterTried.current.add(w.id)
+    void makePoster(w)
+    // makePoster/designsOf membaca state terbaru tiap render; penjaga
+    // autoPosterTried mencegah percobaan berulang.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, winners, generated, busy])
   const orphanDesigns = generated.filter((d) => !winners.some((w) => w.registrationId === d.registrationId))
   const visibleWinners = winners.filter((w) => {
     const reg = regOf(w)
@@ -358,14 +417,31 @@ export function AsetPemenang() {
                         </span>
                         <ChevronRight size={17} className={`shrink-0 text-slate-300 transition-transform ${open ? 'rotate-90' : ''}`} />
                       </button>
-                      <button type="button" onClick={() => designs[0] ? void downloadDesign(designs[0]) : void run('poster', 'Poster Pemenang (ZIP)', () => batch('WINNER_SINGLE_FRAME'))}
+                      <button type="button" onClick={() => designs[0] ? void downloadDesign(designs[0]) : void makePoster(w)}
                         aria-label={`${designs[0] ? 'Unduh poster' : 'Buat poster'} — ${name}`}
                         className="app-press mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-sm font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
-                        {busy === 'poster' ? <><Loader2 size={17} className="animate-spin" /> Membuat poster…</> : <><Download size={17} /> {designs[0] ? 'Unduh poster' : 'Buat poster'}</>}
+                        {busy === `poster-${w.id}` ? <><Loader2 size={17} className="animate-spin" /> Membuat poster…</> : <><Download size={17} /> {designs[0] ? 'Unduh poster' : 'Buat poster'}</>}
                       </button>
                       {open && (
                         designs.length === 0 ? (
-                          <p className="mt-2 rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">Poster belum dibuat. Tekan Buat poster, atau menu titik tiga untuk Poster ZIP dan lainnya.</p>
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                              {photo
+                                ? <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${name}`} className="aspect-square w-full object-cover opacity-80" />
+                                : <span className="flex aspect-square w-full items-center justify-center bg-brand-50 text-brand-500"><Award size={28} /></span>}
+                              <div className="space-y-1.5 p-2">
+                                <p className="text-[11px] font-bold text-slate-700">Poster {w.awardTitle}</p>
+                                {busy === `poster-${w.id}` ? (
+                                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700"><Loader2 size={13} className="animate-spin" /> Sedang dibuat…</p>
+                                ) : (
+                                  <>
+                                    <p className="text-[11px] leading-snug text-slate-500">{posterError[w.id] ?? 'Poster belum dibuat di perangkat ini.'}</p>
+                                    <Button size="sm" variant="ghost" className="w-full" onClick={() => void makePoster(w)}>Buat poster</Button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         ) : (
                           <div className="mt-2 grid grid-cols-2 gap-2">
                             {designs.map((design, designIndex) => (

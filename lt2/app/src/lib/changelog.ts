@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122503
+export const WEBAPP_REVISION = 2026122504
 export const WEBAPP_VERSION_LABEL = 'Webapp 25 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-25-frame-otomatis-perangkat",
+    "date": "2026-12-25",
+    "scope": "webapp",
+    "version": "Webapp 25 Des 2026",
+    "title": "Folder peserta tidak lagi kosong bila frame dibuat di aplikasi",
+    "items": [
+      "Frame peserta yang dibuat di aplikasi Android kini tampil juga di webapp: saat folder peserta dibuka, frame yang belum ada di browser ini dibuat ulang otomatis di perangkat ini lalu muncul di grid Ber-frame, tanpa kotak keterangan teknis.",
+      "Selama pembuatan berjalan, slot foto menunjukkan status Sedang dibuat. Bila gagal, foto mentah tetap tampil dengan tombol Buat frame untuk mencoba lagi.",
+      "Folder pemenang yang posternya belum ada di perangkat ini juga membuat posternya otomatis saat dibuka; tombol Buat poster kini membuat poster pemenang itu saja, bukan semua pemenang sekaligus."
+    ]
+  },
   {
     "id": "webapp-2026-12-25-preview-zoom",
     "date": "2026-12-25",

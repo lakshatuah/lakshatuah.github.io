@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart, Image as ImageIcon, Loader2, MessageCircle, MoreVertical, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select } from '../../components/ui'
@@ -112,6 +112,26 @@ export function AsetPeserta() {
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
   const safePage = Math.min(page, pageCount)
   const pageFolders = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+
+  // Frame yang dibuat di perangkat lain (mis. aplikasi Android) hanya
+  // meninggalkan penanda siap di server; file hasilnya tidak ikut ke
+  // browser ini. Folder dibuka + penanda siap + file lokal kurang =
+  // buat ulang otomatis di perangkat ini (jalur generate yang sama,
+  // dedupe varian lokal), supaya grid Ber-frame langsung terisi tanpa
+  // kotak teknis. Sekali per folder dibuka; gagal = slot foto mentah
+  // + tombol Buat frame, bukan percobaan berulang diam-diam.
+  const autoRebuildTried = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!openKey) { autoRebuildTried.current.clear(); return }
+    const folder = folders.find((f) => f.key === openKey)
+    if (!folder || !folder.serverFrameReady) return
+    if (folder.framedDesigns.length >= folder.rawCount) return
+    const job = state.autoGenerateJobs?.[frameJobKey(folder.registration.id)]
+    if (job?.status === 'generating') return
+    if (autoRebuildTried.current.has(folder.key)) return
+    autoRebuildTried.current.add(folder.key)
+    retryAutoGenerateParticipantFrame(folder.registration.id)
+  }, [openKey, folders, state.autoGenerateJobs, retryAutoGenerateParticipantFrame])
 
   if (!template) return <Card><p className="text-sm text-slate-500">Template frame peserta belum tersedia.</p></Card>
 
@@ -392,7 +412,7 @@ export function AsetPeserta() {
     const reg = folder.registration
     const job = state.autoGenerateJobs?.[frameJobKey(reg.id)]
     const jobRunning = job?.status === 'generating'
-    const showRetry = !folder.frameComplete
+    const showRetry = folder.framedDesigns.length < folder.rawCount
     const firstDesign = folder.framedDesigns[0]
     return (
       <div className="space-y-3">
@@ -505,16 +525,20 @@ export function AsetPeserta() {
           {(job || showRetry) && (
             <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${job?.status === 'failed' ? 'bg-rose-50 text-rose-800' : jobRunning ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
               <span className="min-w-0 flex-1">
-                {job ? job.message : `Ber-frame baru ${folder.framedCount}/${folder.rawCount}.`}
+                {jobRunning
+                  ? 'Sedang membuat frame di perangkat ini…'
+                  : job?.status === 'failed'
+                    ? 'Frame belum berhasil dibuat di perangkat ini. Ketuk Buat frame untuk mencoba lagi.'
+                    : `Ber-frame ${folder.framedDesigns.length}/${folder.rawCount} di perangkat ini.`}
               </span>
               {jobRunning && (
                 <Button size="sm" variant="ghost" onClick={() => { const res = cancelGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
                   Batalkan
                 </Button>
               )}
-              {showRetry && (
+              {showRetry && !jobRunning && (
                 <Button size="sm" variant="ghost" onClick={() => { const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
-                  <RefreshCw size={13} /> {job?.status === 'failed' ? 'Coba lagi' : 'Generate frame'}
+                  <RefreshCw size={13} /> Buat frame
                 </Button>
               )}
             </div>
@@ -533,16 +557,36 @@ export function AsetPeserta() {
                 </div>
               ))}
             </div>
-          ) : folder.framedDesigns.length === 0 ? (
-            <p className="mt-2 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-xs leading-relaxed text-slate-500">
-              {folder.serverFrameReady
-                ? 'Server menyatakan ber-frame siap, tetapi file hasilnya ada di perangkat yang membuatnya. Bagikan tetap bisa — frame dibuat ulang di perangkat ini saat dibagikan.'
-                : 'Belum ada hasil ber-frame di perangkat ini. Frame dibuat otomatis saat peserta disetujui / ditandai Diposting, atau ketuk Bagikan (dibuat saat itu juga).'}
-            </p>
           ) : (
             <>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {[...folder.framedDesigns].sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b)).map((design, di) => (
+              {reg.photos.map((photo, i) => {
+                const design = folder.framedDesigns.find((d) => framedPhotoIndex(d) === i + 1)
+                if (!design) {
+                  // Slot foto yang frame-nya belum ada di perangkat ini:
+                  // foto mentah + status manusiawi + tombol buat. Saat
+                  // pembuatan otomatis berjalan, slot menunjukkan proses.
+                  return (
+                    <div key={photo.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                      <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${i + 1} ${reg.childFullName}`} className="aspect-square w-full object-cover opacity-80" />
+                      <div className="space-y-1.5 p-2">
+                        <p className="text-[11px] font-bold text-slate-700">Foto {i + 1}</p>
+                        {jobRunning ? (
+                          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700"><Loader2 size={13} className="animate-spin" /> Sedang dibuat…</p>
+                        ) : (
+                          <>
+                            <p className="text-[11px] leading-snug text-slate-500">{job?.status === 'failed' ? 'Frame belum berhasil dibuat.' : 'Frame belum dibuat di perangkat ini.'}</p>
+                            <Button size="sm" variant="ghost" className="w-full" onClick={() => { const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                              <RefreshCw size={13} /> Buat frame
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )
+                }
+                const di = [...folder.framedDesigns].sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b)).findIndex((d) => d.id === design.id)
+                return (
                 <div key={design.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
                   <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="aspect-square w-full object-cover" onPreview={() => setPreview({ kind: 'framed', index: di })} />
                   <div className="space-y-1.5 p-2">
@@ -563,7 +607,8 @@ export function AsetPeserta() {
                     </div>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
             <p className="mt-1 text-[11px] text-slate-400">Ketuk foto untuk preview besar (geser antar foto).</p>
             </>
