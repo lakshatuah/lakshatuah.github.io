@@ -8,6 +8,7 @@ import { prefetchContextFromNavigator, scheduleHeavyChunkPrefetch } from './lib/
 import { ToastProvider } from './components/ui'
 import { RefreshingPill } from './components/StatSkeleton'
 import { Layout, roleHome } from './components/Layout'
+import { hasPublicWinners } from './lib/publicEvent'
 import { AttentionWatcher } from './components/attention'
 // Rute publik juga lazy: muat awal hanya shell + halaman yang dibuka,
 // bukan semua halaman publik sekaligus.
@@ -141,8 +142,26 @@ function RouteLoading() {
 }
 
 function RoleRoutes() {
-  const { state, gasStatus } = useStore()
+  const { state, gasStatus, session, gasEnabled } = useStore()
   const role = state.currentRole
+  // Root tanpa sesi staf yang sah SELALU ke Beranda publik (review live
+  // 2026-12-25: kunjungan dingin sempat mendarat di #/login Admin).
+  // Akar: currentRole persisten di localStorage bisa tertinggal
+  // ADMIN/OWNER (mis. sesi kedaluwarsa) — root lama mengikuti
+  // roleHome[currentRole] → RequireStaff → /login, kunjungan berikutnya
+  // baru bersih. Root kini hanya mengikuti sesi login yang benar-benar
+  // sah; jalur staf yang dikenal Owner (#/login langsung, tombol Masuk)
+  // tidak berubah.
+  const staffSessionOk = !!session && (!gasEnabled || isGasSessionValid())
+  const homePath = staffSessionOk && session ? roleHome[session.role] : '/public/beranda'
+  // Halaman Pemenang disembunyikan dari publik selama belum ada pemenang
+  // terumumkan (menu juga disembunyikan di Layout). Hanya dialihkan
+  // setelah hidrasi selesai ('ready'/'off') — saat loading/error data
+  // belum tentu kosong, jangan kunci halaman dari tebakan. Staf yang
+  // sedang login tetap bisa membuka untuk memeriksa.
+  const winnersHidden = !staffSessionOk
+    && (gasStatus === 'ready' || gasStatus === 'off')
+    && !hasPublicWinners(state)
   // Prefetch chunk berat (Template Designer + Aset + mesin desain) saat
   // idle, hanya staf dan hanya setelah aplikasi tampil (hidrasi tidak
   // lagi memblokir) — klik pertama ke halaman itu jadi seketika.
@@ -160,13 +179,13 @@ function RoleRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Suspense fallback={<RouteLoading />}><Login /></Suspense>} />
-      <Route path="/" element={<Navigate to={roleHome[role]} replace />} />
+      <Route path="/" element={<Navigate to={homePath} replace />} />
       <Route path="/public/*" element={<Layout><Suspense fallback={<RouteLoading />}><Routes>
         <Route path="beranda" element={<Beranda />} />
         <Route path="daftar" element={<Daftar />} />
         <Route path="status" element={<Status />} />
         <Route path="galeri" element={<Galeri />} />
-        <Route path="pemenang" element={<Pemenang />} />
+        <Route path="pemenang" element={winnersHidden ? <Navigate to="/public/beranda" replace /> : <Pemenang />} />
         <Route path="testimoni" element={<Testimoni />} />
         <Route path="privasi" element={<Privasi />} />
         <Route path="syarat" element={<Syarat />} />
@@ -206,7 +225,7 @@ function RoleRoutes() {
         <Route path="setup" element={<Setup />} />
         <Route path="*" element={<Navigate to="dashboard" replace />} />
       </Routes></Suspense></Layout></RequireStaff>} />
-      <Route path="*" element={<Navigate to={roleHome[role]} replace />} />
+      <Route path="*" element={<Navigate to={homePath} replace />} />
     </Routes>
   )
 }

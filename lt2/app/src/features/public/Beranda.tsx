@@ -340,6 +340,48 @@ export function Beranda() {
   // tiap pertanyaan sekali (pengumuman di atas memakai pola yang sama:
   // filter event + TEST).
   const faqItems = publicFaqItemsForEvent(state.faqs ?? state.faqItems ?? [], state.events, event.id)
+  // Harga mulai + metode bayar di layar pertama (review live
+  // 2026-12-25) — WAJIB diturunkan dari data paket/metode live event
+  // ini, tidak pernah hardcode. Promo Special Offer yang sedang jalan
+  // ikut dihitung supaya "mulai" benar-benar harga terendah yang bisa
+  // dibayar hari ini.
+  const activePackages = event.packages.filter((p) => p.isActive)
+  const cheapestPrice = activePackages.length > 0
+    ? Math.min(...activePackages.map((p) => {
+        const offer = isOpen ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
+        return offer && offer.promoPrice < p.price ? offer.promoPrice : p.price
+      }))
+    : null
+  const paymentLabels = state.paymentMethods
+    .filter((m) => m.eventId === event.id && m.isActive)
+    .map((m) => m.label.replace(/laksha tuah/i, '').trim() || m.label)
+  // FAQ kepercayaan (review live 2026-12-25) ditambahkan di bawah FAQ
+  // Owner/bawaan, diturunkan dari data event (tanggal pengumuman,
+  // kontak). Tanpa karangan SLA/kebijakan: verifikasi manual tanpa
+  // janji jam pasti; refund mengikuti Syarat & Ketentuan yang sudah
+  // terbit (pengajuan lewat WhatsApp, keputusan panitia).
+  const trustFaqItems = [
+    {
+      title: 'Bagaimana panitia membuktikan hadiah benar-benar diberikan?',
+      content: `Daftar hadiah tiap event tampil terbuka di tab Hadiah Beranda ini, dan pemenang diumumkan di situs ini serta Instagram ${eventIg(event)}. Hadiah fisik dikirim ke alamat yang diisi pemenang sendiri di halaman Cek Status, dan peserta bisa memantau status pendaftarannya kapan pun lewat Cek Status. Bila ada yang janggal, tanyakan langsung ke Admin lewat WhatsApp ${eventWa(event)}.`,
+    },
+    {
+      title: 'Kalau pembayaran atau foto saya ditolak, bagaimana? Bisakah refund?',
+      content: `Pendaftaran yang ditolak tidak mendapat nomor peserta dan fotonya tidak diposting; alasan penolakan bisa dilihat lewat Cek Status. Untuk pengembalian dana: pendaftaran yang sudah diverifikasi dan fotonya sudah diposting pada dasarnya tidak dapat dibatalkan. Permintaan pembatalan sebelum verifikasi/pemostingan, atau karena kesalahan panitia (misalnya pembayaran ganda), ajukan lewat WhatsApp resmi ${eventWa(event)} dengan menyebut nama anak, nomor peserta (bila sudah terbit), dan bukti pembayaran — panitia memeriksa lalu menyampaikan keputusan serta cara pengembaliannya lewat WhatsApp, sesuai Syarat & Ketentuan.`,
+    },
+    {
+      title: 'Pemenang diumumkan di mana dan kapan?',
+      content: `Pengumuman pemenang Event Ke-${event.eventNumber} dijadwalkan ${formatDate(event.announcementDate)} di situs ini dan Instagram ${eventIg(event)}. Peserta juga bisa memantau hasil dan mengisi alamat pengiriman hadiah (bila menang) lewat halaman Cek Status.`,
+    },
+    {
+      title: 'Foto anak saya dipakai untuk apa saja?',
+      content: `Foto yang disetujui diposting dalam bingkai resmi lomba di Instagram ${eventIg(event)} (dengan nama, nomor peserta, dan kategori) dan ditampilkan di galeri situs ini — foto dinilai dari postingan tersebut. Nomor WhatsApp, tanggal lahir lengkap, bukti pembayaran, dan alamat pengiriman tidak ditampilkan ke publik. Rinciannya ada di Kebijakan Privasi, dan orang tua/wali bisa meminta data anak diperbaiki atau dihapus lewat WhatsApp resmi ${eventWa(event)}.`,
+    },
+    {
+      title: 'Berapa lama verifikasi pendaftaran dan pembayaran?',
+      content: `Verifikasi dilakukan manual oleh Admin yang memeriksa data, foto, dan bukti pembayaran — jadi tidak ada janji jam pasti. Setelah disetujui, anak mendapat 1 nomor peserta resmi. Pantau perkembangannya lewat halaman Cek Status; bila status belum berubah dan kamu khawatir, hubungi Admin lewat WhatsApp ${eventWa(event)} dengan menyebut nama anak dan nomor WhatsApp yang dipakai mendaftar.`,
+    },
+  ]
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col">
@@ -409,6 +451,20 @@ export function Beranda() {
                 <Link to="/public/status" className="btn btn-ghost px-3.5 py-2 text-[13px] md:px-5 md:py-3 md:text-base">{home.ctaSecondaryLabel}</Link>
               )}
             </div>
+            {isOpen && cheapestPrice !== null && (
+              <div className="mt-2 md:mt-4">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] font-bold text-slate-900 md:text-sm">
+                  <Banknote size={14} className="shrink-0 text-brand-600" />
+                  <span>Mulai {rupiah(cheapestPrice)}{paymentLabels.length > 0 ? <> · bayar {paymentLabels.join('/')}</> : ''}</span>
+                  <button type="button" onClick={() => setTab('paket')} className="font-semibold text-brand-700 underline">Lihat paket</button>
+                </p>
+                <p className="mt-0.5 break-words text-[10px] leading-relaxed text-slate-500 md:text-xs">
+                  Pembayaran diverifikasi manual oleh Admin — nomor peserta terbit setelah pendaftaran disetujui, pantau lewat Cek Status.
+                  {' '}Tanya panitia: <a href={eventWaLink(event)} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">WhatsApp {eventWa(event)}</a>
+                  {' '}· <a href={eventIgLink(event)} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">{eventIg(event)}</a>
+                </p>
+              </div>
+            )}
             {home.showCountdown && isOpen && !countdown.expired && (
               <div className="mt-2.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-2xl bg-brand-800 py-1.5 pl-2.5 pr-3 text-white shadow-[0_8px_20px_-10px_rgba(101,45,63,0.7)] md:mt-5 md:rounded-full" role="timer" aria-label="Sisa waktu pendaftaran">
                 <span className="pulse-dot h-2 w-2 rounded-full bg-gold-400" aria-hidden="true" />
@@ -658,7 +714,10 @@ export function Beranda() {
             <div>
               <SectionTitle dense title="Sering Ditanyakan" subtitle="Ketuk pertanyaan untuk membuka jawabannya" />
               {faqItems.length > 0 ? (
-                <Accordion items={faqItems.map((f) => ({ title: f.question, content: f.answer }))} />
+                <Accordion items={[
+                  ...faqItems.map((f) => ({ title: f.question, content: f.answer })),
+                  ...trustFaqItems.filter((t) => !faqItems.some((f) => f.question.trim().toLowerCase() === t.title.toLowerCase())),
+                ]} />
               ) : (
               <Accordion items={[
                 {
@@ -681,6 +740,7 @@ export function Beranda() {
                   title: 'Kapan e-sertifikat bisa diunduh?',
                   content: 'E-sertifikat peserta tersedia di halaman Cek Status setelah foto peserta diposting panitia. Nomor peserta/WA menampilkan ringkasan; detail dan unduhan dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak.',
                 },
+                ...trustFaqItems,
               ]} />
               )}
             </div>
@@ -788,6 +848,14 @@ export function Beranda() {
               <Ticket size={14} className="mt-0.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words"><strong>Punya kupon dari event sebelumnya?</strong> Nilai potongan dan paket yang berlaku mengikuti ketentuan kupon yang kamu terima — masukkan kodenya saat pendaftaran dan potongannya dihitung otomatis.</span>
             </p>
+            <p className="mt-2 flex items-start gap-2 rounded-xl border border-[var(--line)] bg-white p-2.5 text-[10px] leading-relaxed text-slate-600 md:text-xs md:leading-relaxed">
+              <ShieldCheck size={14} className="mt-0.5 shrink-0 text-brand-600" />
+              <span className="min-w-0 flex-1 break-words">
+                Pembayaran{paymentLabels.length > 0 ? <> ({paymentLabels.join('/')})</> : ''} diverifikasi manual oleh Admin — tidak ada janji jam pasti, nomor peserta terbit setelah pendaftaran disetujui.
+                Bila pembayaran atau foto ditolak, pendaftaran tidak mendapat nomor peserta dan foto tidak diposting; alasannya bisa dilihat lewat Cek Status,
+                dan pengajuan pembatalan/refund sebelum verifikasi/pemostingan (atau karena kesalahan panitia) lewat WhatsApp resmi {eventWa(event)} sesuai Syarat &amp; Ketentuan.
+              </span>
+            </p>
           </Card>
         )}
 
@@ -854,6 +922,11 @@ export function Beranda() {
             </div>
             {syaratMode === 'syarat' ? (
               <>
+                {!activeCategories.includes('OPEN') && (
+                  <p className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold leading-relaxed text-amber-900 md:text-xs" role="note">
+                    Event Ke-{event.eventNumber} hanya membuka kategori {activeCategories.map(categoryLabel).join(' & ')} — kategori Open (14 tahun ke atas) <strong>tidak dibuka di event ini</strong>, termasuk bila disebut dalam ketentuan di bawah.
+                  </p>
+                )}
                 <p className="mb-2 text-[10px] text-slate-500 md:text-sm">{terms.length} ketentuan yang wajib dipenuhi peserta</p>
                 <ul className="space-y-1.5 md:space-y-3">
                   {terms.map((r, i) => (

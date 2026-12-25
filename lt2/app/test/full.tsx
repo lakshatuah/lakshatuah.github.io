@@ -67,7 +67,7 @@ import { cleanFontOverrides, craftIframeUrl, fontOverrideSadarLayers, participan
 import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } from '../src/lib/generatedGroups'
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns, participantFrameEditDesign, framedPhotoIndex } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
-import { eventStatusTone, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
+import { eventStatusTone, hasApprovedTestimonials, hasPublicWinners, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
 import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
 import { archiveKindAllowed, archiveSettingKey, ARCHIVE_KIND_LABELS } from '../src/lib/telegramArchive'
@@ -102,7 +102,7 @@ import { UploadPhotoGrid } from '../src/components/UploadPhotoGrid'
 import { PaymentMethodPicker, copyTextToClipboard, filterPickerMethods, groupPickerMethods, normalizePickerMethods, qrisDownloadFileName } from '../src/components/PaymentMethodPicker'
 import { computeSetupStatus, defaultSetupProgress, isPlaceholderPaymentInfo, normalizeSetupProgress, resolveHasRecoveryCode, resolveSetupEvent, SETUP_STEPS, type SetupProgress, type SetupServerFacts } from '../src/lib/setupWizard'
 import { Setup } from '../src/features/owner/Setup'
-import { LEGACY_HOME_HERO_TEXT, migrateLegacyHomeText } from '../src/lib/homeConfig'
+import { LEGACY_HOME_HERO_TEXT, homeHeroParagraph, migrateLegacyHomeText } from '../src/lib/homeConfig'
 import { downloadCertificate } from '../src/lib/certificate'
 import type { Announcement, AppState, ContestEvent, Coupon, EventTemplate, GeneratedDesign, Registration, RegistrationPhoto, TemplateType, TestimonialItem, Winner } from '../src/types'
 import { Beranda, closeCountdownTargetMs } from '../src/features/public/Beranda'
@@ -4589,9 +4589,15 @@ test('Layout menyediakan navigasi bawah bergaya aplikasi untuk mobile', () => {
   act(() => { renderer.root.findByProps({ 'aria-haspopup': 'dialog' }).props.onClick() })
   const sheet = findNode(renderer.toJSON(), (n: any) => n.props?.role === 'dialog')
   const sheetText = JSON.stringify(sheet)
-  for (const label of ['Galeri', 'Pemenang', 'Testimoni']) {
+  for (const label of ['Galeri', 'Pemenang']) {
     assert.ok(sheetText.includes(label), `label "${label}" tidak ada di lembar Lainnya`)
   }
+  // Review live 2026-12-25: bukti sosial kosong disembunyikan dari menu
+  // publik — demo tidak punya testimoni APPROVED, jadi Testimoni tidak
+  // ditawarkan; entri Admin + Versi juga tidak tampil untuk publik.
+  assert.equal(sheetText.includes('Testimoni'), false, 'Testimoni kosong seharusnya disembunyikan dari lembar Lainnya')
+  assert.equal(sheetText.includes('Masuk Admin'), false, 'entri Admin seharusnya disembunyikan dari lembar Lainnya publik')
+  assert.equal(sheetText.includes('Versi v141'), false, 'Versi seharusnya disembunyikan dari lembar Lainnya publik')
   for (const label of ['Beranda', 'Daftar', 'Status']) {
     assert.equal(sheetText.includes(`>${label}<`), false, `label "${label}" sudah ada di nav bawah, tidak perlu di lembar Lainnya`)
   }
@@ -8281,7 +8287,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v140'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v141'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8967,7 +8973,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v140'), 'CACHE sw.js belum naik ke v140')
+  assert.ok(sw.includes('laksha-tuah-v141'), 'CACHE sw.js belum naik ke v141')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8986,7 +8992,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v140')
+  assert.equal(APP_VERSION, 'v141')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -9009,21 +9015,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v140'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v141'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v140') && sw.includes('bridge.js?v=v140'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v141') && sw.includes('bridge.js?v=v141'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v140'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v141'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v140'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v141'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -11645,7 +11651,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v140'), 'CACHE sw.js belum naik ke v140')
+  assert.ok(sw.includes('laksha-tuah-v141'), 'CACHE sw.js belum naik ke v141')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13269,4 +13275,29 @@ test('sesi login awet di localStorage (2026-12-25 v137)', () => {
   assert.equal(isGasSessionValid(), true)
   clearGasSession()
   assert.equal(getGasSession(), null)
+})
+
+test('review 2026-12-25: copy hero selaras data event + bukti sosial kondisional', () => {
+  const ev = {
+    description: 'Lomba foto Laksha Tuah Photo Contest — tema bebas, untuk semua usia.',
+    theme: 'Sadar Kamera', enabledCategories: ['BABY', 'KIDS'], babyMaxMonths: 30, kidsMaxMonths: 167,
+  } as never
+  assert.equal(homeHeroParagraph(ev, null),
+    'Lomba foto Laksha Tuah Photo Contest — tema Sadar Kamera. Terbuka untuk Baby (0–2,5 tahun) dan Kids (2,6–sebelum 14 tahun).')
+  // Open dibuka: "semua usia" sah dan rentang Open disebut.
+  const evOpen = { ...(ev as object), enabledCategories: ['BABY', 'KIDS', 'OPEN'] } as never
+  assert.ok(homeHeroParagraph(evOpen, null).includes('Open (14 tahun ke atas)'))
+  // Bukti sosial: kosong = disembunyikan; ada isi = tampil.
+  assert.equal(hasPublicWinners({ events: [], winners: [] } as never), false)
+  assert.equal(hasPublicWinners({
+    events: [{ id: 1, status: 'ANNOUNCED', title: 'Event Ke-1' }],
+    winners: [{ eventId: 1 }],
+  } as never), true)
+  assert.equal(hasApprovedTestimonials({ testimonials: [] } as never), false)
+  assert.equal(hasApprovedTestimonials({
+    testimonials: [{ status: 'APPROVED', eventLabel: 'Event Ke-1', name: 'Ibu A', quote: 'Seru sekali ikut lomba ini' }],
+  } as never), true)
+  assert.equal(hasApprovedTestimonials({
+    testimonials: [{ status: 'PENDING', eventLabel: 'Event Ke-1', name: 'Ibu A', quote: 'Seru sekali ikut lomba ini' }],
+  } as never), false)
 })

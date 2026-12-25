@@ -6,7 +6,7 @@ import { Badge, Button, Card, Input, Select, Textarea, useToast } from '../../co
 import { TestimonialMedia } from '../../components/TestimonialMedia'
 import { OfflineBanner } from './OfflineBanner'
 import { isTestEventTitle } from '../../lib/utils'
-import { isRegistrationOpen } from '../../lib/publicEvent'
+import { hasPublicWinners, isRegistrationOpen } from '../../lib/publicEvent'
 import type { AppState } from '../../types'
 
 /**
@@ -44,12 +44,25 @@ export function Testimoni() {
   // yang pendaftarannya benar-benar terbuka; selain itu arahkan ke
   // halaman pemenang / cek status yang relevan.
   const openEvent = state.events.find((e) => isRegistrationOpen(e))
-  const announcedEvent = state.events.find((e) => e.status === 'ANNOUNCED' || e.status === 'ARCHIVED')
   const cta = openEvent
     ? { to: '/public/daftar', label: 'Daftar Sekarang' }
-    : announcedEvent
+    : hasPublicWinners(state)
       ? { to: '/public/pemenang', label: 'Lihat Pemenang' }
       : { to: '/public/status', label: 'Cek Status' }
+  // Statistik jujur (review live 2026-12-25): bootstrap publik hanya
+  // membawa event berjalan, jadi "1 Seri Event" bertabrakan dengan
+  // Event Ke-4. Seri diturunkan dari nomor event tertinggi yang
+  // diketahui publik; kartu bernilai 0 (mis. Pemenang) disembunyikan.
+  const seriEvent = Math.max(
+    totalEvent,
+    ...state.events.filter((e) => !isTestEventTitle(e.title)).map((e) => e.eventNumber),
+    0,
+  )
+  const statCards = [
+    { label: 'Pendaftar', value: totalPendaftar, icon: Camera, tone: 'text-brand-600 bg-brand-50' },
+    { label: 'Seri Event', value: seriEvent, icon: Sparkles, tone: 'text-violet-600 bg-violet-50' },
+    { label: 'Pemenang', value: totalPemenang, icon: Heart, tone: 'text-emerald-600 bg-emerald-50' },
+  ].filter((s) => s.value > 0)
   const [name, setName] = useState('')
   const [role, setRole] = useState('Orang tua peserta')
   const [eventLabel, setEventLabel] = useState('')
@@ -93,12 +106,9 @@ export function Testimoni() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {[
-          { label: 'Pendaftar', value: totalPendaftar, icon: Camera, tone: 'text-brand-600 bg-brand-50' },
-          { label: 'Seri Event', value: totalEvent, icon: Sparkles, tone: 'text-violet-600 bg-violet-50' },
-          { label: 'Pemenang', value: totalPemenang, icon: Heart, tone: 'text-emerald-600 bg-emerald-50' },
-        ].map((s) => (
+      {statCards.length > 0 && (
+      <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${statCards.length}, minmax(0, 1fr))` }}>
+        {statCards.map((s) => (
           <Card key={s.label} className="p-3 text-center sm:p-4">
             <span className={`mx-auto flex h-8 w-8 items-center justify-center rounded-xl sm:h-9 sm:w-9 ${s.tone}`}><s.icon size={16} /></span>
             <p className="mt-1.5 font-display text-xl font-bold text-slate-900 sm:text-2xl">{s.value}</p>
@@ -106,6 +116,7 @@ export function Testimoni() {
           </Card>
         ))}
       </div>
+      )}
 
       <div>
         <div className="mb-2.5">

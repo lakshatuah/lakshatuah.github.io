@@ -1071,6 +1071,10 @@ export function Daftar() {
                 <ShieldCheck size={16} className="shrink-0 text-brand-600" />
                 <p className="min-w-0 flex-1 break-words text-[10px] leading-relaxed text-slate-600">Pastikan nama dan IG sesuai identitas {openEnabled ? 'peserta' : 'anak'}.</p>
               </div>
+              <p className="mb-2.5 break-words px-0.5 text-[10px] leading-relaxed text-slate-500">
+                Data {openEnabled ? 'peserta' : 'anak'} hanya dipakai untuk lomba ini (verifikasi, posting foto peserta, dan pengumuman) — nomor WhatsApp dan tanggal lahir lengkap tidak ditampilkan ke publik.{' '}
+                <a href="#/public/privasi" target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">Kebijakan Privasi</a>
+              </p>
               <div className="mb-2.5 rounded-xl border border-gold-200 bg-gold-50/70 p-2.5">
                 <label className="flex cursor-pointer items-start gap-2.5">
                   <input

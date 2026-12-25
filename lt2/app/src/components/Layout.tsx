@@ -1,4 +1,4 @@
-import { Camera, Check, CreditCard, Crown, Home, Images, LayoutDashboard, LayoutGrid, Megaphone, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText, Info } from 'lucide-react'
+import { Camera, Check, CreditCard, Crown, Home, Images, Instagram, LayoutDashboard, LayoutGrid, Megaphone, MessageCircle, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText, Info } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
@@ -6,8 +6,8 @@ import { APP_VERSION } from '../lib/appUpdate'
 import { Badge } from './ui'
 import { NavBadge, useAttentionItems } from './attention'
 import { attentionByRoute } from '../lib/attention'
-import { isTestEventTitle } from '../lib/utils'
-import { eventStatusTone, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../lib/publicEvent'
+import { eventIg, eventIgLink, eventWa, eventWaLink, isTestEventTitle } from '../lib/utils'
+import { eventStatusTone, hasApprovedTestimonials, hasPublicWinners, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../lib/publicEvent'
 import {
   dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive,
   offerHasDisplayType, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup,
@@ -204,7 +204,15 @@ export function Layout({ children }: { children: ReactNode }) {
     : location.pathname.startsWith('/owner')
       ? 'OWNER'
       : 'PUBLIC'
-  const nav = NAV[role]
+  // Bukti sosial kosong disembunyikan dari menu publik (review live
+  // 2026-12-25): Pemenang/Testimoni hanya muncul bila isinya ada.
+  // Staf yang sedang login tetap melihat menunya untuk memeriksa.
+  const nav = NAV[role].filter((item) => {
+    if (role !== 'PUBLIC' || session) return true
+    if (item.to === '/public/pemenang') return hasPublicWinners(state)
+    if (item.to === '/public/testimoni') return hasApprovedTestimonials(state)
+    return true
+  })
   const openEvent = publicEventFor(state.events, state.activeEventId)
   // Cocok terpanjang: /admin/aset-semua tidak boleh tertangkap menu yang
   // rutenya awalan darinya (dulu header menampilkan "Aset Peserta").
@@ -258,7 +266,10 @@ export function Layout({ children }: { children: ReactNode }) {
   // di atas sheet.
   const renderSessionBlock = (withSwitch: boolean, compact = false) => (
     <div className={`border-t border-[var(--line)] ${compact ? 'px-3 py-2' : 'p-3'}`}>
-      <p className="px-2 pb-1 text-[11px] font-semibold text-[var(--dim)]">Versi {APP_VERSION}</p>
+      {/* Versi hanya untuk staf yang masuk (penanda diagnostik) —
+          publik tidak perlu melihat "Versi vXXX" di menu Lainnya
+          (review live 2026-12-25). */}
+      {session && <p className="px-2 pb-1 text-[11px] font-semibold text-[var(--dim)]">Versi {APP_VERSION}</p>}
       {session ? (
         <>
           <p className="px-2 text-[11px] font-semibold text-[var(--dim)]">Masuk sebagai</p>
@@ -280,11 +291,20 @@ export function Layout({ children }: { children: ReactNode }) {
         </>
       ) : (
         <>
-          <p className={`px-2 ${compact ? 'pb-1.5' : 'pb-2'} text-[11px] font-semibold text-[var(--dim)]`}>Area staf terkunci</p>
-          <Link to="/login" onClick={() => { setMobileOpen(false); setSheetOpen(false) }} className="btn btn-primary w-full px-3 py-2 text-xs">
-            <LogIn size={14} /> Masuk Admin / Owner
-          </Link>
-          <p className={`px-2 ${compact ? 'pt-1.5' : 'pt-2'} text-[11px] leading-relaxed text-slate-500`}>Portal publik tetap terbuka tanpa login.</p>
+          {/* Publik: entri Admin tidak ditampilkan di menu Lainnya
+              (review live 2026-12-25) — jalur staf yang dikenal Owner
+              tetap #/login langsung / tombol Masuk di header. Sebagai
+              gantinya kontak panitia yang mudah ditemukan. */}
+          <p className={`px-2 ${compact ? 'pb-1.5' : 'pb-2'} text-[11px] font-semibold text-[var(--dim)]`}>Hubungi panitia</p>
+          <div className="flex flex-wrap gap-1.5 px-1">
+            <a href={eventWaLink(openEvent)} target="_blank" rel="noreferrer" className="btn btn-primary px-3 py-2 text-xs">
+              <MessageCircle size={14} /> WhatsApp {eventWa(openEvent)}
+            </a>
+            <a href={eventIgLink(openEvent)} target="_blank" rel="noreferrer" className="btn btn-ghost px-3 py-2 text-xs">
+              <Instagram size={14} /> {eventIg(openEvent)}
+            </a>
+          </div>
+          <p className={`px-2 ${compact ? 'pt-1.5' : 'pt-2'} text-[11px] leading-relaxed text-slate-500`}>Tanya pendaftaran, pembayaran, dan pengumuman lewat WhatsApp atau Instagram resmi.</p>
         </>
       )}
     </div>

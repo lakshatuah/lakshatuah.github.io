@@ -5,9 +5,11 @@
  * publik/peserta; keduanya hanya untuk Admin/Owner yang sudah login.
  */
 import { Link } from 'react-router-dom'
-import { Camera, Images, MessageCircle, ShieldCheck, Sparkles, Star, Trophy } from 'lucide-react'
+import { Camera, Images, Instagram, MessageCircle, ShieldCheck, Sparkles, Star, Trophy } from 'lucide-react'
 import { Badge, Card } from '../../components/ui'
+import { useStore } from '../../store/store'
 import { LEGAL_CONTACT_WA, LEGAL_CONTACT_WA_LINK, LEGAL_INSTAGRAM } from '../../lib/legalContent'
+import { hasApprovedTestimonials, hasPublicWinners } from '../../lib/publicEvent'
 import { OfflineBanner } from './OfflineBanner'
 
 const LANGKAH = [
@@ -26,6 +28,15 @@ const TAUTAN = [
 ]
 
 export function Tentang() {
+  const { state, session } = useStore()
+  // Tautan bukti sosial kosong disembunyikan sama seperti menu publik
+  // (review live 2026-12-25); staf yang masuk tetap melihatnya.
+  const tautan = TAUTAN.filter((t) => {
+    if (session) return true
+    if (t.to === '/public/pemenang') return hasPublicWinners(state)
+    if (t.to === '/public/testimoni') return hasApprovedTestimonials(state)
+    return true
+  })
   return (
     <div className="mx-auto max-w-3xl space-y-2.5 pb-4">
       <OfflineBanner />
@@ -65,7 +76,7 @@ export function Tentang() {
         <section>
           <h2 className="font-display text-[15px] font-bold text-brand-800 sm:text-base">Jelajahi</h2>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {TAUTAN.map((t) => (
+            {tautan.map((t) => (
               <Link
                 key={t.to}
                 to={t.to}
@@ -91,7 +102,14 @@ export function Tentang() {
         >
           <MessageCircle size={15} /> Tanya panitia via WhatsApp {LEGAL_CONTACT_WA}
         </a>
-        <p className="mt-2 text-[11px] text-slate-500">Instagram resmi: {LEGAL_INSTAGRAM}</p>
+        <a
+          href={`https://www.instagram.com/${LEGAL_INSTAGRAM.replace(/^@/, '')}`}
+          target="_blank"
+          rel="noreferrer"
+          className="app-press ml-2 mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2 text-[13px] font-bold text-slate-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+        >
+          <Instagram size={15} /> {LEGAL_INSTAGRAM}
+        </a>
       </Card>
     </div>
   )

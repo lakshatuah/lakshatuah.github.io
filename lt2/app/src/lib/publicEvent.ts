@@ -1,4 +1,4 @@
-import type { ContestEvent } from '../types'
+import type { AppState, ContestEvent } from '../types'
 import { isTestEventTitle } from './utils'
 
 /**
@@ -90,3 +90,27 @@ export const publicEventStatusLabel = (
   if (event.status === 'DRAFT') return 'Segera Dibuka'
   return 'Event Berakhir'
 }
+
+/**
+ * Bukti sosial publik (review live 2026-12-25): menu/halaman Pemenang &
+ * Testimoni hanya ditawarkan ke publik bila isinya benar-benar ada.
+ * Definisi sama dengan halaman Pemenang/Testimoni: pemenang hanya dari
+ * event non-TEST yang sudah diumumkan; testimoni hanya yang APPROVED
+ * dan bukan dummy Mode Uji. Selama kosong, menu disembunyikan (rute
+ * Pemenang dialihkan ke Beranda; formulir Testimoni tetap bisa dibuka
+ * lewat tautan langsung) — tidak ada testimoni/pemenang karangan.
+ */
+export const hasPublicWinners = (state: Pick<AppState, 'events' | 'winners'>): boolean => {
+  const announcedIds = new Set(
+    state.events
+      .filter((e) => (e.status === 'ANNOUNCED' || e.status === 'ARCHIVED') && !isTestEventTitle(e.title))
+      .map((e) => e.id),
+  )
+  return state.winners.some((w) => announcedIds.has(w.eventId))
+}
+
+export const hasApprovedTestimonials = (state: Pick<AppState, 'testimonials'>): boolean =>
+  state.testimonials.some(
+    (t) => t.status === 'APPROVED' && t.eventLabel !== 'Event Uji' && !isTestEventTitle(t.eventLabel)
+      && !!t.name?.trim() && (!!t.quote?.trim() || !!t.mediaType),
+  )

@@ -1,5 +1,5 @@
 import type { Category, ContestEvent, HomeConfig } from '../types';
-import { adjustAgeText, categoryLabel, enabledCategoriesOf } from './utils';
+import { adjustAgeText, categoryLabel, enabledCategoriesOf, monthsToYearsLabel } from './utils';
 
 /** Langkah "Cara Ikut" baku — sama persis dengan yang tampil sebelum
  *  Owner bisa mengaturnya. */
@@ -56,19 +56,71 @@ export function migrateLegacyHomeText(text: string | null | undefined, enabledCa
   return t.replace(/Baby\s*&\s*Kids/g, 'Baby, Kids & Open').replace(/Baby dan Kids/g, 'Baby, Kids, dan Open')
 }
 
+/** Rentang usia ringkas satu kategori dari pengaturan event, mis.
+ *  Baby "0–2,5 tahun", Kids "2,6–sebelum 14 tahun", Open "14 tahun
+ *  ke atas". */
+export function categoryAgeShortLabel(
+  event: Pick<ContestEvent, 'babyMaxMonths'>,
+  cat: Category,
+): string {
+  if (cat === 'BABY') return `0–${monthsToYearsLabel(event.babyMaxMonths)}`
+  if (cat === 'OPEN') return '14 tahun ke atas'
+  return `${monthsToYearsLabel(event.babyMaxMonths + 1).replace(/ tahun$/, '')}–sebelum 14 tahun`
+}
+
+/**
+ * Selaraskan copy hero dengan data event (review live 2026-12-25):
+ * deskripsi tersimpan di backend bisa bertabrakan dengan tema/kategori
+ * aktif (live: "tema bebas, untuk semua usia" padahal tema "Sadar
+ * Kamera" dan hanya Baby & Kids dibuka). Frontend menurunkan copy dari
+ * data event supaya tidak bertabrakan lagi, apa pun isi deskripsi/
+ * teks hero tersimpan:
+ *  - "tema bebas" diganti tema event sebenarnya (bila temanya bukan bebas);
+ *  - "semua usia" dibuang bila kategori Open tidak dibuka;
+ *  - kalimat kategori aktif + rentang usia selalu ditambahkan bila teks
+ *    belum menyebut rentang usia kategori yang dibuka.
+ */
+export function alignHeroCopyWithEvent(
+  text: string,
+  event: Pick<ContestEvent, 'theme' | 'enabledCategories' | 'babyMaxMonths' | 'kidsMaxMonths'>,
+): string {
+  const cats = enabledCategoriesOf(event)
+  let out = text.trim()
+  const theme = (event.theme ?? '').trim()
+  if (theme && !/bebas/i.test(theme)) {
+    out = out.replace(/tema bebas/gi, `tema ${theme}`)
+  }
+  if (!cats.includes('OPEN')) {
+    out = out
+      .replace(/,?\s*(?:untuk\s+)?semua usia/gi, '')
+      .replace(/\s+([.,])/g, '$1')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+  }
+  const mentionsRange = /\d\s*[–-]\s*(?:sebelum\s+)?\d/.test(out) || /14 tahun ke atas/.test(out)
+  if (!mentionsRange) {
+    const catText = cats
+      .map((c) => `${categoryLabel(c)} (${categoryAgeShortLabel(event, c)})`)
+      .join(' dan ')
+    const base = out ? (out.endsWith('.') ? out : `${out}.`) : ''
+    out = `${base} Terbuka untuk ${catText}.`.trim()
+  }
+  return out
+}
+
 /** Paragraf hero persis seperti Beranda: teks Owner (sudah dimigrasi)
- *  apa adanya; kosong = deskripsi event (usia disesuaikan kategori
- *  aktif) + kalimat kategori aktif bila deskripsi belum menyebutnya. */
+ *  atau deskripsi event — keduanya diselaraskan dengan tema + kategori
+ *  aktif event (alignHeroCopyWithEvent) agar copy tidak bertabrakan
+ *  dengan data event yang sedang berjalan. */
 export function homeHeroParagraph(
-  event: Pick<ContestEvent, 'description' | 'enabledCategories' | 'babyMaxMonths' | 'kidsMaxMonths'>,
+  event: Pick<ContestEvent, 'description' | 'theme' | 'enabledCategories' | 'babyMaxMonths' | 'kidsMaxMonths'>,
   heroText: string | null | undefined,
 ): string {
   const cats = enabledCategoriesOf(event)
   const custom = migrateLegacyHomeText(heroText, cats)
-  if (custom) return custom
+  if (custom) return alignHeroCopyWithEvent(custom, event)
   const desc = adjustAgeText(event.description ?? '', event)
-  const mentionsCats = /\b(Baby|Kids|Open)\b/.test(desc)
-  return mentionsCats ? desc : `${desc} Terbuka untuk kategori ${cats.map(categoryLabel).join(' & ')}.`
+  return alignHeroCopyWithEvent(desc, event)
 }
 
 export function resolveHomeConfig(cfg: HomeConfig | null | undefined, enabledCategories?: readonly Category[]): ResolvedHomeConfig {
