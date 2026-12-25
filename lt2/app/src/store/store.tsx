@@ -29,6 +29,7 @@ import { localUpgradeInfo, normalizeUpgradeInfo, upgradeAmountDue, upgradeMaxAdd
 import { eventDeleteConfirmMatches, localEventDeletePreview, type EventDeletePreview, type EventDeleteStep } from '../lib/eventDelete'
 import { canonicalEventTitle, eventNumberConflict, isValidEventNumber } from '../lib/eventTitle'
 import { adjustLinkedCostQuantities } from '../lib/finance'
+import { cancelFrameJob, healStaleGenerateJobs } from '../lib/autoGenerate'
 import {
   SOP_STATUS_LABELS, canReopenEvent, classifyAge, defaultHomeConfig, enabledCategoriesOf, eventCouponClaimError,
   formatWinnerAddress, isApprovedStatus, isTestEventTitle, migrateRegistrationStatus,
@@ -344,6 +345,7 @@ interface StoreValue {
    *  foto digenerate template aktif dan menimpa frame lama variant sama.
    *  Status posting + foto mentah tidak disentuh. */
   forceRegenerateParticipantFrame: (id: string) => ActionResult
+  cancelGenerateParticipantFrame: (id: string) => ActionResult
   /** Generate ulang PAKSA massal satu event (sesudah ganti template):
    *  hanya peserta yang sudah punya frame; berurutan, bisa dibatalkan
    *  lewat shouldContinue, gagal sebagian dilaporkan jujur dan frame
@@ -642,6 +644,10 @@ const loadState = (): AppState => {
           sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
           testReports: Array.isArray(parsed.testReports) ? parsed.testReports : [],
           appMeta: parsed.appMeta ?? { lastExportAt: null },
+          // Job generate 'generating' dari sesi/tab lama = terputus,
+          // bukan sedang jalan — sembuhkan supaya tombol generate
+          // tidak terkunci abu-abu selamanya (2026-12-25).
+          autoGenerateJobs: healStaleGenerateJobs(parsed.autoGenerateJobs),
         }
       }
     }
@@ -2965,6 +2971,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     retryAutoGenerateParticipantFrame: (id) => {
       const target = state.registrations.find((r) => r.id === id)
       if (!target) return { ok: false, message: 'Pendaftaran tidak ditemukan.' }
+      if (!target.photos.length) return { ok: false, message: 'Peserta belum punya foto — frame tidak bisa dibuat.' }
       // Jalur yang sama persis dengan pemicu Tandai Diposting: dedupe
       // varian yang sudah ada, gagal tercatat jujur di autoGenerateJobs.
       triggerAutoGenerateParticipantFrame(state, id)
@@ -2975,15 +2982,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const target = state.registrations.find((r) => r.id === id)
       if (!target) return { ok: false, message: 'Pendaftaran tidak ditemukan.' }
       if (!target.photos.length) return { ok: false, message: 'Peserta belum punya foto — frame tidak bisa dibuat.' }
-      if (state.autoGenerateJobs?.[`frame:${id}`]?.status === 'generating') {
-        return { ok: false, message: 'Generate frame peserta ini sedang jalan — tunggu selesai dulu.' }
-      }
+      // Selalu bisa: bila generate lain sedang jalan, permintaan ini
+      // masuk antrean berurutan (autoGenerate), bukan ditolak.
       // Jalur generate yang sama, hanya dedupe dilewati: hasil baru
       // menimpa frame lama variant sama sesudah render sukses
       // (applySaveGeneratedDesign), jadi gagal di tengah tidak
       // menghapus frame lama. Status posting tidak disentuh.
       triggerAutoGenerateParticipantFrame(state, id, true)
-      return { ok: true, message: `Generate ulang paksa ${target.photos.length} frame sedang jalan — statusnya tampil di folder peserta.` }
+      return { ok: true, message: `Generate ulang paksa ${target.photos.length} frame dimulai — progress tampil di folder peserta, bisa dibatalkan.` }
+    },
+
+    cancelGenerateParticipantFrame: (id) => {
+      const ok = cancelFrameJob(id)
+      return ok
+        ? { ok: true, message: 'Generate dibatalkan — frame yang sudah selesai tetap tersimpan.' }
+        : { ok: false, message: 'Tidak ada generate yang sedang jalan untuk peserta ini.' }
     },
 
     forceRegenerateEventFrames: async (eventId, opts) => {

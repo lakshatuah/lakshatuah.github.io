@@ -7848,6 +7848,21 @@ test('participantFrameTodoVariants: paksa melewati dedupe, biasa tetap dedupe', 
   assert.equal(participantFrameTodoVariants(sebagian, reg).length, 9, 'biasa: hanya yang belum ada')
 })
 
+test('generate selalu bisa: job generating basi disembuhkan, tombol tidak dikunci', async () => {
+  const { healStaleGenerateJobs, isStaleGeneratingJob, cancelFrameJob } = await import('../src/lib/autoGenerate')
+  const basi = { 'frame:reg-uji': { key: 'frame:reg-uji', templateType: 'PARTICIPANT_FRAME', status: 'generating', message: 'sedang dibuat', updatedAt: '2026-12-25T00:00:00.000Z' } } as never
+  assert.equal(isStaleGeneratingJob((basi as Record<string, never>)['frame:reg-uji']), true, 'generating tanpa runtime sesi ini = basi')
+  const sembuh = healStaleGenerateJobs(basi) as Record<string, { status: string; message: string }>
+  assert.equal(sembuh['frame:reg-uji'].status, 'failed')
+  assert.match(sembuh['frame:reg-uji'].message, /terputus/)
+  assert.equal(cancelFrameJob('reg-tidak-ada'), false, 'batal tanpa job aktif = false jujur')
+  const aset = readFileSync('src/features/admin/AsetPeserta.tsx', 'utf8')
+  assert.ok(!aset.includes('disabled={jobRunning}'), 'tombol generate tidak boleh disabled oleh jobRunning')
+  assert.ok(!aset.includes('confirmDisabled={jobRunning}'), 'konfirmasi paksa tidak boleh dikunci')
+  const store = readFileSync('src/store/store.tsx', 'utf8')
+  assert.ok(!store.includes('tunggu selesai dulu'), 'store tidak menolak generate saat job lain jalan (antre)')
+})
+
 test('adaptLabelValue: gaya titik dua mengikuti contoh master', () => {
   assert.equal(adaptLabelValue('usia', 'Usia: 5 tahun 6 bulan', 'Usia : 1 tahun 5 bulan'), 'Usia: 1 tahun 5 bulan')
   assert.equal(adaptLabelValue('domisili', 'Domisili: Jember', 'Domisili : Uji'), 'Domisili: Uji')
@@ -8248,7 +8263,7 @@ test('generateType designId lama maroon memakai desain resmi — fetch hanya art
 })
 
 test('editor Craft: participantFromRow + tokenMapFromMapping + URL iframe', () => {
-  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v137'))
+  assert.ok(craftIframeUrl().endsWith('craft/v1/index.html?embed=1&v=v138'))
   const participant = participantFromRow({
     key: 'reg-1-foto-1', registrationId: 'reg-1', variant: 'reg-1-foto-1',
     title: 'Cinta Aulia \u00b7 Foto 1',
@@ -8934,7 +8949,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v137'), 'CACHE sw.js belum naik ke v137')
+  assert.ok(sw.includes('laksha-tuah-v138'), 'CACHE sw.js belum naik ke v138')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8953,7 +8968,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v137')
+  assert.equal(APP_VERSION, 'v138')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -8976,21 +8991,21 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(bridge.includes('BRIDGE_VERSION') && bridge.includes('laksha:ping'), 'versi bridge + ping-heal hilang')
   assert.ok(mini.includes('belum terbaca') && mini.includes('iframeKey'), 'timeout diag / reload iframe lama hilang')
   const craftEngineSrc = readSrc('src/lib/craftEngine.ts')
-  assert.ok(craftEngineSrc.includes('embed=1&v=v137'), 'URL iframe editor harus berversi')
+  assert.ok(craftEngineSrc.includes('embed=1&v=v138'), 'URL iframe editor harus berversi')
   assert.ok(bridge.includes('__lakshaBridge'), 'API langsung same-origin bridge hilang — diag tidak boleh bergantung postMessage')
   assert.ok(mini.includes('__lakshaBridge') && mini.includes('Muat ulang editor'), 'parent harus menarik diag langsung + tombol muat ulang editor')
-  assert.ok(sw.includes('v137') && sw.includes('bridge.js?v=v137'), 'SW harus precache bridge berversi baru')
+  assert.ok(sw.includes('v138') && sw.includes('bridge.js?v=v138'), 'SW harus precache bridge berversi baru')
   // Tombol Muat ulang editor (2026-12-24): SW aktif tanpa menunggu
   // precache, precache editor terverifikasi, cache exact tanpa
   // ignoreSearch untuk kode editor, tombol menghangatkan cache +
   // mengaktifkan SW menunggu sebelum remount.
   assert.ok(sw.indexOf('self.skipWaiting()') < sw.indexOf('caches.open(CACHE)'), 'skipWaiting tidak boleh menunggu precache')
   assert.ok(!sw.includes('cache.addAll'), 'precache atomik addAll bisa menggagalkan install SW')
-  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v137'), 'precache editor harus terverifikasi penanda versi')
+  assert.ok(sw.includes('__lakshaBridge') && sw.includes('bridge.js?v=v138'), 'precache editor harus terverifikasi penanda versi')
   assert.ok(sw.includes('caches.match(event.request).then((exact)'), 'kode editor harus cache exact dulu')
   assert.ok(mini.includes('warmCraftEditorCache') && mini.includes('activateWaitingSw'), 'tombol muat ulang harus hangatkan cache + aktifkan SW menunggu')
   assert.ok(!mini.includes('&fresh='), 'parameter fresh diabaikan cache — jangan dipakai lagi')
-  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v137'), 'helper warm cache editor hilang')
+  assert.ok(craftEngineSrc.includes('warmCraftEditorCache') && craftEngineSrc.includes('laksha-tuah-v138'), 'helper warm cache editor hilang')
   const formDoc = { querySelector: () => null, querySelectorAll: () => [{ value: 'Nama Anak', type: 'text' }] }
   assert.equal(isBusyFromDom(formDoc, '#/public/daftar'), true, 'form daftar terisi = sibuk')
   assert.equal(isBusyFromDom(formDoc, '#/public/beranda'), false)
@@ -11609,7 +11624,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v137'), 'CACHE sw.js belum naik ke v137')
+  assert.ok(sw.includes('laksha-tuah-v138'), 'CACHE sw.js belum naik ke v138')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.

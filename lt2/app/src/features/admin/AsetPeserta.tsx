@@ -18,7 +18,7 @@ import { FabricDesignEditor } from '../../components/FabricDesignEditor'
 import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, loadRenderSetup, templateHasMaster, valuesOf } from '../../lib/assetGenerator'
 import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
 import { designForTemplate } from '../../assets/masterPsd'
-import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
+import { frameJobKey } from '../../lib/autoGenerate'
 import { setUpdateBusy } from '../../lib/appUpdate'
 import {
   buildParticipantFolders, filterParticipantFolders, framedPhotoIndex, participantFrameEditDesign,
@@ -61,7 +61,7 @@ const extOf = (dataUrl: string): string => {
  * ke Instagram / mengisi caption otomatis.
  */
 export function AsetPeserta() {
-  const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, forceRegenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement } = useStore()
+  const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, forceRegenerateParticipantFrame, cancelGenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement } = useStore()
   const toast = useToast()
   const eventId = state.activeEventId ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[0]?.id ?? 0
   const setEventId = setActiveEvent
@@ -391,9 +391,8 @@ export function AsetPeserta() {
     const folder = openFolder
     const reg = folder.registration
     const job = state.autoGenerateJobs?.[frameJobKey(reg.id)]
-    const jobBadge = autoGenerateJobBadge(job, 'Frame')
     const jobRunning = job?.status === 'generating'
-    const showRetry = !jobRunning && !folder.frameComplete && (folder.posted || job?.status === 'failed' || !!job)
+    const showRetry = !folder.frameComplete
     const firstDesign = folder.framedDesigns[0]
     return (
       <div className="space-y-3">
@@ -405,9 +404,11 @@ export function AsetPeserta() {
             {reg.photos[0] && <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />}
             <div className="min-w-0 flex-1">
               <p className="break-words text-sm font-bold text-slate-900">#{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}</p>
-              <p className="text-xs text-slate-500">
-                <span className={folder.posted ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
-                {` · Mentah ${folder.rawCount} · Ber-frame ${folder.framedCount}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
+              <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                <span className={`rounded-full px-2 py-0.5 font-bold ${folder.posted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Mentah {folder.rawCount}</span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Ber-frame {folder.framedCount}/{folder.rawCount}</span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">{categoryLabel(reg.category)}</span>
               </p>
             </div>
             <div className="relative shrink-0">
@@ -422,34 +423,20 @@ export function AsetPeserta() {
                   <button type="button" role="menuitem" className={menuItemClass} disabled={busy === reg.id} onClick={() => { setFolderMenuOpen(false); void downloadAll(reg) }}>
                     {busy === reg.id ? <Loader2 size={15} className="animate-spin" /> : <Package size={15} />} Unduh ZIP ber-frame
                   </button>
-                  <button type="button" role="menuitem" className={menuItemClass} disabled={jobRunning} onClick={() => { setFolderMenuOpen(false); const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
                     <RefreshCw size={15} /> Generate frame yang belum ada
                   </button>
-                  <button type="button" role="menuitem" className={menuItemClass} disabled={jobRunning} onClick={() => { setFolderMenuOpen(false); setForceRegenOpen(true) }}>
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); setForceRegenOpen(true) }}>
                     <RefreshCw size={15} /> Generate ulang paksa
                   </button>
+                  {jobRunning && (
+                    <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); const res = cancelGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                      <Trash2 size={15} /> Batalkan generate
+                    </button>
+                  )}
                   <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); setShowEngagement((v) => !v) }}>
                     <Heart size={15} /> Interaksi IG (like/komentar)
                   </button>
-                  {folder.framedDesigns.map((design) => (
-                    <div key={design.id} className="border-t border-slate-100 px-3 py-2">
-                      <p className="break-words text-xs font-semibold text-slate-700">{design.title}</p>
-                      <div className="mt-1 flex flex-wrap gap-1.5">
-                        <Button size="sm" variant="ghost" onClick={() => { setFolderMenuOpen(false); setEditingDesign(design) }}><Pencil size={13} /> Edit</Button>
-                        <Button size="sm" variant="ghost" onClick={() => void downloadDesign(design)}><Download size={13} /> PNG</Button>
-                        {design.psdKey && <Button size="sm" variant="ghost" onClick={() => void downloadPsd(design)}><Download size={13} /> PSD</Button>}
-                        <Button size="sm" variant="ghost" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
-                          {archiving === design.id ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
-                          {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang arsip' : 'Arsipkan'}
-                        </Button>
-                        <Button size="sm" variant="ghost" aria-label={`Hapus ${design.title}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /></Button>
-                      </div>
-                      <p className="mt-1 flex flex-wrap gap-1">
-                        <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>{design.psdStatus === 'none' ? 'PNG siap' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}</Badge>
-                        {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip Telegram: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
-                      </p>
-                    </div>
-                  ))}
                 </div>
               )}
             </div>
@@ -518,9 +505,13 @@ export function AsetPeserta() {
           {(job || showRetry) && (
             <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${job?.status === 'failed' ? 'bg-rose-50 text-rose-800' : jobRunning ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
               <span className="min-w-0 flex-1">
-                {jobRunning ? 'Frame otomatis: sedang dibuat…' : job ? job.message : `Ber-frame baru ${folder.framedCount}/${folder.rawCount}.`}
-                {jobBadge && !jobRunning ? '' : ''}
+                {job ? job.message : `Ber-frame baru ${folder.framedCount}/${folder.rawCount}.`}
               </span>
+              {jobRunning && (
+                <Button size="sm" variant="ghost" onClick={() => { const res = cancelGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
+                  Batalkan
+                </Button>
+              )}
               {showRetry && (
                 <Button size="sm" variant="ghost" onClick={() => { const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
                   <RefreshCw size={13} /> {job?.status === 'failed' ? 'Coba lagi' : 'Generate frame'}
@@ -550,17 +541,31 @@ export function AsetPeserta() {
             </p>
           ) : (
             <>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2">
               {[...folder.framedDesigns].sort((a, b) => framedPhotoIndex(a) - framedPhotoIndex(b)).map((design, di) => (
-                <div key={design.id} className="flex w-16 flex-col items-stretch gap-1">
-                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="h-20 w-16 object-cover" onPreview={() => setPreview({ kind: 'framed', index: di })} />
-                  <button type="button" onClick={() => setEditingDesign(design)} aria-label={`Edit Foto ${framedPhotoIndex(design)}`} className="app-press flex min-h-9 items-center justify-center gap-1 rounded-lg border border-brand-200 bg-white px-1 text-[11px] font-bold text-brand-700">
-                    <Pencil size={12} /> Foto {framedPhotoIndex(design)}
-                  </button>
+                <div key={design.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <GeneratedThumb pngKey={design.pngKey} alt={`Ber-frame — ${design.title}`} className="aspect-square w-full object-cover" onPreview={() => setPreview({ kind: 'framed', index: di })} />
+                  <div className="space-y-1.5 p-2">
+                    <p className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-700">
+                      Foto {framedPhotoIndex(design)}
+                      <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>{design.psdStatus === 'none' ? 'PNG siap' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}</Badge>
+                      {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Button size="sm" variant="ghost" onClick={() => setEditingDesign(design)}><Pencil size={13} /> Edit</Button>
+                      <Button size="sm" variant="ghost" onClick={() => void downloadDesign(design)}><Download size={13} /> PNG</Button>
+                      {design.psdKey && <Button size="sm" variant="ghost" onClick={() => void downloadPsd(design)}><Download size={13} /> PSD</Button>}
+                      <Button size="sm" variant="ghost" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
+                        {archiving === design.id ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
+                        {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang' : 'Arsipkan'}
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label={`Hapus Foto ${framedPhotoIndex(design)}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /> Hapus</Button>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
-            <p className="mt-1 text-[11px] text-slate-400">Ketuk foto untuk preview besar (geser antar foto), tombol Foto untuk mengedit frame itu persis.</p>
+            <p className="mt-1 text-[11px] text-slate-400">Ketuk foto untuk preview besar (geser antar foto).</p>
             </>
           )}
 
@@ -669,7 +674,6 @@ export function AsetPeserta() {
           title="Generate ulang paksa?"
           message={`${reg.photos.length} frame ${reg.childFullName} dibuat ulang dengan template aktif terbaru dan menimpa frame lama. Status ${folder.posted ? 'Sudah posting' : 'posting'} tidak berubah, foto mentah tidak disentuh. Bila sebagian gagal, frame lama foto itu tetap ada.`}
           confirmLabel="Ya, generate ulang"
-          confirmDisabled={jobRunning}
           onConfirm={() => { const res = forceRegenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}
         />
         <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
