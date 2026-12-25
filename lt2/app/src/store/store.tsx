@@ -1442,11 +1442,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const packages = source
       ? source.packages.map((p, i) => ({ ...p, id: id * 100 + i + 1, eventId: id }))
       : makePackages(id, id * 100)
+    // Event baru TANPA duplikat mewarisi daftar desain unggahan
+    // (customDesigns) dari event-event sebelumnya di state — event
+    // dengan nomor terbesar didahulukan — supaya master unggahan
+    // (mis. frame hijau Candid) langsung bisa dipilih di Template
+    // Designer tanpa unggah ulang dan tanpa menunggu heal server.
+    // Hanya daftar pilihannya yang diwarisi: designId tetap desain
+    // resmi bawaan, tidak ada desain warisan yang otomatis aktif.
+    const warisiDesainUnggahan = (templates: EventTemplate[]): EventTemplate[] => {
+      const perJenis = new Map<string, NonNullable<EventTemplate['layoutConfig']['customDesigns']>>()
+      const sumber = [...state.events]
+        .filter((e) => e.id !== id)
+        .sort((a, b) => b.eventNumber - a.eventNumber)
+      for (const e of sumber) {
+        for (const t of e.templates ?? []) {
+          const designs = t.layoutConfig?.customDesigns ?? []
+          if (!designs.length) continue
+          const list = perJenis.get(t.templateType) ?? []
+          for (const d of designs) {
+            if (!list.some((x) => x.id === d.id || (d.file && x.file === d.file))) {
+              list.push(JSON.parse(JSON.stringify(d)))
+            }
+          }
+          perJenis.set(t.templateType, list)
+        }
+      }
+      if (!perJenis.size) return templates
+      return templates.map((t) => {
+        const designs = perJenis.get(t.templateType)
+        if (!designs?.length) return t
+        return { ...t, layoutConfig: { ...t.layoutConfig, customDesigns: designs } }
+      })
+    }
     const templates = source
       ? source.templates.map((t) => ({
         ...t, id: uid('tpl'), eventId: id, layoutConfig: JSON.parse(JSON.stringify(t.layoutConfig)), updatedAt: now,
       }))
-      : makeTemplates(id)
+      : warisiDesainUnggahan(makeTemplates(id))
     const newEvent: ContestEvent = {
       id,
       eventNumber,

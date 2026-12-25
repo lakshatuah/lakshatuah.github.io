@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122504
+export const WEBAPP_REVISION = 2026122505
 export const WEBAPP_VERSION_LABEL = 'Webapp 25 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-25-master-unggahan-event-baru",
+    "date": "2026-12-25",
+    "scope": "webapp",
+    "version": "Webapp 25 Des 2026",
+    "title": "Master unggahan bisa dipilih untuk event baru tanpa unggah ulang",
+    "items": [
+      "Master desain hasil unggahan (mis. frame hijau Candid) kini bisa dipilih untuk event baru tanpa unggah ulang: event baru mewarisi daftar desain unggahan dari event sebelumnya sebagai pilihan di Template Designer.",
+      "Desain warisan tidak otomatis aktif — desain resmi tetap yang dipakai sampai Owner memilih Pakai desain ini.",
+      "Baris template event yang hilang kini dipulihkan otomatis, jadi daftar desain tidak kosong lagi sesudah membuat event baru.",
+      "Aplikasi Android 2.8.6 menjaga preset event tidak menimpa daftar desain unggahan yang sudah tersimpan."
+    ]
+  },
   {
     "id": "webapp-2026-12-25-frame-otomatis-perangkat",
     "date": "2026-12-25",
