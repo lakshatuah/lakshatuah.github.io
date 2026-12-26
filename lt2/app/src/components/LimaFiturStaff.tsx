@@ -206,6 +206,10 @@ export function PusatTeksPanel() {
           </p>
         )}
         <div className="mt-3 grid gap-3">
+          <div>
+            <p className="text-sm font-bold text-slate-900">Edit teks — {EVENT_TEXT_LABELS[openKey as EventTextKey]}</p>
+            <p className="mt-0.5 text-xs text-slate-500">Ubah isi teks di bawah lalu tekan Simpan &amp; jadikan aktif. Tersimpan di server per event, aplikasi Android membaca teks aktif yang sama.</p>
+          </div>
           <Input label="Nama variasi (opsional)" value={draftLabel} onChange={(e) => setDraftLabel(e.target.value)} placeholder="Mis. Versi singkat" />
           <Textarea label={EVENT_TEXT_LABELS[openKey as EventTextKey]} rows={7} value={draft} onChange={(e) => setDraft(e.target.value)} />
           <div className="flex flex-wrap gap-1.5">

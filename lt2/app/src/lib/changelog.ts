@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122602
+export const WEBAPP_REVISION = 2026122603
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-pusat-teks-edit-jelas",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Pusat Teks: tombol Edit jelas di aplikasi, editor berlabel di webapp",
+    "items": [
+      "Pusat Teks di aplikasi Android kini punya tombol Edit yang jelas terlihat di tiap kartu teks; ketuk Edit membuka editor berisi teks aktif, simpan tersimpan di server dan terbaca webapp.",
+      "Editor Pusat Teks webapp kini berjudul Edit teks dengan petunjuk simpan, sama seperti aplikasi: variasi bebas, tepat satu aktif, preview contoh terisi.",
+      "Aplikasi Android 2.8.11 membawa tombol Edit Pusat Teks yang sama; data dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-menu-kategori-manual",
     "date": "2026-12-26",
