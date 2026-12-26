@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122603
+export const WEBAPP_REVISION = 2026122604
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-golden-claim-apk",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Claim Golden Ticket publik di aplikasi sama seperti webapp, urutan paket dibetulkan",
+    "items": [
+      "Form Daftar aplikasi Android kini punya kotak Punya Golden Ticket yang sama dengan webapp di langkah Paket: masukkan kode GT-XXXX-XXXX, Cek Golden Ticket, kode sah mengunci paket 3 foto gratis label FREE tanpa nomor peserta dan pembayaran dilewati.",
+      "Kode salah, sudah dipakai, atau hangus ditolak dengan pesan yang sama seperti webapp; claim bisa dibatalkan untuk kembali memilih paket biasa, dan kode Golden di draft aplikasi divalidasi ulang otomatis.",
+      "Urutan kelompok paket dibetulkan di webapp dan aplikasi: Paket Reguler tampil lebih dulu, Promo Anti Zonk berikutnya, termasuk bila label kelompok tersimpan sebagai Reguler.",
+      "Aplikasi Android 2.8.12 membawa alur claim yang sama; data peserta dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-pusat-teks-edit-jelas",
     "date": "2026-12-26",

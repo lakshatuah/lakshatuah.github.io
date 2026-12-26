@@ -59,7 +59,7 @@ const GROUP_HINTS: Record<string, string> = {
  *  "Paket Reguler" lebih dulu, "Promo Anti Zonk" berikutnya (aksen emas),
  *  lalu kelompok kustom sesuai urutan kemunculannya. */
 export function groupPackages(pkgs: EventPackage[]): PackageGroup[] {
-  const order = ['Paket Reguler', 'Promo Anti Zonk']
+  const order = ['Paket Reguler', 'Reguler', 'Promo Anti Zonk']
   const map = new Map<string, EventPackage[]>()
   for (const p of pkgs) {
     const arr = map.get(p.groupLabel) ?? []
