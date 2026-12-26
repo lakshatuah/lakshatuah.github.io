@@ -29,7 +29,7 @@ export const pricePerPhoto = (p: EventPackage, effectivePrice: number = p.price)
  *  tersimpan bisa datang sebagai satu teks berpipa/baris baru
  *  ("3 foto peserta|Dinilai juri|E-sertifikat") — selalu dipecah jadi
  *  poin sendiri, tidak pernah tampil mentah dengan pipa. */
-export function packageBenefits(p: EventPackage, giveawayActive = false): string[] {
+export function packageBenefits(p: EventPackage, giveawayActive = false, igHandle: string = OFFICIAL_IG): string[] {
   const list = (p.benefits ?? [])
     .flatMap((b) => String(b).split(/[|\n]/))
     .map((b) => b.trim())
@@ -37,7 +37,7 @@ export function packageBenefits(p: EventPackage, giveawayActive = false): string
   list.push(
     `Maksimal ${p.photoQuota} foto untuk 1 nomor peserta — semua foto yang diunggah dinilai juri`,
     'Sepasang anak kembar boleh didaftar sebagai satu entri dengan paket ini — satu nomor peserta untuk berdua, harga tetap satu paket (bukan per anak)',
-    `Semua foto diposting di Instagram ${OFFICIAL_IG} dengan frame peserta resmi`,
+    `Semua foto diposting di Instagram ${igHandle.trim() || OFFICIAL_IG} dengan frame peserta resmi`,
     'E-sertifikat peserta dapat diunduh dari halaman Cek Status setelah foto peserta diposting panitia',
     'Berkesempatan memenangkan semua gelar juara utama dan hadiah uang tunai',
     'Kupon apresiasi (Golden Ticket / Voucher) dari event sebelumnya bisa dipakai untuk paket ini bila kuponnya mencakup paket ini — nilai potongannya mengikuti ketentuan kupon',
@@ -111,6 +111,7 @@ export function PackageDetailModal({
   promoPrice,
   promoTitle,
   enabledCategories,
+  igHandle,
 }: {
   pkg: EventPackage | null
   open: boolean
@@ -133,6 +134,8 @@ export function PackageDetailModal({
    *  tampil = yang termurah di antara keduanya, sama seperti kartu. */
   promoPrice?: number
   promoTitle?: string
+  /** Handle IG event ini (eventIg(event) dari pemanggil); kosong = OFFICIAL_IG. */
+  igHandle?: string
 }) {
   if (!pkg) return null
   const Icon = packageIconFor(pkg)
@@ -217,7 +220,7 @@ export function PackageDetailModal({
         <div>
           <p className="mb-2 text-sm font-bold text-slate-900">Yang didapat dari paket ini</p>
           <ul className="space-y-2">
-            {packageBenefits(pkg, giveawayActive).map((b) => (
+            {packageBenefits(pkg, giveawayActive, igHandle).map((b) => (
               <li key={b} className="flex items-start gap-2.5 text-[13px] leading-relaxed text-slate-600">
                 <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600 ring-1 ring-brand-100">
                   <Check size={12} />
@@ -242,7 +245,7 @@ export function PackageDetailModal({
                   <span className="min-w-0">
                     <span className="block break-words font-bold leading-snug text-slate-900">{prizeDisplayTitle(p, mainPrizeList, enabledCategories)}</span>
                     <span className="block break-words text-[11px] leading-relaxed text-slate-500">
-                      {[prizeDetailLine(p), prizeCategories(p, enabledCategories).map(categoryLabel).join(' + ') || 'Semua kategori', `${prizeSlotCount(p, enabledCategories)} slot`].filter(Boolean).join(' · ')}
+                      {[(p.prizeType === 'GOLDEN_TICKET' || p.prizeType === 'VOUCHER') ? '' : prizeDetailLine(p), prizeCategories(p, enabledCategories).map(categoryLabel).join(' + ') || 'Semua kategori', (p.prizeType === 'GOLDEN_TICKET' || p.prizeType === 'VOUCHER') ? '' : `${prizeSlotCount(p, enabledCategories)} slot`].filter(Boolean).join(' · ')}
                     </span>
                   </span>
                   <span className="shrink-0 text-right font-display text-sm font-extrabold text-brand-700">{prizePublicLabel(p, enabledCategories)}</span>

@@ -21,8 +21,8 @@ import type { FaqItem, HomeConfig, HomeSlide, TestimonialItem } from '../../type
 // resolveArtwork ke pratinjau lokal — pola Konten lt2 lama).
 const BUILTIN_SRC: Record<string, string> = { hero: 'slides/hero-lomba.webp', foto: 'slides/carousel-foto.webp', piala: 'slides/carousel-piala.webp' }
 
-/** Slide tampil bila tidak disembunyikan — lt2 memakai dua flag: isActive
- *  (live) dan visible (dipakai Beranda publik + setHomeSlideActive). */
+/** Slide tampil bila tidak disembunyikan — flag kanonis isActive,
+ *  visible cerminnya (keduanya selalu disamakan store/gasMap). */
 const slideVisible = (s: HomeSlide) => s.visible !== false && s.isActive !== false
 
 /**
@@ -41,10 +41,8 @@ function HomeSettingsCard() {
   const eventId = state.activeEventId ?? activeEvent?.id ?? 0
   const setEventId = setActiveEvent
   const event = state.events.find((e) => e.id === eventId) ?? activeEvent
-  // ADAPTASI: Beranda publik lt2 membaca konfigurasi dari
-  // state.homeConfigs (per eventId), bukan event.homeConfig — dan
-  // saveHomeConfig lt2 pun menulis ke sana. Formulir memakai sumber yang
-  // sama agar yang disimpan benar-benar tampil.
+  // saveHomeConfig menyamakan state.homeConfigs dan event.homeConfig
+  // (yang dibaca Beranda); formulir membaca homeConfigs lebih dulu.
   const storedConfig = event ? (state.homeConfigs ?? []).find((c) => c.eventId === event.id) ?? event.homeConfig : undefined
   const resolved = resolveHomeConfig(storedConfig, enabledCategoriesOf(event))
   // "Kustom" bila nilai yang berlaku berbeda dari tampilan baku.
@@ -125,12 +123,10 @@ function HomeSettingsCard() {
       showFaq: form.showFaq,
     }
     setSaving(true)
-    // ADAPTASI KOLISI: saveHomeConfig live (eventId, config|null) =>
-    // Promise<ActionResult>; lt2 saveHomeConfig(config: HomeConfig) =>
-    // void dan eventId dibawa di dalam config (sesuai arahan port).
-    saveHomeConfig({ ...config, eventId: event.id })
+    // Ditunggu hasil servernya: toast sukses hanya bila benar tersimpan.
+    const res = await saveHomeConfig({ ...config, eventId: event.id })
     setSaving(false)
-    toast('Tampilan Beranda disimpan.')
+    toast(res.message, res.ok ? 'success' : 'error')
   }
 
   const toggleRow = (key: 'showCountdown' | 'showStats' | 'showSchedule' | 'showSteps' | 'showCategories' | 'showContact' | 'showSeries' | 'showFaq', label: string) => (
@@ -252,11 +248,7 @@ function HomeSettingsCard() {
         danger
         onConfirm={() => {
           setResetOpen(false)
-          // ADAPTASI KOLISI: reset live = saveHomeConfig(event.id, null);
-          // padanan lt2 adalah restoreHomeConfig(eventId) (sinkron) yang
-          // menulis ulang config baku event itu.
-          restoreHomeConfig(event.id)
-          toast('Tampilan Beranda dipulihkan ke default.')
+          void restoreHomeConfig(event.id).then((res) => toast(res.message, res.ok ? 'success' : 'error'))
         }}
       />
     </Card>

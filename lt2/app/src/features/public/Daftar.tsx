@@ -14,7 +14,7 @@ import { qrisImageSrc } from '../../lib/assetStore'
 import { handleImgError } from './imgFallback'
 import { catalogPackageCode } from '../../lib/gasMap'
 import { packageIconFor } from '../../lib/packageIcons'
-import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, classifyManualAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, mainPrizes, manualAgeError, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
+import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, classifyManualAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventIg, eventCouponDiscount, mainPrizes, manualAgeError, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
 import type { CatalogPackage, ContestEvent, Coupon, EventCoupon, EventPackage, RegistrationPhoto } from '../../types'
 import { activeSpecialOfferFor, resolvePromoCoupon, specialOfferDiscount } from '../../lib/specialOffer'
 import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
@@ -1488,6 +1488,7 @@ export function Daftar() {
       {/* Paket detail dibaca ulang dari state live; promo paket dihitung
           modal sendiri, promoPrice di sini hanya Special Offer. */}
       <PackageDetailModal
+        igHandle={eventIg(event)}
         pkg={detailPkg ? event.packages.find((p) => p.id === detailPkg.id) ?? detailPkg : null}
         promoPrice={detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice : undefined}
         promoTitle={detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}

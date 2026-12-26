@@ -28,6 +28,7 @@ import type { BatchVerifyResult } from '../lib/batchVerify'
 import { localUpgradeInfo, normalizeUpgradeInfo, upgradeAmountDue, upgradeMaxAdditionalPhotos, verifyUpgradeIdentity, type UpgradeInfo } from '../lib/packageUpgrade'
 import { eventDeleteConfirmMatches, localEventDeletePreview, type EventDeletePreview, type EventDeleteStep } from '../lib/eventDelete'
 import { canonicalEventTitle, eventNumberConflict, isValidEventNumber } from '../lib/eventTitle'
+import { isGolden } from '../lib/limaFitur'
 import { adjustLinkedCostQuantities } from '../lib/finance'
 import { cancelFrameJob, healStaleGenerateJobs } from '../lib/autoGenerate'
 import {
@@ -487,8 +488,8 @@ interface StoreValue {
    *  (Owner saja; ikut menghapus pesan media di Telegram). */
   deleteTestimonial: (id: string) => Promise<ActionResult>
   setTestimonialStatus: (id: string, status: TestimonialStatus) => ActionResult | Promise<ActionResult>
-  saveHomeConfig: (config: HomeConfig) => void
-  restoreHomeConfig: (eventId: number) => void
+  saveHomeConfig: (config: HomeConfig) => Promise<ActionResult>
+  restoreHomeConfig: (eventId: number) => Promise<ActionResult>
   // --- Fondasi baru: notifikasi ---
   markNotificationRead: (id: string) => void
   markAllNotificationsRead: (registrationId?: string) => void
@@ -1148,20 +1149,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .filter((r) => r.eventId === target.eventId && typeof r.participantNumber === 'number')
         .reduce((max, r) => Math.max(max, r.participantNumber as number), 0)
       const alreadyRegistered = isApprovedStatus(target.status)
-      const number = participantNumber ?? target.participantNumber ?? usedNumber + 1
+      // Golden tidak pernah bernomor: label FREE, participantNumber
+      // kosong — jangan mengarang nomor berikutnya untuknya.
+      const golden = isGolden(target)
+      const number = golden ? undefined : participantNumber ?? target.participantNumber ?? usedNumber + 1
+      const label = golden ? 'FREE' : `#${number}`
       return {
         ...s,
         registrations: s.registrations.map((r) => r.id === id ? {
           ...r, status: alreadyRegistered ? r.status : 'REGISTERED',
           participantNumber: number,
+          ...(golden ? { participantLabel: 'FREE' } : {}),
           approvedBy: approverId, approvedAt: new Date().toISOString(), rejectionReason: undefined,
         } : r),
         coupons: s.coupons.map((c) => c.id === target.couponId ? { ...c, status: 'REDEEMED', redeemedInRegistrationId: target.id, lockedAt: null } : c),
         eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === target.eventCouponId && c.status === 'LOCKED' ? {
           ...c, status: 'REDEEMED' as const, usedCount: c.usedCount + 1, lockedByRegistrationId: null, lockedAt: null,
         } : c),
-        notifications: pushNotification(s, id, `Pendaftaran ${target.childFullName} disetujui. Nomor peserta #${number}.`, 'APPROVED', 'Pendaftaran disetujui'),
-        auditLog: audit(s, 'Pendaftar disetujui', `${target.childFullName} · #${number}`),
+        notifications: pushNotification(s, id, golden ? `Pendaftaran ${target.childFullName} disetujui. Label peserta FREE.` : `Pendaftaran ${target.childFullName} disetujui. Nomor peserta ${label}.`, 'APPROVED', 'Pendaftaran disetujui'),
+        auditLog: audit(s, 'Pendaftar disetujui', `${target.childFullName} · ${label}`),
       }
     })
   }
@@ -1462,8 +1468,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       : preset ? preset.paymentMethods : []
     const now = new Date().toISOString()
     const packages = source
-      ? source.packages.map((p, i) => ({ ...p, id: id * 100 + i + 1, eventId: id }))
+      ? source.packages.map((p, i) => ({
+        ...p, id: id * 100 + i + 1, eventId: id,
+        // Salinan event baru: bukan baris server sumber (gasId) dan
+        // promo sumber tidak ikut — promo diatur ulang per event.
+        usageCount: 0, gasId: undefined,
+        normalPrice: undefined, effectivePrice: undefined, promoLive: undefined,
+        promoConfigured: undefined, promoPrice: undefined, promoDiscount: undefined,
+        promoStartsAt: undefined, promoEndsAt: undefined, promoQuota: undefined,
+        promoClaimedCount: undefined, promoRemainingQuota: undefined, promoActive: undefined,
+      }))
       : makePackages(id, id * 100)
+    // Katalog yang dikirim ke server: bila duplicateFrom ada, salinan
+    // paket event sumber (persis `packages` di atas), BUKAN seed default.
+    const catalogPackages: CatalogPackage[] = source
+      ? packages.map((p) => ({
+        id: `cat-${id}-${p.packageCode}`,
+        eventId: id,
+        name: p.packageName,
+        price: p.price,
+        photoQuota: p.photoQuota,
+        group: p.groupLabel,
+        trophyText: p.trophyText,
+        benefits: [...p.benefits],
+        sortOrder: p.sortOrder,
+        featured: p.isFeatured,
+        active: p.isActive,
+        icon: p.icon ?? null,
+      }))
+      : makeCatalogPackages(id)
     // Event baru TANPA duplikat mewarisi daftar desain unggahan
     // (customDesigns) dari event-event sebelumnya di state — event
     // dengan nomor terbesar didahulukan — supaya master unggahan
@@ -1523,7 +1556,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       templates,
       createdAt: now,
     }
-    return { newEvent, catalogPackages: makeCatalogPackages(id), homeConfig: defaultHomeConfig(id), paymentMethods, prizes: preset?.prizes ?? [], costItems: preset?.costItems ?? [], faqItems: preset?.faqItems ?? [] }
+    return { newEvent, catalogPackages, homeConfig: defaultHomeConfig(id), paymentMethods, prizes: preset?.prizes ?? [], costItems: preset?.costItems ?? [], faqItems: preset?.faqItems ?? [] }
   }
 
   /**
@@ -1586,7 +1619,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       enabledCategories: enabledCategoriesOf(src),
       paymentInfo: src.paymentInfo,
       qrisImageKey: src.qrisImageKey,
-      packages: src.packages.map((p, i) => ({ ...p, id: newId * 100 + i + 1, eventId: newId })),
+      packages: src.packages.map((p, i) => ({
+        ...p, id: newId * 100 + i + 1, eventId: newId,
+        usageCount: 0, gasId: undefined,
+        normalPrice: undefined, effectivePrice: undefined, promoLive: undefined,
+        promoConfigured: undefined, promoPrice: undefined, promoDiscount: undefined,
+        promoStartsAt: undefined, promoEndsAt: undefined, promoQuota: undefined,
+        promoClaimedCount: undefined, promoRemainingQuota: undefined, promoActive: undefined,
+      })),
       templates: src.templates.map((t) => ({
         ...t, id: uid('tpl'), eventId: newId, layoutConfig: JSON.parse(JSON.stringify(t.layoutConfig)), updatedAt: now,
       })),
@@ -1598,7 +1638,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       prizes,
       costItems: newCostItems,
       catalogPackages: (state.eventPackages ?? []).filter((p) => p.eventId === eventId)
-        .map((p) => ({ ...p, id: `cat-${newId}-${catalogSuffix(p.id)}`, eventId: newId })),
+        .map((p) => ({
+          ...p, id: `cat-${newId}-${catalogSuffix(p.id)}`, eventId: newId,
+          // Promo sumber tidak ikut ke event salinan (tidak terkirim
+          // ke server juga — catalogPackageToGasRow tanpa promo).
+          normalPrice: undefined, effectivePrice: undefined, promoLive: undefined,
+          promoPrice: undefined, promoStartsAt: undefined, promoEndsAt: undefined,
+          promoQuota: undefined, promoClaimedCount: undefined,
+          promoRemainingQuota: undefined, promoActive: undefined,
+        })),
       paymentMethods: (state.paymentMethods ?? []).filter((m) => m.eventId === eventId)
         .map((m, i) => ({
           ...m,
@@ -1729,13 +1777,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const usedNumber = state.registrations
       .filter((r) => r.eventId === target.eventId && typeof r.participantNumber === 'number')
       .reduce((max, r) => Math.max(max, r.participantNumber as number), 0)
-    const number = participantNumber ?? target.participantNumber ?? usedNumber + 1
+    const golden = isGolden(target)
+    const number = golden ? undefined : participantNumber ?? target.participantNumber ?? usedNumber + 1
     return {
       ...state,
       registrations: state.registrations.map((r) => r.id === id ? {
         ...r,
         status: isApprovedStatus(r.status) ? r.status : 'REGISTERED' as const,
         participantNumber: number,
+        ...(golden ? { participantLabel: 'FREE' } : {}),
       } : r),
     }
   }
@@ -3732,9 +3782,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     // --- Paket katalog ---
     saveCatalogPackage: (pkg) => {
+      // Dua representasi disamakan: katalog (eventPackages) dan legacy
+      // event.packages yang dibaca Beranda/Daftar. Field promo/gasId/
+      // usageCount salinan lama dipertahankan bila pkg tidak membawanya.
+      const code = catalogPackageCode(pkg.id)
+      const ev = state.events.find((e) => e.id === pkg.eventId)
+      const existing = ev?.packages.find((p) => p.packageCode === code)
+      const legacyPkg: EventPackage = {
+        id: existing?.id ?? (ev ? ev.packages.reduce((m, p) => Math.max(m, p.id), pkg.eventId * 100) + 1 : pkg.eventId * 100 + 1),
+        eventId: pkg.eventId,
+        packageCode: code,
+        packageName: pkg.name,
+        photoQuota: pkg.photoQuota,
+        price: pkg.price,
+        includesTrophy: /zonk/i.test(pkg.group),
+        trophyType: trophyTypeFromText(pkg.trophyText ?? ''),
+        icon: pkg.icon ?? null,
+        groupLabel: pkg.group,
+        trophyText: pkg.trophyText,
+        benefits: pkg.benefits,
+        isActive: pkg.active,
+        sortOrder: pkg.sortOrder,
+        isFeatured: !!pkg.featured,
+        usageCount: existing?.usageCount ?? 0,
+        gasId: existing?.gasId,
+        normalPrice: pkg.normalPrice ?? existing?.normalPrice,
+        effectivePrice: pkg.effectivePrice ?? existing?.effectivePrice,
+        promoLive: pkg.promoLive ?? existing?.promoLive,
+        promoConfigured: existing?.promoConfigured,
+        promoPrice: pkg.promoPrice ?? existing?.promoPrice,
+        promoDiscount: existing?.promoDiscount,
+        promoStartsAt: pkg.promoStartsAt ?? existing?.promoStartsAt,
+        promoEndsAt: pkg.promoEndsAt ?? existing?.promoEndsAt,
+        promoQuota: pkg.promoQuota ?? existing?.promoQuota,
+        promoClaimedCount: pkg.promoClaimedCount ?? existing?.promoClaimedCount,
+        promoRemainingQuota: pkg.promoRemainingQuota ?? existing?.promoRemainingQuota,
+        promoActive: pkg.promoActive ?? existing?.promoActive,
+      }
       const applyLocal = () => {
         setState((s) => ({
           ...s,
+          events: s.events.map((e) => e.id !== pkg.eventId ? e : {
+            ...e,
+            packages: e.packages.some((p) => p.id === legacyPkg.id)
+              ? e.packages.map((p) => (p.id === legacyPkg.id ? legacyPkg : p))
+              : [...e.packages, legacyPkg],
+          }),
           eventPackages: (s.eventPackages ?? []).some((p) => p.id === pkg.id)
             ? (s.eventPackages ?? []).map((p) => (p.id === pkg.id ? pkg : p))
             : [...(s.eventPackages ?? []), pkg],
@@ -3775,6 +3868,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const applyLocal = () => {
         setState((s) => ({
           ...s,
+          // Legacy ikut dihapus agar Beranda/Daftar (event.packages)
+          // tidak menampilkan paket katalog yang sudah dihapus.
+          events: s.events.map((e) => e.id !== pkg.eventId ? e : {
+            ...e,
+            packages: e.packages.filter((p) => p.packageCode !== catalogPackageCode(pkg.id)),
+          }),
           eventPackages: (s.eventPackages ?? []).filter((p) => p.id !== id),
           auditLog: audit(s, 'Paket dihapus', pkg.name),
         }))
@@ -3806,6 +3905,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const applyLocal = () => {
         setState((s) => ({
           ...s,
+          events: s.events.map((e) => e.id !== pkg.eventId ? e : {
+            ...e,
+            packages: e.packages.map((p) => (p.packageCode === catalogPackageCode(pkg.id) ? { ...p, isActive: active } : p)),
+          }),
           eventPackages: (s.eventPackages ?? []).map((p) => (p.id === id ? { ...p, active } : p)),
         }))
       }
@@ -3844,10 +3947,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const code = legacy
         ? legacy.packageCode
         : packageCodeFromName(input.packageName, new Set(event.packages.map((p) => p.packageCode.toUpperCase())))
-      const catalogId = legacy
-        ? (state.eventPackages ?? []).find((p) => p.eventId === input.eventId && catalogPackageCode(p.id) === legacy.packageCode)?.id
-          ?? `cat-${input.eventId}-${code}`
-        : `cat-${input.eventId}-${code}`
+      const oldCatalog = legacy
+        ? (state.eventPackages ?? []).find((p) => p.eventId === input.eventId && catalogPackageCode(p.id) === legacy.packageCode)
+        : undefined
+      const catalogId = oldCatalog?.id ?? `cat-${input.eventId}-${code}`
       const legacyId = legacy
         ? legacy.id
         : event.packages.reduce((m, p) => Math.max(m, p.id), input.eventId * 100) + 1
@@ -3864,6 +3967,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         featured: input.isFeatured,
         active: input.isActive,
         icon: input.icon ?? null,
+        // Promo paket tidak diatur form ini — pertahankan dari salinan
+        // katalog lama (fallback legacy) agar edit nama/harga tidak
+        // menghapus promo yang sedang berjalan.
+        normalPrice: oldCatalog?.normalPrice ?? legacy?.normalPrice,
+        effectivePrice: oldCatalog?.effectivePrice ?? legacy?.effectivePrice,
+        promoLive: oldCatalog?.promoLive ?? legacy?.promoLive,
+        promoPrice: oldCatalog?.promoPrice ?? legacy?.promoPrice,
+        promoStartsAt: oldCatalog?.promoStartsAt ?? legacy?.promoStartsAt,
+        promoEndsAt: oldCatalog?.promoEndsAt ?? legacy?.promoEndsAt,
+        promoQuota: oldCatalog?.promoQuota ?? legacy?.promoQuota,
+        promoClaimedCount: oldCatalog?.promoClaimedCount ?? legacy?.promoClaimedCount,
+        promoRemainingQuota: oldCatalog?.promoRemainingQuota ?? legacy?.promoRemainingQuota,
+        promoActive: oldCatalog?.promoActive ?? legacy?.promoActive,
       }
       const legacyPkg: EventPackage = {
         id: legacyId,
@@ -3882,6 +3998,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         sortOrder: Math.round(input.sortOrder) || 1,
         isFeatured: input.isFeatured,
         usageCount: legacy?.usageCount ?? 0,
+        // Id baris server + promo lama dipertahankan (form paket tidak
+        // mengaturnya; savePackagePromo menargetkan gasId ini).
+        gasId: legacy?.gasId,
+        normalPrice: legacy?.normalPrice ?? oldCatalog?.normalPrice,
+        effectivePrice: legacy?.effectivePrice ?? oldCatalog?.effectivePrice,
+        promoLive: legacy?.promoLive ?? oldCatalog?.promoLive,
+        promoConfigured: legacy?.promoConfigured,
+        promoPrice: legacy?.promoPrice ?? oldCatalog?.promoPrice,
+        promoDiscount: legacy?.promoDiscount,
+        promoStartsAt: legacy?.promoStartsAt ?? oldCatalog?.promoStartsAt,
+        promoEndsAt: legacy?.promoEndsAt ?? oldCatalog?.promoEndsAt,
+        promoQuota: legacy?.promoQuota ?? oldCatalog?.promoQuota,
+        promoClaimedCount: legacy?.promoClaimedCount ?? oldCatalog?.promoClaimedCount,
+        promoRemainingQuota: legacy?.promoRemainingQuota ?? oldCatalog?.promoRemainingQuota,
+        promoActive: legacy?.promoActive ?? oldCatalog?.promoActive,
       }
       const applyLocal = () => {
         setState((s) => ({
@@ -3969,6 +4100,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       setState((s) => ({
         ...s,
+        // Legacy event.packages (dibaca Beranda/Daftar) ikut berubah,
+        // bukan hanya katalog.
+        events: s.events.map((e) => e.id !== event.id ? e : {
+          ...e,
+          packages: e.packages.map((p) => (p.id === legacy.id ? { ...p, isActive } : p)),
+        }),
         eventPackages: (s.eventPackages ?? []).map((p) => (p.id === catalogPkg.id ? { ...p, active: isActive } : p)),
       }))
       return { ok: true, message: isActive ? 'Paket diaktifkan.' : 'Paket dinonaktifkan.' }
@@ -4654,7 +4791,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: 'Pengumuman dihapus.' }
     },
 
-    saveHomeSlide: (slide) => {
+    saveHomeSlide: (input) => {
+      const slide: HomeSlide = { ...input, visible: input.isActive }
       const applyLocal = () => {
         setState((s) => ({
           ...s,
@@ -4778,7 +4916,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!slide) return { ok: false, message: 'Gambar carousel tidak ditemukan.' }
       if (isGasEnabled()) {
         try {
-          await gas('upsertRow', { table: 'HomeSlides', row: homeSlideToGasRow({ ...slide, visible: isActive }) }, { withSession: true })
+          await gas('upsertRow', { table: 'HomeSlides', row: homeSlideToGasRow({ ...slide, isActive, visible: isActive }) }, { withSession: true })
         } catch (e) {
           const message = e instanceof Error ? e.message : 'Gagal mengubah tampilan gambar.'
           setGasError(`Ubah tampilan gambar gagal: ${message}`)
@@ -4787,19 +4925,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       setState((s) => ({
         ...s,
-        homeSlides: (s.homeSlides ?? []).map((x) => (x.id === id ? { ...x, visible: isActive } : x)),
+        homeSlides: (s.homeSlides ?? []).map((x) => (x.id === id ? { ...x, isActive, visible: isActive } : x)),
       }))
       return { ok: true, message: isActive ? 'Gambar ditampilkan.' : 'Gambar disembunyikan.' }
     },
 
     saveFaqItem: (item) => {
       const applyLocal = () => {
-        setState((s) => ({
-          ...s,
-          faqItems: (s.faqItems ?? []).some((f) => f.id === item.id)
+        setState((s) => {
+          const faqItems = (s.faqItems ?? []).some((f) => f.id === item.id)
             ? (s.faqItems ?? []).map((f) => (f.id === item.id ? item : f))
-            : [...(s.faqItems ?? []), item],
-        }))
+            : [...(s.faqItems ?? []), item]
+          // Alias `faqs` selalu sama persis dengan sumber mutasi `faqItems`.
+          return { ...s, faqItems, faqs: faqItems }
+        })
       }
       if (isGasEnabled()) {
         return (async () => {
@@ -4820,10 +4959,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     deleteFaqItem: (id) => {
       const applyLocal = () => {
-        setState((s) => ({
-          ...s,
-          faqItems: (s.faqItems ?? []).filter((f) => f.id !== id),
-        }))
+        setState((s) => {
+          const faqItems = (s.faqItems ?? []).filter((f) => f.id !== id)
+          return { ...s, faqItems, faqs: faqItems }
+        })
       }
       if (isGasEnabled()) {
         return (async () => {
@@ -4861,12 +5000,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ok: false, message }
         }
       }
-      setState((s) => ({
-        ...s,
-        faqItems: (s.faqItems ?? []).map((x) => x.id === id
+      setState((s) => {
+        const faqItems = (s.faqItems ?? []).map((x) => x.id === id
           ? { ...x, sortOrder: other.sortOrder }
-          : x.id === other.id ? { ...x, sortOrder: item.sortOrder } : x),
-      }))
+          : x.id === other.id ? { ...x, sortOrder: item.sortOrder } : x)
+        return { ...s, faqItems, faqs: faqItems }
+      })
       return { ok: true, message: 'Urutan FAQ diubah.' }
     },
 
@@ -5050,36 +5189,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: 'Testimoni dihapus.' }
     },
 
-    saveHomeConfig: (config) => {
+    saveHomeConfig: async (config) => {
       // Tersimpan ke server (Events.homeConfigJson) agar sama di semua
-      // perangkat; lokal diperbarui seketika, server menyusul.
+      // perangkat. Ditunggu hasilnya (bukan fire-and-forget): gagal di
+      // server = lokal tidak berubah dan pemanggil menerima ok:false
+      // untuk toast, bukan sukses palsu.
       if (isGasEnabled()) {
         const { eventId: _eventId, ...rest } = config
-        void gas('saveHomeConfig', { eventId: config.eventId, homeConfig: rest }, { withSession: true })
-          .catch((e) => setGasError(`Simpan tampilan Beranda ke server gagal: ${e instanceof Error ? e.message : String(e)}`))
+        try {
+          await gas('saveHomeConfig', { eventId: config.eventId, homeConfig: rest }, { withSession: true })
+        } catch (e) {
+          const message = e instanceof Error ? e.message : 'Gagal menyimpan tampilan Beranda.'
+          setGasError(`Simpan tampilan Beranda ke server gagal: ${message}`)
+          return { ok: false, message }
+        }
       }
       setState((s) => ({
-      ...s,
-      homeConfigs: (s.homeConfigs ?? []).some((c) => c.eventId === config.eventId)
-        ? (s.homeConfigs ?? []).map((c) => (c.eventId === config.eventId ? config : c))
-        : [...(s.homeConfigs ?? []), config],
-      auditLog: audit(s, 'Tampilan Beranda disimpan', `Event #${config.eventId}`),
+        ...s,
+        // Dua salinan disamakan: `state.homeConfigs` (formulir Owner)
+        // dan `event.homeConfig` (yang dibaca Beranda publik).
+        homeConfigs: (s.homeConfigs ?? []).some((c) => c.eventId === config.eventId)
+          ? (s.homeConfigs ?? []).map((c) => (c.eventId === config.eventId ? config : c))
+          : [...(s.homeConfigs ?? []), config],
+        events: s.events.map((e) => (e.id === config.eventId ? { ...e, homeConfig: config } : e)),
+        auditLog: audit(s, 'Tampilan Beranda disimpan', `Event #${config.eventId}`),
       }))
+      return { ok: true, message: 'Tampilan Beranda disimpan.' }
     },
 
-    restoreHomeConfig: (eventId) => {
+    restoreHomeConfig: async (eventId) => {
       if (isGasEnabled()) {
-        void gas('saveHomeConfig', { eventId, homeConfig: null }, { withSession: true })
-          .catch((e) => setGasError(`Pulihkan tampilan Beranda di server gagal: ${e instanceof Error ? e.message : String(e)}`))
+        try {
+          await gas('saveHomeConfig', { eventId, homeConfig: null }, { withSession: true })
+        } catch (e) {
+          const message = e instanceof Error ? e.message : 'Gagal memulihkan tampilan Beranda.'
+          setGasError(`Pulihkan tampilan Beranda di server gagal: ${message}`)
+          return { ok: false, message }
+        }
       }
       setState((s) => ({
-      ...s,
-      homeConfigs: [
-        ...(s.homeConfigs ?? []).filter((c) => c.eventId !== eventId),
-        defaultHomeConfig(eventId),
-      ],
-      auditLog: audit(s, 'Tampilan Beranda dipulihkan', `Event #${eventId} → default`),
+        ...s,
+        homeConfigs: [
+          ...(s.homeConfigs ?? []).filter((c) => c.eventId !== eventId),
+          defaultHomeConfig(eventId),
+        ],
+        // Beranda membaca event.homeConfig: null = tampilan baku.
+        events: s.events.map((e) => (e.id === eventId ? { ...e, homeConfig: null } : e)),
+        auditLog: audit(s, 'Tampilan Beranda dipulihkan', `Event #${eventId} → default`),
       }))
+      return { ok: true, message: 'Tampilan Beranda dipulihkan ke default.' }
     },
 
     // --- Notifikasi ---

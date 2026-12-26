@@ -314,7 +314,9 @@ export function Beranda() {
   // slide Owner dari GAS/seed (tanpa isActive/url) terbuang semua dan
   // carousel selalu jatuh ke 3 slide bawaan.
   const ownerSlides = state.homeSlides
-    .filter((s) => (s.isActive ?? s.visible ?? true))
+    // Flag kanonis isActive; `visible:false` cache lama (toggle era
+    // sebelum sinkronisasi) tetap dihormati sebagai sembunyi.
+    .filter((s) => s.isActive !== false && s.visible !== false)
     .map((s) => ({ src: s.url ?? s.imageUrl ?? (s.builtin ? BUILTIN_SLIDE_SRC[s.builtin] : undefined) ?? '', alt: s.alt }))
     .filter((s) => s.src)
   const heroSlides = ownerSlides.length > 0 ? ownerSlides : HERO_SLIDES
@@ -340,7 +342,10 @@ export function Beranda() {
   // hanya memakai FAQ aktif milik event ini, bukan dari event TEST, dan
   // tiap pertanyaan sekali (pengumuman di atas memakai pola yang sama:
   // filter event + TEST).
-  const faqItems = publicFaqItemsForEvent(state.faqs ?? state.faqItems ?? [], state.events, event.id)
+  // Sumber mutasi FAQ adalah `faqItems` (save/delete/moveFaqItem menulis
+  // ke sana dan menyinkronkan alias `faqs`); Beranda membaca sumber itu
+  // dulu supaya edit Owner langsung tampil, `faqs` hanya fallback cache lama.
+  const faqItems = publicFaqItemsForEvent(state.faqItems ?? state.faqs ?? [], state.events, event.id)
   // Metode bayar aktif event ini untuk keterangan di tab Paket —
   // diturunkan dari data live, tidak pernah hardcode. (Blok harga/
   // verifikasi/kontak di hero Beranda dicabut 2026-12-25 atas
@@ -857,7 +862,7 @@ export function Beranda() {
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-xs font-bold leading-snug text-slate-900 md:text-sm">{prizeDisplayTitle(a, prizes, activeCategories)}</p>
                       <p className="break-words text-[10px] leading-relaxed text-slate-500 md:text-xs">
-                        {prizeDetail(a)} · {prizeCategories(a, activeCategories).map(categoryLabel).join(' + ') || 'Semua kategori'} · {prizeSlotCount(a, activeCategories)} slot
+                        {[(a.prizeType === 'GOLDEN_TICKET' || a.prizeType === 'VOUCHER') ? '' : prizeDetail(a), prizeCategories(a, activeCategories).map(categoryLabel).join(' + ') || 'Semua kategori', (a.prizeType === 'GOLDEN_TICKET' || a.prizeType === 'VOUCHER') ? '' : `${prizeSlotCount(a, activeCategories)} slot`].filter(Boolean).join(' · ')}
                         {(a.prizeType === 'GOLDEN_TICKET' || a.prizeType === 'VOUCHER') && (() => {
                           const row = state.costItems.find((c) => c.eventId === event.id && c.category === a.prizeType)
                           return row && row.unitCost > 0
@@ -947,6 +952,7 @@ export function Beranda() {
           saat tombol diketuk) supaya promo/hadiah yang berubah sesudah
           hidrasi latar langsung terbaca di modal. */}
       <PackageDetailModal
+        igHandle={eventIg(event)}
         pkg={detailPkg ? event.packages.find((p) => p.id === detailPkg.id) ?? detailPkg : null}
         promoPrice={isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice : undefined}
         promoTitle={isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}

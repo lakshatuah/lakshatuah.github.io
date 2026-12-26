@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Award, ChevronRight, Download, Folder, Grid3X3, Loader2, MoreVertical, Pencil, Search, Sticker, Trash2 } from 'lucide-react'
+import { Award, ChevronRight, ClipboardCopy, Download, Folder, Grid3X3, Loader2, MoreVertical, Pencil, Search, Sticker, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Button, Card, EmptyState, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
@@ -9,7 +9,7 @@ import { GeneratedThumb } from '../../components/GeneratedThumb'
 import { PhotoImg } from '../../components/PhotoImg'
 import { PhotoPreview } from '../../components/PhotoPreview'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
-import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus, padNumber } from '../../lib/utils'
+import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus } from '../../lib/utils'
 import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate, renderGrid20Detailed, renderTemplateDetailed, withDpi } from '../../lib/canvasEngine'
 import { designEngine, designForTemplate } from '../../assets/masterPsd'
 import { isAwardType, type AwardType } from '../../lib/protoEngine/awardDesign'
@@ -19,6 +19,8 @@ import { formatTanggalSertifikat } from '../../lib/protoEngine/generateAward'
 import { fetchPhotoDataUrl, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { resolveArtwork } from '../../lib/assetStore'
 import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, gridWinnerEntries, templateHasMaster } from '../../lib/assetGenerator'
+import { participantLabelOf } from '../../lib/limaFitur'
+import { buildWinnerCaption } from '../../lib/publication'
 import type { GeneratedDesign, Registration, Winner } from '../../types'
 
 export function AsetPemenang() {
@@ -64,7 +66,7 @@ export function AsetPemenang() {
     const reg = regOf(w)
     return {
       nama_anak: reg?.childFullName ?? '',
-      nomor_peserta: `#${padNumber(reg?.participantNumber ?? 0)}`,
+      nomor_peserta: (reg ? participantLabelOf(reg) : participantLabelOf(w)) || '#000',
       kategori: w.categoryScope === 'ALL' ? (reg?.category ?? '') : w.categoryScope,
       predikat_juara: w.awardTitle,
       tema_event: event?.theme ?? '',
@@ -132,7 +134,7 @@ export function AsetPemenang() {
 
   const registrationData = (reg: Registration) => ({
     nama_anak: reg.childFullName,
-    nomor_peserta: `#${padNumber(reg.participantNumber ?? 0)}`,
+    nomor_peserta: participantLabelOf(reg) || '#000',
     kategori: reg.category,
     predikat_juara: 'PESERTA ANTI ZONK',
     tema_event: event?.theme ?? '',
@@ -241,7 +243,7 @@ export function AsetPemenang() {
       }
       const { dataUrl, failedCells } = await renderGridPng(gridType, {
         photoDataUrls: cellUrls,
-        nomors: entries.map((e) => (e.reg.participantNumber ? `#${padNumber(e.reg.participantNumber)}` : '')),
+        nomors: entries.map((e) => participantLabelOf(e.reg)),
         title: GRID_DEFS[gridType].defaultTitle,
         tema: event?.theme ?? '',
         eventLabel: event ? `Event Ke-${event.eventNumber}` : undefined,
@@ -328,7 +330,7 @@ export function AsetPemenang() {
     const name = reg?.childFullName ?? w.childFullName ?? ''
     const q = query.trim().toLowerCase()
     if (category !== 'ALL' && (reg?.category ?? w.category) !== category) return false
-    return !q || name.toLowerCase().includes(q) || String(reg?.participantNumber ?? w.participantNumber ?? '').includes(q.replace('#', ''))
+    return !q || name.toLowerCase().includes(q) || String(reg?.participantNumber ?? w.participantNumber ?? '').includes(q.replace('#', '')) || (reg ? participantLabelOf(reg) : participantLabelOf(w)).toLowerCase() === q
   })
   const menuItemClass = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold text-slate-700 hover:bg-brand-50'
 
@@ -409,7 +411,7 @@ export function AsetPemenang() {
                           ? <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${name}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />
                           : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><Award size={17} /></span>}
                         <span className="min-w-0 flex-1">
-                          <span className="block break-words text-sm font-bold text-slate-900">#{padNumber(reg?.participantNumber ?? w.participantNumber ?? 0)} · {name}</span>
+                          <span className="block break-words text-sm font-bold text-slate-900">{(reg ? participantLabelOf(reg) : participantLabelOf(w)) || '#000'} · {name}</span>
                           <span className="block text-xs text-slate-500">
                             <span className="font-bold text-emerald-700">{w.awardTitle}</span>
                             {` · Poster siap ${designs.length} · ${categoryLabel(reg?.category ?? w.category ?? 'KIDS')}`}
@@ -421,6 +423,15 @@ export function AsetPemenang() {
                         aria-label={`${designs[0] ? 'Unduh poster' : 'Buat poster'} — ${name}`}
                         className="app-press mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-sm font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
                         {busy === `poster-${w.id}` ? <><Loader2 size={17} className="animate-spin" /> Membuat poster…</> : <><Download size={17} /> {designs[0] ? 'Unduh poster' : 'Buat poster'}</>}
+                      </button>
+                      <button type="button" aria-label={`Salin caption pemenang — ${name}`}
+                        onClick={() => {
+                          if (!event) { toast('Event tidak ditemukan.', 'error'); return }
+                          void navigator.clipboard?.writeText(buildWinnerCaption(w, reg, event))
+                            .then(() => toast('Caption pemenang disalin.'), () => toast('Gagal menyalin caption.', 'error'))
+                        }}
+                        className="app-press mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[var(--line)] bg-white px-4 text-sm font-bold text-slate-700">
+                        <ClipboardCopy size={15} /> Salin caption
                       </button>
                       {open && (
                         designs.length === 0 ? (

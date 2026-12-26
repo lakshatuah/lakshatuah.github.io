@@ -402,7 +402,7 @@ export interface ContestEvent {
   /** Kontak resmi per event (kosong = pakai kontak baku Laksha Tuah). */
   waNumber?: string
   igHandle?: string
-  /** Batas usia kategori dalam bulan (default Baby 30, Kids 156). */
+  /** Batas usia kategori dalam bulan (default Baby 30, Kids 167). */
   babyMaxMonths: number
   kidsMaxMonths: number
   /** Saklar kategori per event (2026-12-14): kategori yang dibuka untuk

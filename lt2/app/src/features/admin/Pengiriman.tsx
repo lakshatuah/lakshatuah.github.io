@@ -8,7 +8,8 @@ import { formatDate, getEvent, padNumber, participantWaLink, validateWinnerAddre
 import { archiveTelegramFile, blobToBase64 } from '../../lib/telegramArchive'
 import { canWaPrizeShipped, canWaWinnerCongrats, waPrizeShipped, waWinnerCongrats } from '../../lib/waMessages'
 import { buildShippingLabels, SHIPPING_SENDER } from '../../lib/shippingLabels'
-import type { FulfillmentStatus, Winner } from '../../types'
+import { participantLabelOf, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
+import type { ContestEvent, FulfillmentStatus, Registration, Winner } from '../../types'
 
 const statuses: FulfillmentStatus[] = ['PENDING', 'TRANSFERRED', 'SHIPPED', 'COMPLETED']
 const tone: Record<FulfillmentStatus, 'amber' | 'blue' | 'purple' | 'green'> = {
@@ -49,20 +50,30 @@ export function waTestimonialRequest(eventNumber: number, w: Winner, childName: 
  *  (selama belum COMPLETED) dan hadiah dikirim + resi (SHIPPED +
  *  resi terisi). Satu-ketuk wa.me prefilled — Admin yang menekan
  *  kirim. Tombol minta alamat + testimoni tetap seperti sebelumnya. */
-function WinnerWaButtons({ w, whatsappNumber, childName, eventNumber, addressSubmitted }: {
+function WinnerWaButtons({ w, whatsappNumber, childName, eventNumber, addressSubmitted, event, reg }: {
   w: Winner
   whatsappNumber: string
   childName: string
   eventNumber: number
   addressSubmitted: boolean
+  event?: ContestEvent | null
+  reg?: Registration
 }) {
   const cls = 'btn border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100'
+  // Pusat Teks: wa_pemenang / wa_pengiriman_hadiah aktif menang dengan
+  // token terisi; kosong = teks WA lama (waMessages).
+  const congratsText = (event && reg
+    ? renderActiveText(event, 'wa_pemenang', tokenValuesForRegistration(reg, event, { predikat: w.awardTitle }))
+    : '') || waWinnerCongrats({ eventNumber, childName, awardTitle: w.awardTitle, addressSubmitted })
+  const shippedText = (event && reg
+    ? renderActiveText(event, 'wa_pengiriman_hadiah', tokenValuesForRegistration(reg, event, { predikat: w.awardTitle, resi: w.trackingNumber }))
+    : '') || waPrizeShipped({ eventNumber, childName, awardTitle: w.awardTitle, trackingNumber: w.trackingNumber })
   return (
     <>
       {canWaWinnerCongrats(w.fulfillmentStatus) && (
         <a
           className={cls}
-          href={participantWaLink(whatsappNumber, waWinnerCongrats({ eventNumber, childName, awardTitle: w.awardTitle, addressSubmitted }))}
+          href={participantWaLink(whatsappNumber, congratsText)}
           target="_blank"
           rel="noreferrer"
           aria-label={`Kirim WA ucapan selamat ke ${childName}`}
@@ -73,7 +84,7 @@ function WinnerWaButtons({ w, whatsappNumber, childName, eventNumber, addressSub
       {canWaPrizeShipped(w.fulfillmentStatus, w.trackingNumber) && (
         <a
           className={cls}
-          href={participantWaLink(whatsappNumber, waPrizeShipped({ eventNumber, childName, awardTitle: w.awardTitle, trackingNumber: w.trackingNumber }))}
+          href={participantWaLink(whatsappNumber, shippedText)}
           target="_blank"
           rel="noreferrer"
           aria-label={`Kirim WA nomor resi ke ${childName}`}
@@ -437,7 +448,7 @@ export function Pengiriman() {
                         </a>
                       )}
                       {reg?.whatsappNumber && (
-                        <WinnerWaButtons w={w} whatsappNumber={reg.whatsappNumber} childName={reg.childFullName} eventNumber={event?.eventNumber ?? 0} addressSubmitted={addr.label !== 'Alamat belum diisi'} />
+                        <WinnerWaButtons w={w} whatsappNumber={reg.whatsappNumber} childName={reg.childFullName} eventNumber={event?.eventNumber ?? 0} addressSubmitted={addr.label !== 'Alamat belum diisi'} event={event} reg={reg} />
                       )}
                       {/* Magic link testimoni: hanya untuk pemenang COMPLETED. */}
                       {w.fulfillmentStatus === 'COMPLETED' && (
@@ -499,7 +510,7 @@ export function Pengiriman() {
                             </a>
                           )}
                           {reg?.whatsappNumber && (
-                            <WinnerWaButtons w={w} whatsappNumber={reg.whatsappNumber} childName={reg.childFullName} eventNumber={event?.eventNumber ?? 0} addressSubmitted={addr.label !== 'Alamat belum diisi'} />
+                            <WinnerWaButtons w={w} whatsappNumber={reg.whatsappNumber} childName={reg.childFullName} eventNumber={event?.eventNumber ?? 0} addressSubmitted={addr.label !== 'Alamat belum diisi'} event={event} reg={reg} />
                           )}
                           {/* Magic link testimoni: hanya untuk pemenang COMPLETED. */}
                           {w.fulfillmentStatus === 'COMPLETED' && (
@@ -551,7 +562,7 @@ export function Pengiriman() {
                 return (
                   <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] p-2.5">
                     <div className="min-w-0 flex-1 basis-40">
-                      <p className="break-words text-sm font-bold leading-snug text-slate-900">#{padNumber(r.participantNumber ?? 0)} {r.childFullName}</p>
+                      <p className="break-words text-sm font-bold leading-snug text-slate-900">{participantLabelOf(r) || '#000'} {r.childFullName}</p>
                       <p className="text-[11px] text-slate-500">{pkg?.packageName}{pkg?.trophyText ? ` · ${pkg.trophyText}` : ''}</p>
                     </div>
                     <Input aria-label={`Nomor resi piala ${r.childFullName}`} placeholder="Nomor resi" value={rec.resi}

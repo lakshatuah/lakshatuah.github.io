@@ -132,7 +132,7 @@ export const classifyAge = (
   const rest = months % 12
   const ageDisplay = years > 0 ? `${years} tahun${rest ? ` ${rest} bulan` : ''}` : `${rest} bulan`
   const babyMax = limits?.babyMaxMonths ?? 30
-  const kidsMax = Math.max(limits?.kidsMaxMonths ?? 167, 167)
+  const kidsMax = limits?.kidsMaxMonths ?? 167
   const enabled = limits?.enabledCategories ? parseEnabledCategories([...limits.enabledCategories]) : ['BABY', 'KIDS'] as Category[]
   const category: Category = months <= babyMax ? 'BABY' : months >= 168 ? 'OPEN' : 'KIDS'
   const inRange = category === 'BABY' || category === 'OPEN' || months <= kidsMax
@@ -167,7 +167,7 @@ export const classifyManualAge = (
 ): ManualAgeResult => {
   const totalMonths = ageYears * 12 + ageMonths
   const babyMax = limits?.babyMaxMonths ?? 30
-  const kidsMax = Math.max(limits?.kidsMaxMonths ?? 167, 167)
+  const kidsMax = limits?.kidsMaxMonths ?? 167
   const enabled = limits?.enabledCategories ? parseEnabledCategories([...limits.enabledCategories]) : ['BABY', 'KIDS'] as Category[]
   const category: Category = totalMonths <= babyMax ? 'BABY' : totalMonths >= 168 ? 'OPEN' : 'KIDS'
   const inRange = category === 'BABY' || category === 'OPEN' || totalMonths <= kidsMax
@@ -925,10 +925,11 @@ export const prizeDisplayTitle = (
 ): string => {
   const same = siblings.filter((x) => x.eventId === prize.eventId
     && x.title.trim().toLowerCase() === prize.title.trim().toLowerCase())
-  if (same.length < 2) return prize.title
+  const baseTitle = prize.title.trim() || 'Hadiah juara'
+  if (same.length < 2) return baseTitle
   const cats = prizeCategories(prize, enabledCategories).map(categoryLabel).join('+')
   const slots = prizeSlotCount(prize, enabledCategories)
-  const label = `${prize.title} — ${cats || 'Semua kategori'} · ${slots} slot`
+  const label = `${baseTitle} — ${cats || 'Semua kategori'} · ${slots} slot`
   const dupes = same.filter((x) => {
     const c = prizeCategories(x, enabledCategories).map(categoryLabel).join('+')
     return c === cats && prizeSlotCount(x, enabledCategories) === slots
@@ -942,7 +943,9 @@ export const prizeDisplayTitle = (
 export const prizePublicLabel = (p: Prize, enabledCategories?: readonly Category[]): string => {
   if (p.prizeType === 'GOLDEN_TICKET' || p.prizeType === 'VOUCHER') {
     const slots = prizeSlotCount(p, enabledCategories)
-    return `${p.title} × ${slots} slot`
+    // Judul predikat sudah tampil sebagai judul baris — label kanan
+    // cukup jumlah slotnya, tidak mengulang nama (2026-12-26).
+    return `${slots} slot`
   }
   if (p.cashAmount > 0 && p.swapTrophyText?.trim()) {
     return `${rupiah(p.cashAmount)} atau ${p.swapTrophyText.trim()}`

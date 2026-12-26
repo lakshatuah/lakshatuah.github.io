@@ -596,16 +596,24 @@ export const mapGasTestimonialToLocal = (row: GasRow): TestimonialItem => ({
   rating: row.rating === '' || row.rating === null || row.rating === undefined ? undefined : Math.min(5, Math.max(0, toNum(row.rating))),
 })
 
-export const mapGasHomeSlideToLocal = (row: GasRow): HomeSlide => ({
-  id: toStr(row.id),
-  eventId: toNum(row.eventId),
-  imageKey: toStr(row.imageKey),
-  imageUrl: optStr(row.imageUrl),
-  alt: toStr(row.alt),
-  sortOrder: toNum(row.sortOrder, 1),
-  visible: toBool(row.visible, true),
-  isActive: toBool(row.isActive, toBool(row.visible, true)),
-})
+export const mapGasHomeSlideToLocal = (row: GasRow): HomeSlide => {
+  // Satu flag kanonis: `isActive`. Baris lama yang hanya punya `visible`
+  // memakai itu; sesudah hidrasi keduanya selalu sama persis supaya
+  // toggle Owner, Beranda, dan server tidak pernah beda pendapat.
+  const isActive = row.isActive === '' || row.isActive === null || row.isActive === undefined
+    ? toBool(row.visible, true)
+    : toBool(row.isActive)
+  return {
+    id: toStr(row.id),
+    eventId: toNum(row.eventId),
+    imageKey: toStr(row.imageKey),
+    imageUrl: optStr(row.imageUrl),
+    alt: toStr(row.alt),
+    sortOrder: toNum(row.sortOrder, 1),
+    visible: isActive,
+    isActive,
+  }
+}
 
 export const mapGasStaffUserToLocal = (row: GasRow): StaffUser => ({
   id: toStr(row.id),
@@ -905,6 +913,10 @@ export const eventToGasRow = (e: ContestEvent): GasRow => ({
   paymentInfo: e.paymentInfo ?? '',
   waNumber: e.waNumber ?? '',
   igHandle: e.igHandle ?? '',
+  // Batas usia kategori ikut terkirim (simetris hidrasi
+  // mapGasEventToLocal yang membaca kedua kolom ini).
+  babyMaxMonths: e.babyMaxMonths,
+  kidsMaxMonths: e.kidsMaxMonths,
   termsText: (e.termsText ?? []).join('\n'),
   criteriaText: (e.criteriaText ?? []).join('\n'),
   createdAt: e.createdAt,
@@ -1065,8 +1077,9 @@ export const homeSlideToGasRow = (s: HomeSlide): GasRow => ({
   imageUrl: s.imageUrl ?? '',
   alt: s.alt,
   sortOrder: s.sortOrder,
-  visible: s.visible,
-  // OC-9: status aktif ikut dikirim (server menyimpannya di kolom isActive).
+  // Flag kanonis isActive dikirim ke kedua kolom server (visible +
+  // isActive) — nilai `visible` lokal yang basi tidak boleh menang.
+  visible: s.isActive,
   isActive: s.isActive,
 })
 

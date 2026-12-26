@@ -1,9 +1,10 @@
 import { renderTemplate, withDpi } from './canvasEngine'
-import { downloadDataUrl, padNumber } from './utils'
+import { downloadDataUrl } from './utils'
 import { effectiveTemplate } from './assetGenerator'
 import { designEngine, designForTemplate } from '../assets/masterPsd'
 import { renderAwardPng } from './protoEngine/render'
 import { formatTanggalSertifikat } from './protoEngine/generateAward'
+import { participantLabelOf } from './limaFitur'
 import type { AppState, Registration } from '../types'
 
 export const downloadCertificate = async (
@@ -22,7 +23,7 @@ export const downloadCertificate = async (
     predikat_juara: title,
     nama_anak: registration.childFullName,
     kategori: registration.category,
-    nomor_peserta: `#${padNumber(registration.participantNumber ?? 0)}`,
+    nomor_peserta: participantLabelOf(registration) || '#000',
     tema_event: event.theme,
   }
   // Fase 3: desain bawaan → mesin prototipe; desain upload → jalur lama.

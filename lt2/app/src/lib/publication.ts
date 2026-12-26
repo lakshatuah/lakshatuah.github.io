@@ -1,4 +1,4 @@
-import type { ContestEvent, Prize, Registration, SpecialOffer } from '../types'
+import type { ContestEvent, Prize, Registration, SpecialOffer, Winner } from '../types'
 import {
   categoryLabel, categoryRangeLabel, certificateLabel, enabledCategoriesOf,
   eventIg, eventWa, formatDate, formatDateTimeWib, padNumber,
@@ -199,7 +199,13 @@ export const getSopPosters = (
         ...antiZonkLines(event, offers),
         `Daftar via WA ${wa} atau DM ${ig}`,
       ],
-      caption: `PROMO ANTI ZONK! ${antiZonkPackages(event).map((p) => `${p.packageName} ${packagePriceText(event, p, offers)}`).join(' · ') || 'Paket Anti Zonk sedang disiapkan panitia'}. Kirim foto terbaikmu dan langsung bawa pulang piala eksklusif tanpa diundi!`,
+      // Pusat Teks: caption_promo aktif menang; kosong = teks lama.
+      caption: renderActiveText(event, 'caption_promo', {
+        tema: themeLabel(event), event: eventLabel(event), ig,
+        paket: antiZonkPackages(event).map((p) => `${p.packageName} ${packagePriceText(event, p, offers)}`).join(' · '),
+        jumlah: antiZonkPackages(event).length ? rupiah(Math.min(...antiZonkPackages(event).map((p) => p.price))) : '',
+        link: 'https://lakshatuah.web.id/',
+      }) || `PROMO ANTI ZONK! ${antiZonkPackages(event).map((p) => `${p.packageName} ${packagePriceText(event, p, offers)}`).join(' · ') || 'Paket Anti Zonk sedang disiapkan panitia'}. Kirim foto terbaikmu dan langsung bawa pulang piala eksklusif tanpa diundi!`,
     },
     {
       id: 'giveaway', no: 6, title: 'Poster Undian Piala', waktuTayang: 'Selama Masa Pendaftaran',
@@ -260,6 +266,29 @@ export const buildParticipantCaption = (reg: Registration, event: ContestEvent):
   ].join('\n')
 }
 
+/** Caption IG per pemenang: teks aktif Pusat Teks `caption_pemenang`
+ *  dengan token terisi data pemenang; kosong = format lama terisi data
+ *  yang sama (bukan placeholder). */
+export const buildWinnerCaption = (winner: Winner, reg: Registration | undefined, event: ContestEvent): string => {
+  const nama = reg?.childFullName ?? winner.childFullName ?? ''
+  const nomor = (reg ? participantLabelOf(reg) : participantLabelOf(winner)) || ''
+  const aktif = renderActiveText(event, 'caption_pemenang', {
+    ...(reg ? tokenValuesForRegistration(reg, event) : {}),
+    nama,
+    nomor,
+    kategori: categoryLabel(reg?.category ?? winner.category ?? 'KIDS'),
+    tema: event.theme,
+    event: eventLabel(event),
+    usia: reg?.ageDisplay ?? winner.ageDisplay ?? '',
+    domisili: reg?.domicile ?? winner.domicile ?? '',
+    ig: reg?.instagramHandle ?? winner.instagramHandle ?? eventIg(event),
+    predikat: winner.awardTitle,
+    link: 'https://lakshatuah.web.id/',
+  })
+  if (aktif) return aktif
+  return `SELAMAT KEPADA PEMENANG! Predikat: ${winner.awardTitle.toUpperCase()} — ${nama} (No. Peserta: ${nomor.replace(/^#/, '') || 'XXX'}). Terima kasih telah berpartisipasi, admin akan segera menghubungi untuk pengiriman hadiah!`
+}
+
 /** Katalog 10 jenis postingan SOP dengan caption inti siap salin. */
 export const getCaptionCatalog = (
   event: ContestEvent, prizes: Prize[] = [], offers: SpecialOffer[] = [],
@@ -284,7 +313,7 @@ export const getCaptionCatalog = (
     { no: 6, jenis: 'Poster Undian Piala', waktuTayang: 'Selama Masa Pendaftaran', elemenVisual: 'Judul undian piala, gambar piala hadiah undian event ini, jumlah pemenang beruntung, periode berlaku, arahan baca syarat di caption.', caption: byId('giveaway').caption },
     { no: 7, jenis: 'Postingan Foto Peserta (Feed)', waktuTayang: 'Harian (Saat Pendaftaran)', elemenVisual: `Foto peserta dalam bingkai resmi dengan nomor peserta, nama, dan kategori (${cats.map(categoryLabel).join(' / ')}).`, caption: 'Gunakan format caption baku SOP di bawah ini untuk setiap foto peserta (diisi otomatis dari data pendaftar di tab Peserta (Aset & Generate)).' },
     { no: 8, jenis: 'Banner Penutupan (Resmi Ditutup)', waktuTayang: 'Hari Terakhir Pendaftaran', elemenVisual: `Pita besar "Event Ke-${n} RESMI DITUTUP", kotak info tahap penjurian, jadwal pengumuman pemenang, ucapan terima kasih.`, caption: byId('close').caption },
-    { no: 9, jenis: 'Poster Pemenang Utama & Pemenang Beruntung', waktuTayang: 'Hari Pengumuman', elemenVisual: 'Bingkai lengkung dengan judul predikat juara di atas, foto besar pemenang di tengah, pita nama lengkap di bawah.', caption: 'SELAMAT KEPADA PEMENANG! Predikat: BEST OF THE BEST — [Nama Lengkap] (No. Peserta: [XXX]). Terima kasih telah berpartisipasi, admin akan segera menghubungi untuk pengiriman hadiah!' },
+    { no: 9, jenis: 'Poster Pemenang Utama & Pemenang Beruntung', waktuTayang: 'Hari Pengumuman', elemenVisual: 'Bingkai lengkung dengan judul predikat juara di atas, foto besar pemenang di tengah, pita nama lengkap di bawah.', caption: renderActiveText(event, 'caption_pemenang', { nama: '[Nama Lengkap]', nomor: '[XXX]', kategori: '[Kategori]', tema: themeLabel(event), event: eventLabel(event), ig: eventIg(event), predikat: 'BEST OF THE BEST', link: 'https://lakshatuah.web.id/' }) || 'SELAMAT KEPADA PEMENANG! Predikat: BEST OF THE BEST — [Nama Lengkap] (No. Peserta: [XXX]). Terima kasih telah berpartisipasi, admin akan segera menghubungi untuk pengiriman hadiah!' },
     {
       no: 10, jenis: 'Poster Grid Golden Ticket & Juara Tambahan', waktuTayang: 'Hari Pengumuman',
       elemenVisual: `Judul besar di atas, grid foto peserta terpilih (${gtSlots} Golden Ticket${voSlots ? ` & ${voSlots} Voucher` : ''} sesuai hadiah event ini), pesan apresiasi di bawah.`,

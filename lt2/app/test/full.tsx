@@ -8978,7 +8978,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v153'), 'CACHE sw.js belum naik ke v153')
+  assert.ok(sw.includes('laksha-tuah-v154'), 'CACHE sw.js belum naik ke v154')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8997,7 +8997,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v153')
+  assert.equal(APP_VERSION, 'v154')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11654,7 +11654,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v153'), 'CACHE sw.js belum naik ke v153')
+  assert.ok(sw.includes('laksha-tuah-v154'), 'CACHE sw.js belum naik ke v154')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12989,6 +12989,31 @@ test('sisa-bug: nama hadiah sama diberi pembeda kategori/slot', () => {
   assert.equal(prizeDisplayTitle(a as never, [a] as never, ['BABY', 'KIDS', 'OPEN']), 'Juara Umum', 'nama unik tidak diubah')
 })
 
+test('hadiah-detail: nama predikat tampil, label kanan tidak mengulang judul', () => {
+  // Regresi screenshot HP 2026-12-26 20:45: baris hadiah Detail
+  // Paket tampil "— Baby+Kids · 2 slot (1)" karena nama predikat
+  // tidak terbaca di APK; di web nama asli harus tampil apa adanya
+  // dan label kanan Golden Ticket/Voucher cukup jumlah slot.
+  const s = demoState()
+  const ev = s.events[0]
+  const best = {
+    id: 930, eventId: ev.id, title: 'Best of the Best', cashAmount: 200000, prizeType: 'UANG_TUNAI',
+    certificate: 'PIAGAM', categoryScope: 'ALL', awardGroup: 'MAIN_CATEGORY', sortOrder: 1,
+    trophyText: 'Piala 4 Kaki', usageCount: 0, linkedCostCount: 0, linkedCostTotal: 0,
+  } as never
+  const gt = {
+    id: 931, eventId: ev.id, title: 'Golden Ticket', cashAmount: 0, prizeType: 'GOLDEN_TICKET',
+    certificate: 'NONE', categoryScope: 'ALL', awardGroup: 'MAIN_CATEGORY', sortOrder: 7,
+    slotCount: 20, usageCount: 0, linkedCostCount: 0, linkedCostTotal: 0,
+  } as never
+  assert.equal(prizeDisplayTitle(best as never, [best, gt] as never, ['BABY', 'KIDS']), 'Best of the Best')
+  assert.equal(prizePublicLabel(best as never, ['BABY', 'KIDS']), 'Rp 200.000')
+  assert.equal(prizePublicLabel(gt as never, ['BABY', 'KIDS']), '20 slot', 'judul tidak diulang di kanan')
+  const blank = { ...(best as object), id: 932, title: '' } as never
+  assert.ok(!prizeDisplayTitle(blank as never, [blank, gt] as never, ['BABY', 'KIDS']).startsWith('—'),
+    'judul kosong tidak diawali tanda pisah')
+})
+
 test('sisa-bug: hero usia, akhir promo persis, backup basi selaras', () => {
   assert.equal(
     adjustAgeText('Lomba foto anak — tema bebas, usia semua usia (Baby, Kids, dan Open 14+).', { enabledCategories: ['BABY', 'KIDS', 'OPEN'] } as never),
@@ -13326,7 +13351,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122606)
+  assert.equal(WEBAPP_REVISION, 2026122607)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG[0].items.join(' ').includes('Detail Paket'))
   const state = createSeedState()

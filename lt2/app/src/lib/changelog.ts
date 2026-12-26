@@ -27,10 +27,24 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122606
+export const WEBAPP_REVISION = 2026122607
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-hadiah-detail-paket",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Hadiah yang diperebutkan di Detail Paket menampilkan nama predikat sebenarnya",
+    "items": [
+      "Baris hadiah di Detail Paket dan tab Hadiah kini menampilkan nama predikat sebenarnya dari daftar hadiah event (mis. Best of the Best, Juara Umum, Juara Harapan), dengan kategori dan jumlah slot sebagai keterangan di bawahnya — tidak lagi tampil sebagai tanda pisah dan nomor slot berulang.",
+      "Hadiah uang tunai, piala, dan piagam tiap predikat tampil satu kali; label Golden Ticket dan Voucher di kanan cukup jumlah slotnya karena namanya sudah menjadi judul baris.",
+      "Giveaway tidak ikut daftar hadiah yang diperebutkan. Nilai dan nama hadiah yang diatur Owner tidak berubah.",
+      "Penyisiran sinkronisasi: edit FAQ, konten Beranda, paket/promo, dan slide Beranda oleh Owner kini langsung tampil di semua permukaan webapp tanpa menunggu refresh; batas usia Baby/Kids yang diatur Owner kini tersimpan di server dan dipakai klasifikasi pendaftaran.",
+      "Caption pemenang, caption promo, dan teks WA pemenang/pengiriman hadiah kini membaca teks aktif Pusat Teks. Peserta Golden Ticket tampil FREE (bukan #000) di penjurian, poster pemenang, sertifikat, dan pengiriman."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-detail-paket-promo-usia",
     "date": "2026-12-26",

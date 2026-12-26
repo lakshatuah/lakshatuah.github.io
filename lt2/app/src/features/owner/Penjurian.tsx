@@ -9,6 +9,7 @@ import { categoryLabel, certificateLabel, enabledCategoriesOf, eventPrizes, getE
 import { eventApprovedCount } from './Dashboard'
 import { PenjurianFunnel } from './PenjurianFunnel'
 import { judgingCategories, judgingCurrentRound, judgingIsEliminated, judgingRoundProgress } from '../../lib/judging'
+import { participantLabelOf } from '../../lib/limaFitur'
 import type { Category, Prize, Registration, TrophyType, Winner } from '../../types'
 
 interface Slot {
@@ -140,7 +141,7 @@ export function Penjurian() {
       .filter((r) => {
         const q = query.trim().toLowerCase()
         if (!q) return true
-        return r.childFullName.toLowerCase().includes(q) || r.instagramHandle.toLowerCase().includes(q.replace(/^@/, '')) || String(r.participantNumber) === q || padNumber(r.participantNumber ?? 0) === q
+        return r.childFullName.toLowerCase().includes(q) || r.instagramHandle.toLowerCase().includes(q.replace(/^@/, '')) || String(r.participantNumber) === q || padNumber(r.participantNumber ?? 0) === q || participantLabelOf(r).toLowerCase() === q
       })
       .filter((r) => !shortlistOnly || r.photos.some((p) => p.isShortlisted))
     const ordered = sort === 'popular'
@@ -468,7 +469,7 @@ export function Penjurian() {
                   {popularRanking.slice(0, 3).map((r, i) => (
                     <li key={r.id} className="flex flex-wrap items-center gap-2">
                       <span className="font-bold">#{i + 1}</span>
-                      <span className="font-semibold">{r.childFullName} (#{padNumber(r.participantNumber ?? 0)})</span>
+                      <span className="font-semibold">{r.childFullName} ({participantLabelOf(r) || '#000'})</span>
                       <span className="flex items-center gap-1"><Heart size={12} className="text-rose-500" /> {r.likes ?? 0}</span>
                       <span className="flex items-center gap-1"><MessageCircle size={12} /> {r.comments ?? 0}</span>
                       <span>· total {totalEngagement(r)}</span>
@@ -493,13 +494,13 @@ export function Penjurian() {
                         <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 px-1.5 pb-1 pt-5 text-left text-[10px] text-white">
                           <span className="block truncate font-semibold">{reg.childFullName}</span>
                           <span className="mt-0.5 flex items-center gap-1.5 text-slate-200">
-                            <span>#{padNumber(reg.participantNumber ?? 0)}</span>
+                            <span>{participantLabelOf(reg) || '#000'}</span>
                             <span className="inline-flex items-center gap-0.5"><Heart size={9} className="text-rose-400" />{reg.likes ?? 0}</span>
                             <span className="inline-flex items-center gap-0.5"><MessageCircle size={9} />{reg.comments ?? 0}</span>
                           </span>
                         </span>
                       </button>
-                      <span className="absolute left-1 top-1 rounded-md bg-slate-900/60 px-1 py-0.5 text-[9px] font-bold text-white">#{padNumber(reg.participantNumber ?? 0)}</span>
+                      <span className="absolute left-1 top-1 rounded-md bg-slate-900/60 px-1 py-0.5 text-[9px] font-bold text-white">{participantLabelOf(reg) || '#000'}</span>
                       {pickedFor && (
                         <span className="absolute bottom-9 left-1 inline-flex max-w-[calc(100%-0.5rem)] items-center gap-0.5 rounded-md bg-gold-400 px-1 py-0.5 text-[8.5px] font-bold text-gold-900" title={`Sudah dipilih untuk ${pickedFor}`}>
                           <Check size={9} strokeWidth={3.5} /><span className="truncate">{pickedFor}</span>
@@ -527,7 +528,7 @@ export function Penjurian() {
               <Select label="Peserta *" value={customRegId} onChange={(e) => { setCustomRegId(e.target.value); setCustomPhotoId('') }}>
                 <option value="">Pilih peserta…</option>
                 {[...approved].sort((a, b) => (a.participantNumber ?? 0) - (b.participantNumber ?? 0)).map((r) => (
-                  <option key={r.id} value={r.id}>#{padNumber(r.participantNumber ?? 0)} — {r.childFullName} ({categoryLabel(r.category)})</option>
+                  <option key={r.id} value={r.id}>{participantLabelOf(r) || '#000'} — {r.childFullName} ({categoryLabel(r.category)})</option>
                 ))}
               </Select>
               <Select label="Hadiah" value={customPrizeId} onChange={(e) => setCustomPrizeId(e.target.value === '' ? '' : Number(e.target.value))}>
@@ -620,7 +621,7 @@ export function Penjurian() {
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-slate-500">
                         <span className="font-semibold text-slate-700">{reg?.childFullName ?? '—'}</span>
                         <span aria-hidden="true" className="text-slate-300">•</span>
-                        <span>#{padNumber(reg?.participantNumber ?? 0)}</span>
+                        <span>{reg ? participantLabelOf(reg) || '#000' : '#000'}</span>
                         <span aria-hidden="true" className="text-slate-300">•</span>
                         <span>{categoryLabel(w.categoryScope)}</span>
                         {posterBadge && <span title={posterJob?.message}><Badge tone={posterBadge.tone}>{posterBadge.label}</Badge></span>}
