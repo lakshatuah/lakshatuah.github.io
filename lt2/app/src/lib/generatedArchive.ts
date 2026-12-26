@@ -1,0 +1,595 @@
+/**
+ * Arsip hasil generate lintas device (2026-12-27): frame PNG + PSD
+ * peserta tersimpan di server (Telegram lewat GAS) per foto, bukan
+ * hanya di browser pembuatnya.
+ *
+ * Kontrak backend:
+ * - Aksi staf `listGeneratedAssets {registrationId}` →
+ *   `{items:[{archiveId,kind,artifactKind,photoId,fileName,sizeBytes,
+ *   status,sentAt,createdAt}]}` terbaru dulu.
+ * - `archiveTelegramFile` kind GENERATED, artifactKind
+ *   PARTICIPANT_FRAME (dengan thumbBase64 sampul galeri) /
+ *   PARTICIPANT_PSD, photoId terisi; server mengganti bersih arsip
+ *   lama foto+jenis yang sama.
+ * - `getPhoto {photoId: archiveId}` → `{mimeType,base64,fileName}`
+ *   untuk mengunduh kembali frame/PSD dari server.
+ *
+ * Alur folder peserta: buka folder → listGeneratedAssets → frame
+ * server yang belum ada lokal (atau lebih baru dari lokal) diunduh ke
+ * penyimpanan hasil lokal yang ada (IndexedDB artwork + meta) dan
+ * langsung tampil TANPA generate ulang; hasil lokal yang belum ada di
+ * server (peserta lama) diunggah latar belakang lewat antrean
+ * persisten di bawah. Generate ulang hanya paksa user atau arsip
+ * server memang belum ada (auto-regen lama = fallback di AsetPeserta).
+ * Gagal sinkron TIDAK PERNAH menghalangi Bagikan/generate lokal.
+ */
+import { gas, isGasEnabled, GAS_UPLOAD_TIMEOUT_MS } from './gas'
+import { resolveGasRegistrationId } from './gasMap'
+import { getArtworkBlob, resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetStore'
+import { archiveTelegramFile, blobToBase64, writeLocalArchiveMark } from './telegramArchive'
+import { makeFrameThumbBase64 } from './frameThumb'
+import { framedPhotoIndex } from './participantFolders'
+import { uid } from './utils'
+import type { GeneratedDesign, Registration } from '../types'
+
+export const PARTICIPANT_FRAME_ARTIFACT = 'PARTICIPANT_FRAME'
+export const PARTICIPANT_PSD_ARTIFACT = 'PARTICIPANT_PSD'
+export type ParticipantArtifactKind = typeof PARTICIPANT_FRAME_ARTIFACT | typeof PARTICIPANT_PSD_ARTIFACT
+
+export interface ServerGeneratedAsset {
+  archiveId: string
+  kind: string
+  artifactKind: string
+  photoId: string
+  fileName: string
+  sizeBytes: number
+  status: string
+  sentAt: string
+  createdAt: string
+}
+
+/** Arsip server yang berkasnya benar-benar bisa diunduh. */
+export const serverAssetReady = (item: Pick<ServerGeneratedAsset, 'status'>): boolean =>
+  ['', 'SENT', 'READY'].includes((item.status ?? '').trim().toUpperCase())
+
+const assetTime = (item: Pick<ServerGeneratedAsset, 'sentAt' | 'createdAt'>): number => {
+  const t = Date.parse(item.sentAt || item.createdAt || '')
+  return Number.isFinite(t) ? t : 0
+}
+
+/**
+ * Arsip terbaru per (artifactKind, photoId) — murni, diuji. Server
+ * mengirim terbaru dulu dan mengganti bersih arsip lama, tetapi urutan
+ * tidak dipercaya membabi buta: yang menang adalah sentAt/createdAt
+ * paling baru; seri = yang datang lebih dulu (terbaru menurut server).
+ * Arsip gagal/dilewati tidak pernah menang atas yang terkirim.
+ */
+export const latestServerAssets = (
+  items: ServerGeneratedAsset[],
+): Map<string, ServerGeneratedAsset> => {
+  const latest = new Map<string, ServerGeneratedAsset>()
+  for (const item of items ?? []) {
+    if (!item?.archiveId || !item.photoId || !item.artifactKind) continue
+    if (item.kind && item.kind !== 'GENERATED') continue
+    const key = `${item.artifactKind}:${item.photoId}`
+    const prev = latest.get(key)
+    if (!prev) { latest.set(key, item); continue }
+    const prevReady = serverAssetReady(prev)
+    const ready = serverAssetReady(item)
+    if (ready && !prevReady) { latest.set(key, item); continue }
+    if (ready === prevReady && assetTime(item) > assetTime(prev)) latest.set(key, item)
+  }
+  return latest
+}
+
+/** photoId slot foto satu desain frame (`<regId>-foto-N` → foto ke-N). */
+export const photoIdForDesign = (
+  design: Pick<GeneratedDesign, 'variant' | 'title'>,
+  registration: Pick<Registration, 'photos'> | undefined,
+): string | undefined => {
+  if (!registration) return undefined
+  const index = framedPhotoIndex(design)
+  if (!Number.isFinite(index) || index < 1) return undefined
+  return registration.photos[index - 1]?.id
+}
+
+export interface ParticipantPhotoSyncPlan {
+  photoId: string
+  /** Indeks foto 1-based. */
+  index: number
+  localDesign?: GeneratedDesign
+  serverFrame?: ServerGeneratedAsset
+  serverPsd?: ServerGeneratedAsset
+  /** Frame server siap unduh dan (belum ada lokal / lebih baru dari lokal). */
+  downloadFrame: boolean
+  /** Frame lokal ada dan server belum punya / lokal lebih baru. */
+  uploadFrame: boolean
+  /** PSD lokal ada dan server belum punya / lokal lebih baru. */
+  uploadPsd: boolean
+  /** PSD hanya ada di server — diunduh malas saat Edit dibuka. */
+  psdOnServerOnly: boolean
+}
+
+/** Toleransi beda jam antar device sebelum lokal/server dianggap lebih baru. */
+export const SYNC_NEWER_SKEW_MS = 60_000
+
+const localDesignTime = (design: GeneratedDesign): number => {
+  const t = Date.parse(design.editedAt || design.createdAt || '')
+  return Number.isFinite(t) ? t : 0
+}
+
+/**
+ * Rencana sinkron satu peserta — murni, diuji. `marks` = penanda
+ * arsip yang sudah terkirim dari browser ini (kunci antrean →
+ * archiveId/artworkKey): frame lokal yang archiveId-nya sama dengan
+ * server tidak diunduh ulang walau sentAt server lebih baru dari
+ * createdAt lokal (itu unggahan kita sendiri).
+ */
+export const planParticipantSync = (
+  registration: Pick<Registration, 'id' | 'photos'>,
+  localDesigns: GeneratedDesign[],
+  items: ServerGeneratedAsset[],
+  marks: Record<string, GeneratedServerMark> = {},
+): ParticipantPhotoSyncPlan[] => {
+  const latest = latestServerAssets(items)
+  const localByIndex = new Map<number, GeneratedDesign>()
+  for (const design of localDesigns) {
+    if (design.templateType !== 'PARTICIPANT_FRAME' || design.registrationId !== registration.id) continue
+    const index = framedPhotoIndex(design)
+    if (Number.isFinite(index) && index >= 1) localByIndex.set(index, design)
+  }
+  return registration.photos.map((photo, i) => {
+    const index = i + 1
+    const localDesign = localByIndex.get(index)
+    const serverFrameRaw = latest.get(`${PARTICIPANT_FRAME_ARTIFACT}:${photo.id}`)
+    const serverPsdRaw = latest.get(`${PARTICIPANT_PSD_ARTIFACT}:${photo.id}`)
+    const serverFrame = serverFrameRaw && serverAssetReady(serverFrameRaw) ? serverFrameRaw : undefined
+    const serverPsd = serverPsdRaw && serverAssetReady(serverPsdRaw) ? serverPsdRaw : undefined
+    const frameMark = marks[uploadQueueKey(registration.id, photo.id, PARTICIPANT_FRAME_ARTIFACT)]
+    const psdMark = marks[uploadQueueKey(registration.id, photo.id, PARTICIPANT_PSD_ARTIFACT)]
+    const localTime = localDesign ? localDesignTime(localDesign) : 0
+    // Lokal lebih baru = hasil edit/generate sesudah unggahan terakhir
+    // (artworkKey beda dari penanda terkirim). Server lebih baru =
+    // archiveId beda dari unggahan kita sendiri (device lain mengganti).
+    const frameLocalNewer = !!localDesign?.pngKey && !!serverFrame
+      && frameMark?.artworkKey !== localDesign.pngKey
+      && localTime > assetTime(serverFrame) + SYNC_NEWER_SKEW_MS
+    const frameServerNewer = !!localDesign?.pngKey && !!serverFrame
+      && frameMark?.archiveId !== serverFrame.archiveId
+      && assetTime(serverFrame) > localTime + SYNC_NEWER_SKEW_MS
+    const psdLocalNewer = !!localDesign?.psdKey && !!serverPsd
+      && psdMark?.artworkKey !== localDesign.psdKey
+      && localTime > assetTime(serverPsd) + SYNC_NEWER_SKEW_MS
+    return {
+      photoId: photo.id,
+      index,
+      localDesign,
+      serverFrame,
+      serverPsd,
+      downloadFrame: !!serverFrame && (!localDesign?.pngKey || frameServerNewer),
+      uploadFrame: !!localDesign?.pngKey && (!serverFrame || frameLocalNewer)
+        && frameMark?.artworkKey !== localDesign.pngKey,
+      uploadPsd: !!localDesign?.psdKey && localDesign.psdStatus === 'ready'
+        && (!serverPsd || psdLocalNewer)
+        && psdMark?.artworkKey !== localDesign.psdKey,
+      psdOnServerOnly: !!serverPsd && !localDesign?.psdKey,
+    }
+  })
+}
+
+// --- Antrean unggah persisten + penanda terkirim ---------------------------
+
+export interface GeneratedUploadEntry {
+  key: string
+  registrationId: string
+  eventId: number
+  photoId: string
+  artifactKind: ParticipantArtifactKind
+  designId: string
+  title: string
+  subject: string
+  /** Kunci blob lokal (pngKey/psdKey) yang diunggah. */
+  artworkKey: string
+  fileName: string
+  status: 'pending' | 'failed'
+  error?: string
+  attempts: number
+  updatedAt: string
+}
+
+export interface GeneratedServerMark {
+  archiveId?: string
+  artworkKey: string
+  at: string
+}
+
+const QUEUE_KEY = 'laksha-generated-upload-queue-v1'
+const MARKS_KEY = 'laksha-generated-server-marks-v1'
+export const GENERATED_SYNC_EVENT = 'laksha-generated-sync-changed'
+
+export const uploadQueueKey = (
+  registrationId: string,
+  photoId: string,
+  artifactKind: string,
+): string => `${registrationId}:${photoId}:${artifactKind}`
+
+const readJson = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const writeJson = (key: string, value: unknown): void => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch { /* penyimpanan penuh — antrean sesi ini tetap jalan dari memori di bawah */ }
+}
+
+let memoryQueue: GeneratedUploadEntry[] | null = null
+let memoryMarks: Record<string, GeneratedServerMark> | null = null
+
+export const readGeneratedUploadQueue = (): GeneratedUploadEntry[] => {
+  const stored = readJson<GeneratedUploadEntry[]>(QUEUE_KEY, [])
+  const list = Array.isArray(stored) ? stored : []
+  if (memoryQueue && memoryQueue.length > list.length) return [...memoryQueue]
+  return list
+}
+
+export const readGeneratedServerMarks = (): Record<string, GeneratedServerMark> => {
+  const stored = readJson<Record<string, GeneratedServerMark>>(MARKS_KEY, {})
+  return { ...(stored && typeof stored === 'object' ? stored : {}), ...(memoryMarks ?? {}) }
+}
+
+const saveQueue = (queue: GeneratedUploadEntry[]): void => {
+  memoryQueue = queue
+  writeJson(QUEUE_KEY, queue)
+  emitSyncChanged()
+}
+
+const saveMarks = (marks: Record<string, GeneratedServerMark>): void => {
+  memoryMarks = marks
+  writeJson(MARKS_KEY, marks)
+  emitSyncChanged()
+}
+
+const emitSyncChanged = (): void => {
+  try {
+    window.dispatchEvent(new CustomEvent(GENERATED_SYNC_EVENT))
+  } catch { /* bukan browser (tes) */ }
+}
+
+/** Dengarkan perubahan antrean/penanda (UI status folder). */
+export const onGeneratedSyncChanged = (listener: () => void): (() => void) => {
+  try {
+    window.addEventListener(GENERATED_SYNC_EVENT, listener)
+    return () => window.removeEventListener(GENERATED_SYNC_EVENT, listener)
+  } catch {
+    return () => undefined
+  }
+}
+
+const writeServerMark = (key: string, mark: GeneratedServerMark): void => {
+  saveMarks({ ...readGeneratedServerMarks(), [key]: mark })
+}
+
+export interface EnqueueGeneratedUploadInput {
+  registration: Pick<Registration, 'id' | 'eventId' | 'childFullName'>
+  design: GeneratedDesign
+  photoId: string
+  artifactKind: ParticipantArtifactKind
+  subject?: string
+}
+
+/**
+ * Masukkan satu hasil lokal ke antrean unggah server. Hasil yang sama
+ * persis (artworkKey sama) dan sudah terkirim tidak diunggah ulang;
+ * hasil baru foto+jenis yang sama menggantikan entri antrean lama
+ * (server mengganti bersih sesudah unggah sukses).
+ */
+export const enqueueGeneratedUpload = (input: EnqueueGeneratedUploadInput): 'queued' | 'already-sent' | 'no-file' => {
+  const { registration, design, photoId, artifactKind } = input
+  const artworkKey = artifactKind === PARTICIPANT_PSD_ARTIFACT ? design.psdKey : design.pngKey
+  if (!artworkKey || !photoId) return 'no-file'
+  const key = uploadQueueKey(registration.id, photoId, artifactKind)
+  if (readGeneratedServerMarks()[key]?.artworkKey === artworkKey) return 'already-sent'
+  const base = design.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') || 'hasil-generate'
+  const entry: GeneratedUploadEntry = {
+    key,
+    registrationId: registration.id,
+    eventId: design.eventId,
+    photoId,
+    artifactKind,
+    designId: design.id,
+    title: design.title,
+    subject: input.subject ?? design.title,
+    artworkKey,
+    fileName: artifactKind === PARTICIPANT_PSD_ARTIFACT ? `${base}.psd` : `${base}.png`,
+    status: 'pending',
+    attempts: 0,
+    updatedAt: new Date().toISOString(),
+  }
+  const queue = readGeneratedUploadQueue().filter((e) => e.key !== key)
+  queue.push(entry)
+  saveQueue(queue)
+  void processGeneratedUploadQueue()
+  return 'queued'
+}
+
+/** Antrekan frame (+ PSD bila siap) satu desain peserta. */
+export const enqueueParticipantDesignUploads = (
+  registration: Pick<Registration, 'id' | 'eventId' | 'childFullName' | 'photos'>,
+  design: GeneratedDesign,
+  subject?: string,
+): void => {
+  if (design.templateType !== 'PARTICIPANT_FRAME' || !design.registrationId) return
+  const photoId = photoIdForDesign(design, registration)
+  if (!photoId) return
+  enqueueGeneratedUpload({ registration, design, photoId, artifactKind: PARTICIPANT_FRAME_ARTIFACT, subject })
+  if (design.psdKey && design.psdStatus === 'ready') {
+    enqueueGeneratedUpload({ registration, design, photoId, artifactKind: PARTICIPANT_PSD_ARTIFACT, subject })
+  }
+}
+
+let processing: Promise<void> | null = null
+
+/**
+ * Jalankan antrean unggah satu-satu di latar belakang. Entri gagal
+ * tinggal di antrean persisten dengan sebabnya (status jujur di UI +
+ * tombol coba lagi); tidak pernah melempar, tidak menghalangi alur
+ * utama. Frame SELALU disertai thumbBase64 sampul galeri.
+ */
+export const processGeneratedUploadQueue = (): Promise<void> => {
+  if (processing) return processing
+  processing = (async () => {
+    for (;;) {
+      const entry = readGeneratedUploadQueue().find((e) => e.status === 'pending')
+      if (!entry) return
+      const patch = (next: Partial<GeneratedUploadEntry>) => {
+        saveQueue(readGeneratedUploadQueue().map((e) => (e.key === entry.key ? { ...e, ...next, updatedAt: new Date().toISOString() } : e)))
+      }
+      try {
+        const blob = await getArtworkBlob(entry.artworkKey)
+        if (!blob) {
+          patch({ status: 'failed', attempts: entry.attempts + 1, error: 'File hasil tidak tersimpan di browser ini.' })
+          continue
+        }
+        let thumbBase64: string | undefined
+        if (entry.artifactKind === PARTICIPANT_FRAME_ARTIFACT) {
+          const dataUrl = await resolveArtwork(entry.artworkKey)
+          const thumb = dataUrl ? await makeFrameThumbBase64(dataUrl) : undefined
+          thumbBase64 = thumb?.thumbBase64
+        }
+        const res = await archiveTelegramFile({
+          kind: 'GENERATED',
+          artifactKind: entry.artifactKind,
+          eventId: entry.eventId,
+          registrationId: resolveGasRegistrationId(entry.registrationId),
+          photoId: entry.photoId,
+          fileName: entry.fileName,
+          subject: entry.subject,
+          mimeType: entry.artifactKind === PARTICIPANT_PSD_ARTIFACT ? 'image/vnd.adobe.photoshop' : 'image/png',
+          base64: await blobToBase64(blob),
+          ...(thumbBase64 ? { thumbBase64 } : {}),
+        })
+        if (res.status === 'SENT') {
+          saveQueue(readGeneratedUploadQueue().filter((e) => e.key !== entry.key))
+          writeServerMark(entry.key, {
+            archiveId: res.archiveId,
+            artworkKey: entry.artworkKey,
+            at: new Date().toISOString(),
+          })
+          writeLocalArchiveMark(entry.designId, { status: 'SENT', at: new Date().toISOString(), message: res.message })
+        } else {
+          patch({ status: 'failed', attempts: entry.attempts + 1, error: res.message || 'Gagal mengunggah ke server.' })
+          writeLocalArchiveMark(entry.designId, { status: res.status, at: new Date().toISOString(), message: res.message })
+        }
+      } catch (e) {
+        patch({
+          status: 'failed',
+          attempts: entry.attempts + 1,
+          error: e instanceof Error ? e.message : 'Gagal mengunggah ke server.',
+        })
+      }
+    }
+  })().finally(() => { processing = null })
+  return processing
+}
+
+/** Coba lagi entri gagal (satu peserta, atau semua bila tanpa id). */
+export const retryGeneratedUploads = (registrationId?: string): void => {
+  const queue = readGeneratedUploadQueue().map((e) =>
+    e.status === 'failed' && (!registrationId || e.registrationId === registrationId)
+      ? { ...e, status: 'pending' as const, error: undefined, updatedAt: new Date().toISOString() }
+      : e)
+  saveQueue(queue)
+  void processGeneratedUploadQueue()
+}
+
+/** Buang entri antrean satu desain (hasil dihapus user). */
+export const cancelGeneratedUploadsForDesign = (designId: string): void => {
+  const queue = readGeneratedUploadQueue()
+  const kept = queue.filter((e) => e.designId !== designId)
+  if (kept.length !== queue.length) saveQueue(kept)
+}
+
+// --- Status jujur untuk UI --------------------------------------------------
+
+export type GeneratedSyncStatusKind = 'server' | 'waiting' | 'failed' | 'missing'
+export interface GeneratedSyncStatus {
+  kind: GeneratedSyncStatusKind
+  label: string
+}
+
+/** Status satu foto dari rencana + antrean — murni, diuji. */
+export const photoSyncStatus = (
+  plan: ParticipantPhotoSyncPlan,
+  queue: GeneratedUploadEntry[],
+): GeneratedSyncStatus => {
+  const entries = queue.filter((e) => e.photoId === plan.photoId)
+  const failed = entries.find((e) => e.status === 'failed')
+  if (failed) return { kind: 'failed', label: `Gagal unggah: ${failed.error || 'sebab tidak diketahui'}` }
+  if (entries.some((e) => e.status === 'pending') || plan.uploadFrame || plan.uploadPsd) {
+    return { kind: 'waiting', label: 'Menunggu unggah' }
+  }
+  if (plan.serverFrame) return { kind: 'server', label: 'Tersimpan di server' }
+  if (plan.localDesign?.pngKey) return { kind: 'waiting', label: 'Menunggu unggah' }
+  return { kind: 'missing', label: 'Belum ada frame' }
+}
+
+/** Status ringkas satu peserta dari semua fotonya — murni, diuji. */
+export const participantSyncStatus = (
+  plans: ParticipantPhotoSyncPlan[],
+  queue: GeneratedUploadEntry[],
+): GeneratedSyncStatus => {
+  const statuses = plans.map((plan) => photoSyncStatus(plan, queue))
+  const failed = statuses.find((s) => s.kind === 'failed')
+  if (failed) return failed
+  if (statuses.some((s) => s.kind === 'waiting')) return { kind: 'waiting', label: 'Menunggu unggah' }
+  if (statuses.length > 0 && statuses.every((s) => s.kind === 'server')) {
+    return { kind: 'server', label: 'Tersimpan di server' }
+  }
+  return { kind: 'missing', label: 'Belum lengkap di server' }
+}
+
+// --- Unduh dari server ------------------------------------------------------
+
+/** Daftar arsip hasil generate satu peserta dari server (staf). */
+export const listGeneratedAssets = async (registrationId: string): Promise<ServerGeneratedAsset[]> => {
+  const res = await gas<{ items: ServerGeneratedAsset[] }>(
+    'listGeneratedAssets',
+    { registrationId: resolveGasRegistrationId(registrationId) },
+    { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
+  )
+  return Array.isArray(res.items) ? res.items : []
+}
+
+const base64ToBytes = (base64: string): Uint8Array => {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/** Unduh berkas satu arsip server lewat getPhoto {photoId: archiveId}. */
+export const downloadServerGeneratedAsset = async (
+  item: ServerGeneratedAsset,
+): Promise<{ bytes: Uint8Array; mimeType: string; fileName: string }> => {
+  const res = await gas<{ mimeType: string; base64: string; fileName: string }>(
+    'getPhoto',
+    { photoId: item.archiveId },
+    { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
+  )
+  if (!res.base64) throw new Error('Server tidak mengirim berkas arsip hasil generate.')
+  return {
+    bytes: base64ToBytes(res.base64),
+    mimeType: res.mimeType || 'application/octet-stream',
+    fileName: res.fileName || item.fileName,
+  }
+}
+
+export interface ParticipantSyncResult {
+  items: ServerGeneratedAsset[]
+  plans: ParticipantPhotoSyncPlan[]
+  downloadedIndexes: number[]
+  downloadErrors: string[]
+}
+
+/**
+ * Sinkron folder peserta saat dibuka: unduh frame server yang belum
+ * ada lokal / lebih baru (simpan ke IndexedDB artwork + meta, lalu
+ * saveDesign supaya langsung tampil tanpa generate ulang), dan
+ * antrekan unggah hasil lokal yang belum ada di server (latar
+ * belakang, tidak ditunggu). Melempar hanya bila daftar server gagal
+ * diambil — pemanggil menampilkan sebab + coba lagi, lalu fallback
+ * auto-regen lama bila memang belum ada arsip.
+ */
+export const syncParticipantGeneratedAssets = async (
+  registration: Registration,
+  localDesigns: GeneratedDesign[],
+  saveDesign: (design: GeneratedDesign) => void,
+): Promise<ParticipantSyncResult> => {
+  if (!isGasEnabled()) return { items: [], plans: [], downloadedIndexes: [], downloadErrors: [] }
+  const items = await listGeneratedAssets(registration.id)
+  const plans = planParticipantSync(registration, localDesigns, items, readGeneratedServerMarks())
+  const downloadedIndexes: number[] = []
+  const downloadErrors: string[] = []
+  for (const plan of plans) {
+    if (plan.downloadFrame && plan.serverFrame) {
+      try {
+        const { bytes } = await downloadServerGeneratedAsset(plan.serverFrame)
+        const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' })
+        const dataUrl = `data:image/png;base64,${await blobToBase64(blob)}`
+        const pngKey = await saveArtwork(blob, dataUrl)
+        const local = plan.localDesign
+        const design: GeneratedDesign = {
+          id: uid('gen'),
+          eventId: registration.eventId,
+          registrationId: registration.id,
+          templateType: 'PARTICIPANT_FRAME',
+          variant: `${registration.id}-foto-${plan.index}`,
+          title: local?.title ?? `${registration.childFullName} · Foto ${plan.index}`,
+          designId: local?.designId,
+          designLabel: local?.designLabel,
+          pngKey,
+          // PSD lokal lama tidak lagi sejalan dengan frame server yang
+          // lebih baru — Edit akan mengambil PARTICIPANT_PSD server.
+          psdStatus: plan.serverPsd ? 'none' : local?.psdStatus === 'ready' ? 'none' : local?.psdStatus,
+          createdAt: plan.serverFrame.sentAt || plan.serverFrame.createdAt || new Date().toISOString(),
+        }
+        saveGeneratedDesignMeta({
+          key: pngKey, kind: 'png', eventId: design.eventId, registrationId: registration.id,
+          templateType: design.templateType, variant: design.variant, title: design.title,
+          createdAt: design.createdAt, designId: design.designId, designLabel: design.designLabel,
+        })
+        // Penanda DULU sebelum saveDesign: simpan hasil unduhan tidak
+        // boleh memicu unggah balik berkas yang sama ke server.
+        writeServerMark(uploadQueueKey(registration.id, plan.photoId, PARTICIPANT_FRAME_ARTIFACT), {
+          archiveId: plan.serverFrame.archiveId,
+          artworkKey: pngKey,
+          at: new Date().toISOString(),
+        })
+        saveDesign(design)
+        downloadedIndexes.push(plan.index)
+        plan.localDesign = design
+        plan.downloadFrame = false
+        plan.uploadFrame = false
+      } catch (e) {
+        downloadErrors.push(`Foto ${plan.index}: ${e instanceof Error ? e.message : 'gagal mengunduh dari server'}`)
+      }
+    }
+    // Hasil lokal lama yang belum ada di server: unggah latar belakang.
+    const local = plan.localDesign
+    if (local && (plan.uploadFrame || plan.uploadPsd)) {
+      if (plan.uploadFrame) {
+        enqueueGeneratedUpload({ registration, design: local, photoId: plan.photoId, artifactKind: PARTICIPANT_FRAME_ARTIFACT })
+      }
+      if (plan.uploadPsd) {
+        enqueueGeneratedUpload({ registration, design: local, photoId: plan.photoId, artifactKind: PARTICIPANT_PSD_ARTIFACT })
+      }
+    }
+  }
+  return { items, plans, downloadedIndexes, downloadErrors }
+}
+
+/**
+ * PSD peserta terbaru dari server untuk Edit (PSD lokal tidak ada):
+ * listGeneratedAssets → PARTICIPANT_PSD terbaru foto ini → getPhoto.
+ * Null bila server tidak punya / mode lokal; melempar hanya untuk
+ * kegagalan jaringan sesudah arsipnya diketahui ada.
+ */
+export const fetchServerParticipantPsd = async (
+  registration: Pick<Registration, 'id' | 'photos'>,
+  design: Pick<GeneratedDesign, 'variant' | 'title'>,
+): Promise<ArrayBuffer | null> => {
+  if (!isGasEnabled()) return null
+  const photoId = photoIdForDesign(design, registration)
+  if (!photoId) return null
+  const items = await listGeneratedAssets(registration.id)
+  const latest = latestServerAssets(items).get(`${PARTICIPANT_PSD_ARTIFACT}:${photoId}`)
+  if (!latest || !serverAssetReady(latest)) return null
+  const { bytes } = await downloadServerGeneratedAsset(latest)
+  return bytes.buffer as ArrayBuffer
+}

@@ -11,10 +11,11 @@ import { padNumber } from '../lib/utils'
 import { defaultOpenGroupKeys, filterGeneratedGroups, groupGeneratedDesigns, type GeneratedGroup } from '../lib/generatedGroups'
 import type { GeneratedDesign, Registration } from '../types'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../lib/telegramArchive'
+import { enqueueParticipantDesignUploads, retryGeneratedUploads } from '../lib/generatedArchive'
 
 interface GeneratedResultsProps {
   designs: GeneratedDesign[]
-  registrations: Pick<Registration, 'id' | 'childFullName' | 'participantNumber' | 'eventId'>[]
+  registrations: Pick<Registration, 'id' | 'childFullName' | 'participantNumber' | 'eventId' | 'photos'>[]
   /** Event aktif yang sedang dibuka + daftar event untuk label Event Ke-N. */
   activeEventId?: number
   events?: { id: number; eventNumber: number }[]
@@ -51,6 +52,18 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
   const [preview, setPreview] = useState<{ groupKey: string; index: number } | null>(null)
 
   const archiveDesign = async (design: GeneratedDesign, groupName: string) => {
+    // Frame peserta: antrean unggah lintas device (frame + PSD,
+    // photoId + thumbBase64 sampul galeri) — sama seperti folder
+    // peserta, bukan arsip PNG polos tanpa photoId.
+    const reg = design.registrationId
+      ? registrations.find((r) => r.id === design.registrationId)
+      : undefined
+    if (reg && design.templateType === 'PARTICIPANT_FRAME') {
+      enqueueParticipantDesignUploads(reg, design, `${design.title} · ${groupName}`)
+      retryGeneratedUploads(reg.id)
+      toast('Hasil diantrekan untuk diunggah ke server — statusnya tampil di folder peserta.', 'info')
+      return
+    }
     setArchiving(design.id)
     try {
       const res = await archiveGeneratedDesign(design, `${design.title} · ${groupName}`)

@@ -8985,7 +8985,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v157'), 'CACHE sw.js belum naik ke v157')
+  assert.ok(sw.includes('laksha-tuah-v158'), 'CACHE sw.js belum naik ke v158')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9004,7 +9004,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v157')
+  assert.equal(APP_VERSION, 'v158')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11661,7 +11661,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v157'), 'CACHE sw.js belum naik ke v157')
+  assert.ok(sw.includes('laksha-tuah-v158'), 'CACHE sw.js belum naik ke v158')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13358,9 +13358,9 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122610)
+  assert.equal(WEBAPP_REVISION, 2026122701)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
-  assert.ok(CHANGELOG[0].items.join(' ').includes('thumbnail kecil'))
+  assert.ok(CHANGELOG[0].items.join(' ').includes('tersimpan di server'))
   const state = createSeedState()
   const ev = state.events[0]
   ev.texts = { caption_peserta: 'Caption aktif {nama} {nomor} {kategori}' }
@@ -13676,6 +13676,99 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v157'))
-  assert.equal(WEBAPP_REVISION, 2026122610)
+  assert.ok(sw.includes('laksha-tuah-v158'))
+  assert.equal(WEBAPP_REVISION, 2026122701)
+})
+
+// --- Arsip hasil generate lintas device (webapp v158) -------------------
+import {
+  latestServerAssets, participantSyncStatus, photoIdForDesign, photoSyncStatus,
+  planParticipantSync, uploadQueueKey, type GeneratedUploadEntry, type ServerGeneratedAsset,
+} from '../src/lib/generatedArchive'
+
+const serverAsset = (patch: Partial<ServerGeneratedAsset>): ServerGeneratedAsset => ({
+  archiveId: 'arc-1', kind: 'GENERATED', artifactKind: 'PARTICIPANT_FRAME', photoId: 'foto-1',
+  fileName: 'frame.png', sizeBytes: 1234, status: 'SENT',
+  sentAt: '2026-12-27T01:00:00.000Z', createdAt: '2026-12-27T01:00:00.000Z', ...patch,
+})
+
+test('arsip lintas device: arsip terbaru per foto+jenis menang, gagal tidak menang', () => {
+  const items = [
+    serverAsset({ archiveId: 'lama', sentAt: '2026-12-26T01:00:00.000Z' }),
+    serverAsset({ archiveId: 'baru', sentAt: '2026-12-27T02:00:00.000Z' }),
+    serverAsset({ archiveId: 'gagal-terbaru', status: 'FAILED', sentAt: '2026-12-27T03:00:00.000Z' }),
+    serverAsset({ archiveId: 'psd-1', artifactKind: 'PARTICIPANT_PSD', fileName: 'frame.psd' }),
+    serverAsset({ archiveId: 'foto-lain', photoId: 'foto-2' }),
+    serverAsset({ archiveId: 'bukan-generated', kind: 'FINANCE', photoId: 'foto-3' }),
+  ]
+  const latest = latestServerAssets(items)
+  assert.equal(latest.get('PARTICIPANT_FRAME:foto-1')?.archiveId, 'baru')
+  assert.equal(latest.get('PARTICIPANT_PSD:foto-1')?.archiveId, 'psd-1')
+  assert.equal(latest.get('PARTICIPANT_FRAME:foto-2')?.archiveId, 'foto-lain')
+  assert.equal(latest.has('PARTICIPANT_FRAME:foto-3'), false)
+})
+
+test('arsip lintas device: rencana unduh/unggah per foto jujur', () => {
+  const reg = {
+    id: 'reg-1', eventId: 5, childFullName: 'Ashila',
+    photos: [{ id: 'foto-1' }, { id: 'foto-2' }, { id: 'foto-3' }],
+  } as never
+  const localDesigns = [
+    // Foto 1: lokal lama, server belum punya → unggah frame+PSD.
+    { id: 'd1', eventId: 5, registrationId: 'reg-1', templateType: 'PARTICIPANT_FRAME', variant: 'reg-1-foto-1', title: 'Ashila · Foto 1', pngKey: 'png-1', psdKey: 'psd-1', psdStatus: 'ready', createdAt: '2026-12-26T00:00:00.000Z' },
+    // Foto 3: lokal + server sama (unggahan sendiri) → tidak unduh/unggah ulang.
+    { id: 'd3', eventId: 5, registrationId: 'reg-1', templateType: 'PARTICIPANT_FRAME', variant: 'reg-1-foto-3', title: 'Ashila · Foto 3', pngKey: 'png-3', psdKey: 'psd-3', psdStatus: 'ready', createdAt: '2026-12-26T00:00:00.000Z' },
+  ] as never[]
+  const items = [
+    // Foto 2: hanya server → unduh frame, PSD malas saat Edit.
+    serverAsset({ archiveId: 'arc-f2', photoId: 'foto-2' }),
+    serverAsset({ archiveId: 'arc-f2-psd', photoId: 'foto-2', artifactKind: 'PARTICIPANT_PSD' }),
+    serverAsset({ archiveId: 'arc-f3', photoId: 'foto-3' }),
+    serverAsset({ archiveId: 'arc-f3-psd', photoId: 'foto-3', artifactKind: 'PARTICIPANT_PSD' }),
+  ]
+  const marks = {
+    [uploadQueueKey('reg-1', 'foto-3', 'PARTICIPANT_FRAME')]: { archiveId: 'arc-f3', artworkKey: 'png-3', at: '2026-12-27T01:00:00.000Z' },
+    [uploadQueueKey('reg-1', 'foto-3', 'PARTICIPANT_PSD')]: { archiveId: 'arc-f3-psd', artworkKey: 'psd-3', at: '2026-12-27T01:00:00.000Z' },
+  }
+  const plans = planParticipantSync(reg, localDesigns, items, marks)
+  assert.equal(plans[0].uploadFrame, true)
+  assert.equal(plans[0].uploadPsd, true)
+  assert.equal(plans[0].downloadFrame, false)
+  assert.equal(plans[1].downloadFrame, true)
+  assert.equal(plans[1].psdOnServerOnly, true)
+  assert.equal(plans[1].uploadFrame, false)
+  assert.equal(plans[2].downloadFrame, false, 'unggahan sendiri tidak diunduh ulang')
+  assert.equal(plans[2].uploadFrame, false)
+  assert.equal(plans[2].uploadPsd, false)
+  // Edit lokal lebih baru dari server → unggah menggantikan.
+  const edited = [{ ...(localDesigns[1] as object), pngKey: 'png-3-baru', editedAt: '2026-12-27T05:00:00.000Z' }] as never[]
+  const editedPlans = planParticipantSync(reg, edited, items, marks)
+  assert.equal(editedPlans[2].uploadFrame, true)
+  assert.equal(editedPlans[2].downloadFrame, false)
+  assert.equal(photoIdForDesign({ variant: 'reg-1-foto-2', title: 'Ashila · Foto 2' }, reg), 'foto-2')
+})
+
+test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => {
+  const reg = { id: 'reg-1', photos: [{ id: 'foto-1' }] } as never
+  const local = [{ id: 'd1', eventId: 5, registrationId: 'reg-1', templateType: 'PARTICIPANT_FRAME', variant: 'reg-1-foto-1', title: 'Ashila · Foto 1', pngKey: 'png-1', psdStatus: 'none', createdAt: '2026-12-26T00:00:00.000Z' }] as never[]
+  const waiting = planParticipantSync(reg, local, [])
+  assert.equal(photoSyncStatus(waiting[0], []).label, 'Menunggu unggah')
+  assert.equal(participantSyncStatus(waiting, []).label, 'Menunggu unggah')
+  const failedEntry = {
+    key: uploadQueueKey('reg-1', 'foto-1', 'PARTICIPANT_FRAME'), registrationId: 'reg-1', eventId: 5,
+    photoId: 'foto-1', artifactKind: 'PARTICIPANT_FRAME', designId: 'd1', title: 'Ashila · Foto 1',
+    subject: 'Ashila', artworkKey: 'png-1', fileName: 'ashila.png', status: 'failed',
+    error: 'Telegram menolak berkas.', attempts: 1, updatedAt: '2026-12-27T01:00:00.000Z',
+  } as GeneratedUploadEntry
+  assert.equal(photoSyncStatus(waiting[0], [failedEntry]).label, 'Gagal unggah: Telegram menolak berkas.')
+  assert.equal(participantSyncStatus(waiting, [failedEntry]).kind, 'failed')
+  const done = planParticipantSync(reg, local, [serverAsset({})], {
+    [uploadQueueKey('reg-1', 'foto-1', 'PARTICIPANT_FRAME')]: { archiveId: 'arc-1', artworkKey: 'png-1', at: '2026-12-27T01:00:00.000Z' },
+  })
+  assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
+  assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
+  const sw = readFileSync('public/sw.js', 'utf8')
+  assert.ok(sw.includes('laksha-tuah-v158'))
+  assert.equal(WEBAPP_REVISION, 2026122701)
+  assert.ok(CHANGELOG[0].items.join(' ').includes('tersimpan di server'))
 })

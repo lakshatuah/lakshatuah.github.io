@@ -1712,13 +1712,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ],
       }
     })
-    // Arsip Telegram hasil generate (2026-12-14): antre di latar belakang,
-    // dedupe hash di server, gagal tidak memblokir generate. Dinamis
-    // supaya tidak ikut bundle publik.
+    // Arsip hasil generate ke server (2026-12-14, lintas device
+    // 2026-12-27): frame+PSD peserta masuk antrean unggah persisten
+    // per foto (photoId terisi, frame disertai thumbBase64 sampul
+    // galeri, server mengganti bersih arsip lama) — generate paksa /
+    // ganti foto / simpan edit semuanya lewat sini, jadi hasil baru
+    // selalu mengarsip menggantikan lama. Jenis lain tetap arsip
+    // Telegram biasa. Gagal unggah tidak memblokir generate; status
+    // jujurnya tampil di folder peserta. Dinamis supaya tidak ikut
+    // bundle publik.
     if (!staleBackground) {
-      void import('../lib/telegramArchive')
-        .then((m) => m.archiveGeneratedDesign(design, design.title))
-        .catch(() => undefined)
+      const reg = design.templateType === 'PARTICIPANT_FRAME' && design.registrationId
+        ? state.registrations.find((r) => r.id === design.registrationId)
+        : undefined
+      if (reg && design.pngKey) {
+        void import('../lib/generatedArchive')
+          .then((m) => m.enqueueParticipantDesignUploads(reg, design))
+          .catch(() => undefined)
+      } else {
+        void import('../lib/telegramArchive')
+          .then((m) => m.archiveGeneratedDesign(design, design.title))
+          .catch(() => undefined)
+      }
     }
   }
 
@@ -2184,6 +2199,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveGeneratedDesign: applySaveGeneratedDesign,
 
     removeGeneratedDesign: (id) => {
+      // Antrean unggah server desain ini ikut dibatalkan.
+      void import('../lib/generatedArchive')
+        .then((m) => m.cancelGeneratedUploadsForDesign(id))
+        .catch(() => undefined)
       // A3: hapus desain juga menghapus blob PNG/PSD + metanya.
       setState((s) => {
         const old = (s.generatedDesigns ?? []).find((d) => d.id === id)

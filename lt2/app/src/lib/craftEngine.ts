@@ -840,7 +840,25 @@ const buildDesignPsdBytes = async (
       const bytes = await (await fetch(url)).arrayBuffer()
       if (bytes.byteLength) return { bytes, alreadyFilled: true }
     }
-    // Blob PSD tidak ada di browser ini — jatuh ke generate ulang di bawah.
+    // Blob PSD tidak ada di browser ini — coba arsip server di bawah.
+  }
+
+  // Arsip lintas device (2026-12-27): PSD lokal tidak ada tetapi
+  // server punya PARTICIPANT_PSD terbaru foto ini (dibuat/diedit di
+  // perangkat lain) — unduh dan buka ITU di editor, bukan generate
+  // ulang yang menghilangkan hasil edit perangkat lain. Server tidak
+  // punya / unduh gagal → jatuh ke generate ulang di bawah seperti
+  // sebelumnya. Simpan edit mengarsipkan PSD+PNG baru lewat
+  // saveDesign → antrean unggah yang sama (store).
+  if (design.templateType === 'PARTICIPANT_FRAME' && design.registrationId) {
+    const reg = state.registrations.find((r) => r.id === design.registrationId)
+    if (reg) {
+      try {
+        const { fetchServerParticipantPsd } = await import('./generatedArchive')
+        const serverBytes = await fetchServerParticipantPsd(reg, design)
+        if (serverBytes?.byteLength) return { bytes: serverBytes, alreadyFilled: true }
+      } catch { /* unduh PSD server gagal — generate ulang di bawah */ }
+    }
   }
 
   const [{ effectiveTemplate, generateType, gridWinnerEntries }, designEdit, { resolveRegistrationPhotos }, { isGridType }, { isBannerType }] =

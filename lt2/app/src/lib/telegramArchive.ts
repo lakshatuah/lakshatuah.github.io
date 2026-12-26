@@ -81,6 +81,10 @@ export interface ArchiveFileInput {
   artifactKind?: string
   eventId?: number
   registrationId?: string
+  /** Foto peserta pemilik hasil generate (frame/PSD per foto) — server
+   *  mengganti bersih arsip lama foto+artifactKind yang sama dan
+   *  listGeneratedAssets mengembalikannya untuk unduh lintas device. */
+  photoId?: string
   winnerId?: string
   fileName: string
   subject: string

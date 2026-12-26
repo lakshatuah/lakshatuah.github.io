@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122610
-export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
+export const WEBAPP_REVISION = 2026122701
+export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-arsip-generate-lintas-device-v158",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Hasil generate tersimpan di server, tampil di semua perangkat",
+    "items": [
+      "Frame dan PSD peserta kini tersimpan di server per foto: membuka folder peserta di perangkat lain langsung menampilkan hasil generate yang sama tanpa generate ulang.",
+      "Hasil lama yang baru ada di satu perangkat diunggah otomatis di latar belakang saat foldernya dibuka, dengan status jujur per peserta dan per foto: Tersimpan di server, Menunggu unggah, atau Gagal unggah beserta sebab dan tombol coba lagi.",
+      "Edit membuka PSD terbaru dari server bila PSD lokal tidak ada; simpan edit, generate ulang paksa, dan ganti foto mengarsipkan hasil baru menggantikan yang lama di server, termasuk thumbnail sampul galeri."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-audit-fix-v157",
     "date": "2026-12-26",

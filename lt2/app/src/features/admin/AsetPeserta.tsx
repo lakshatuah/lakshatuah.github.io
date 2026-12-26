@@ -25,6 +25,11 @@ import {
   orphanFramedDesigns, type ParticipantFolder, type ParticipantFolderFilter,
 } from '../../lib/participantFolders'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
+import {
+  enqueueParticipantDesignUploads, onGeneratedSyncChanged, participantSyncStatus, photoSyncStatus,
+  readGeneratedUploadQueue, retryGeneratedUploads, syncParticipantGeneratedAssets,
+  type ParticipantPhotoSyncPlan,
+} from '../../lib/generatedArchive'
 import type { EventTemplate, GeneratedDesign, Registration } from '../../types'
 import { participantLabelOf } from '../../lib/limaFitur'
 
@@ -89,6 +94,23 @@ export function AsetPeserta() {
   const [sharing, setSharing] = useState(false)
   const [sharingKey, setSharingKey] = useState<string | null>(null)
   const [archiveMarks, setArchiveMarks] = useState<Record<string, LocalArchiveMark>>(() => readLocalArchiveMarks())
+  // Sinkron arsip hasil generate lintas device (2026-12-27): status
+  // cek/unduh/unggah folder yang sedang dibuka + versi antrean unggah
+  // supaya label "Tersimpan di server / Menunggu unggah / Gagal
+  // unggah" selalu jujur tanpa memuat ulang halaman.
+  const [syncInfo, setSyncInfo] = useState<{
+    regId: string
+    phase: 'checking' | 'done' | 'error'
+    error?: string
+    plans: ParticipantPhotoSyncPlan[]
+    downloadErrors: string[]
+  } | null>(null)
+  const [syncNonce, setSyncNonce] = useState(0)
+  const [, setQueueVersion] = useState(0)
+  useEffect(() => onGeneratedSyncChanged(() => {
+    setQueueVersion((v) => v + 1)
+    setArchiveMarks(readLocalArchiveMarks())
+  }), [])
   // Auto-update: jangan reload di tengah generate/upload berjalan.
   const anyJobGenerating = Object.values(state.autoGenerateJobs ?? {}).some((job) => job?.status === 'generating')
   useEffect(() => {
@@ -114,25 +136,68 @@ export function AsetPeserta() {
   const safePage = Math.min(page, pageCount)
   const pageFolders = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
-  // Frame yang dibuat di perangkat lain (mis. aplikasi Android) hanya
-  // meninggalkan penanda siap di server; file hasilnya tidak ikut ke
-  // browser ini. Folder dibuka + penanda siap + file lokal kurang =
-  // buat ulang otomatis di perangkat ini (jalur generate yang sama,
-  // dedupe varian lokal), supaya grid Ber-frame langsung terisi tanpa
-  // kotak teknis. Sekali per folder dibuka; gagal = slot foto mentah
-  // + tombol Buat frame, bukan percobaan berulang diam-diam.
+  // Arsip hasil generate lintas device (2026-12-27): folder dibuka →
+  // listGeneratedAssets; frame PNG server per photoId yang belum ada
+  // lokal diunduh ke penyimpanan hasil lokal dan langsung tampil
+  // TANPA generate ulang. Hasil lokal yang belum ada di server
+  // (peserta lama) diunggah latar belakang lewat antrean persisten.
+  // Sekali per folder dibuka (+ tombol coba lagi); gagal cek server
+  // ditampilkan jujur dan tidak menghalangi Bagikan/generate lokal.
+  const syncTried = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!openKey) { syncTried.current.clear(); setSyncInfo(null); return }
+    const folder = folders.find((f) => f.key === openKey)
+    if (!folder) return
+    const regId = folder.registration.id
+    if (syncTried.current.has(regId)) return
+    syncTried.current.add(regId)
+    setSyncInfo({ regId, phase: 'checking', plans: [], downloadErrors: [] })
+    let alive = true
+    syncParticipantGeneratedAssets(folder.registration, folder.framedDesigns, saveGeneratedDesign)
+      .then((result) => {
+        if (!alive) return
+        setSyncInfo({ regId, phase: 'done', plans: result.plans, downloadErrors: result.downloadErrors })
+      })
+      .catch((e) => {
+        if (!alive) return
+        setSyncInfo({
+          regId, phase: 'error', plans: [], downloadErrors: [],
+          error: e instanceof Error ? e.message : 'Gagal mengecek arsip hasil generate di server.',
+        })
+      })
+    return () => { alive = false }
+    // folders/saveGeneratedDesign sengaja tidak jadi pemicu ulang:
+    // sinkron sekali per folder dibuka, unduhan yang masuk mengubah
+    // folders dan tidak boleh memicu cek server berulang.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey, syncNonce])
+
+  const retrySync = (regId: string) => {
+    syncTried.current.delete(regId)
+    retryGeneratedUploads(regId)
+    setSyncNonce((v) => v + 1)
+  }
+
+  // Fallback lama: arsip server belum ada (cek server selesai/gagal
+  // dan frame tetap kurang) + penanda siap di server = buat ulang
+  // otomatis di perangkat ini (jalur generate yang sama, dedupe
+  // varian lokal). Generate ulang TIDAK jalan sebelum cek arsip
+  // server selesai — frame dari perangkat lain diunduh, bukan dibuat
+  // ulang. Sekali per folder dibuka; gagal = slot foto mentah +
+  // tombol Buat frame, bukan percobaan berulang diam-diam.
   const autoRebuildTried = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!openKey) { autoRebuildTried.current.clear(); return }
     const folder = folders.find((f) => f.key === openKey)
     if (!folder || !folder.serverFrameReady) return
     if (folder.framedDesigns.length >= folder.rawCount) return
+    if (!syncInfo || syncInfo.regId !== folder.registration.id || syncInfo.phase === 'checking') return
     const job = state.autoGenerateJobs?.[frameJobKey(folder.registration.id)]
     if (job?.status === 'generating') return
     if (autoRebuildTried.current.has(folder.key)) return
     autoRebuildTried.current.add(folder.key)
     retryAutoGenerateParticipantFrame(folder.registration.id)
-  }, [openKey, folders, state.autoGenerateJobs, retryAutoGenerateParticipantFrame])
+  }, [openKey, folders, state.autoGenerateJobs, retryAutoGenerateParticipantFrame, syncInfo])
 
   if (!template) return <Card><p className="text-sm text-slate-500">Template frame peserta belum tersedia.</p></Card>
 
@@ -286,6 +351,18 @@ export function AsetPeserta() {
   }
 
   const archiveDesign = async (design: GeneratedDesign, groupName: string) => {
+    // Frame peserta: antrean unggah lintas device yang sama (frame +
+    // PSD, photoId + thumbBase64) — statusnya tampil di folder,
+    // tombol ini tidak menunggu unggah selesai.
+    const reg = design.registrationId
+      ? state.registrations.find((r) => r.id === design.registrationId)
+      : undefined
+    if (reg && design.templateType === 'PARTICIPANT_FRAME') {
+      enqueueParticipantDesignUploads(reg, design, `${design.title} · ${groupName}`)
+      retryGeneratedUploads(reg.id)
+      toast('Hasil diantrekan untuk diunggah ke server — statusnya tampil di folder peserta.', 'info')
+      return
+    }
     setArchiving(design.id)
     try {
       const res = await archiveGeneratedDesign(design, `${design.title} · ${groupName}`)
@@ -415,6 +492,18 @@ export function AsetPeserta() {
     const jobRunning = job?.status === 'generating'
     const showRetry = folder.framedDesigns.length < folder.rawCount
     const firstDesign = folder.framedDesigns[0]
+    // Status arsip server peserta ini (jujur, per peserta + per foto).
+    const syncQueue = readGeneratedUploadQueue().filter((e) => e.registrationId === reg.id)
+    const syncPlans = syncInfo?.regId === reg.id ? syncInfo.plans : []
+    const syncStatus = syncInfo?.regId === reg.id && syncInfo.phase === 'checking'
+      ? { kind: 'waiting' as const, label: 'Mengecek hasil generate di server…' }
+      : syncInfo?.regId === reg.id && syncInfo.phase === 'error'
+        ? { kind: 'failed' as const, label: `Gagal cek server: ${syncInfo.error ?? 'sebab tidak diketahui'}` }
+        : participantSyncStatus(syncPlans, syncQueue)
+    const photoStatusOf = (index: number) => {
+      const plan = syncPlans.find((p) => p.index === index)
+      return plan ? photoSyncStatus(plan, syncQueue) : null
+    }
     return (
       <div className="space-y-3">
         <Card>
@@ -486,6 +575,21 @@ export function AsetPeserta() {
                 <Pencil size={17} /> Edit
               </button>
             </div>
+          </div>
+
+          <div className={`mt-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${syncStatus.kind === 'failed' ? 'bg-rose-50 text-rose-800' : syncStatus.kind === 'server' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
+            <Archive size={14} className="shrink-0" />
+            <span className="min-w-0 flex-1 break-words">
+              Hasil generate: {syncStatus.label}
+              {syncInfo?.regId === reg.id && syncInfo.downloadErrors.length > 0
+                ? ` · Gagal unduh dari server — ${syncInfo.downloadErrors.join('; ')}`
+                : ''}
+            </span>
+            {(syncStatus.kind === 'failed' || (syncInfo?.regId === reg.id && syncInfo.downloadErrors.length > 0)) && (
+              <Button size="sm" variant="ghost" onClick={() => retrySync(reg.id)}>
+                <RefreshCw size={13} /> Coba lagi
+              </Button>
+            )}
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2">
@@ -572,6 +676,11 @@ export function AsetPeserta() {
                       <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${i + 1} ${reg.childFullName}`} className="aspect-square w-full object-cover opacity-80" />
                       <div className="space-y-1.5 p-2">
                         <p className="text-[11px] font-bold text-slate-700">Foto {i + 1}</p>
+                        {photoStatusOf(i + 1) && photoStatusOf(i + 1)!.kind !== 'missing' && (
+                          <p className={`break-words text-[11px] font-semibold ${photoStatusOf(i + 1)!.kind === 'failed' ? 'text-rose-700' : photoStatusOf(i + 1)!.kind === 'server' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {photoStatusOf(i + 1)!.label}
+                          </p>
+                        )}
                         {jobRunning ? (
                           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700"><Loader2 size={13} className="animate-spin" /> Sedang dibuat…</p>
                         ) : (
@@ -596,6 +705,11 @@ export function AsetPeserta() {
                       <Badge tone={design.psdStatus === 'ready' ? 'green' : design.psdStatus === 'failed' ? 'red' : 'amber'}>{design.psdStatus === 'none' ? 'PNG siap' : `PSD: ${design.psdStatus === 'ready' ? 'siap' : design.psdStatus === 'failed' ? 'gagal' : 'menunggu'}`}</Badge>
                       {archiveMarks[design.id] && <Badge tone={archiveMarks[design.id].status === 'SENT' ? 'green' : archiveMarks[design.id].status === 'FAILED' ? 'red' : 'slate'}>Arsip: {archiveMarks[design.id].status === 'SENT' ? 'terkirim' : archiveMarks[design.id].status === 'FAILED' ? 'gagal' : 'dilewati'}</Badge>}
                     </p>
+                    {photoStatusOf(framedPhotoIndex(design)) && (
+                      <p className={`break-words text-[11px] font-semibold ${photoStatusOf(framedPhotoIndex(design))!.kind === 'failed' ? 'text-rose-700' : photoStatusOf(framedPhotoIndex(design))!.kind === 'server' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {photoStatusOf(framedPhotoIndex(design))!.label}
+                      </p>
+                    )}
                     <div className="grid grid-cols-2 gap-1.5">
                       <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => setEditingDesign(design)}><Pencil size={13} /> Edit</Button>
                       <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => void downloadDesign(design)}><Download size={13} /> PNG</Button>
