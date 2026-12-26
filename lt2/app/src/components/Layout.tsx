@@ -45,9 +45,10 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/admin/publikasi', label: 'Publikasi SOP', icon: <Megaphone size={18} /> },
     { to: '/admin/pengiriman', label: 'Pengiriman Hadiah', icon: <Truck size={18} /> },
   ],
-  // 18 menu Owner dikelompokkan (tanpa menghapus menu): Dashboard + Wizard
-  // Setup tanpa grup, sisanya per grup kerja. Urutan di sini = urutan
-  // sidebar + sheet Lainnya (lihat navGroups).
+  // 21 menu Owner dikelompokkan (tanpa menghapus menu): Dashboard + Wizard
+  // Setup tanpa grup, sisanya per grup kerja berurutan tanpa grup
+  // terputus (satu grup = satu blok). Urutan di sini = urutan sidebar +
+  // sheet Lainnya (lihat navGroups).
   OWNER: [
     { to: '/owner/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={18} /> },
     { to: '/owner/setup', label: 'Wizard Setup', icon: <Wand2 size={18} /> },
@@ -57,10 +58,10 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/owner/kupon', label: 'Kupon & Voucher', icon: <Ticket size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/manual', label: 'Daftar Manual', icon: <Users size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/golden', label: 'Golden Ticket', icon: <Ticket size={18} />, group: 'Event & Penjualan' },
-    { to: '/owner/teks', label: 'Pusat Teks', icon: <FileText size={18} />, group: 'Konten Publik' },
     { to: '/owner/pembayaran', label: 'Metode Pembayaran', icon: <CreditCard size={18} />, group: 'Event & Penjualan' },
-    { to: '/owner/konten', label: 'Konten Beranda', icon: <Images size={18} />, group: 'Konten Publik' },
-    { to: '/owner/pengumuman', label: 'Pengumuman', icon: <Megaphone size={18} />, group: 'Konten Publik' },
+    { to: '/owner/teks', label: 'Pusat Teks', icon: <FileText size={18} />, group: 'Konten & Teks' },
+    { to: '/owner/konten', label: 'Konten Beranda', icon: <Images size={18} />, group: 'Konten & Teks' },
+    { to: '/owner/pengumuman', label: 'Pengumuman', icon: <Megaphone size={18} />, group: 'Konten & Teks' },
     { to: '/owner/template', label: 'Template Designer', icon: <Palette size={18} />, group: 'Desain' },
     { to: '/owner/font', label: 'Kelola Font', icon: <Type size={18} />, group: 'Desain' },
     { to: '/owner/penjurian', label: 'Panel Penjurian', icon: <Gavel size={18} />, group: 'Penjurian' },
@@ -74,14 +75,16 @@ export const NAV: Record<Role, NavItem[]> = {
 }
 
 /** Kelompokkan item nav mengikuti field `group` (urutan kemunculan pertama);
- *  item tanpa grup jadi kelompok label null di depan. Dipakai sidebar +
+ *  item tanpa grup jadi kelompok label null. Satu label = satu kelompok:
+ *  item grup sama yang tidak berurutan digabung ke kelompok pertamanya,
+ *  tidak pernah menghasilkan grup duplikat/terputus. Dipakai sidebar +
  *  sheet Lainnya supaya pengelompokan Owner konsisten di keduanya. */
 export function navGroups(items: NavItem[]): { label: string | null; items: NavItem[] }[] {
   const groups: { label: string | null; items: NavItem[] }[] = []
   for (const item of items) {
     const label = item.group ?? null
-    const last = groups[groups.length - 1]
-    if (last && last.label === label) last.items.push(item)
+    const existing = groups.find((g) => g.label === label)
+    if (existing) existing.items.push(item)
     else groups.push({ label, items: [item] })
   }
   return groups

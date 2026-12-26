@@ -24,7 +24,7 @@ import type { JudgingMark } from '../src/types'
 import type { SpecialOffer } from '../src/types'
 import { SpecialOfferBar, SpecialOfferCard, SpecialOfferPopup } from '../src/components/SpecialOfferCard'
 import { Login } from '../src/features/Login'
-import { Layout, NAV, RoleSwitch } from '../src/components/Layout'
+import { Layout, NAV, navGroups, RoleSwitch } from '../src/components/Layout'
 import { localUpgradeInfo, normalizeUpgradeInfo, upgradeAmountDue, upgradeMaxAdditionalPhotos, upgradeOptionsFor, verifyUpgradeIdentity } from '../src/lib/packageUpgrade'
 import { eventDeleteConfirmMatches, eventDeleteConfirmPhrase, eventDeleteProgressPct, eventDeleteSummaryLines, localEventDeletePreview } from '../src/lib/eventDelete'
 import { waPackageUpgradeApproved, waPackageUpgradeRejected } from '../src/lib/waMessages'
@@ -8976,7 +8976,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v148'), 'CACHE sw.js belum naik ke v148')
+  assert.ok(sw.includes('laksha-tuah-v149'), 'CACHE sw.js belum naik ke v149')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8995,7 +8995,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v148')
+  assert.equal(APP_VERSION, 'v149')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11652,7 +11652,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v148'), 'CACHE sw.js belum naik ke v148')
+  assert.ok(sw.includes('laksha-tuah-v149'), 'CACHE sw.js belum naik ke v149')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12515,15 +12515,22 @@ test('rapikan: kode mati terhapus dan tidak ada import photopeaExport di src', (
 test('rapikan: grup menu Owner 21 menu tanpa menghapus menu', () => {
   assert.equal(NAV.OWNER.length, 21)
   const layout = readSrc('src/components/Layout.tsx')
-  for (const g of ['Event & Penjualan', 'Konten Publik', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem']) {
+  for (const g of ['Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem']) {
     assert.ok(layout.includes(g), `grup Owner "${g}" tidak ada`)
   }
-  // Urutan grup: Paket sebelum Hadiah (Event & Penjualan), Konten sebelum Pengumuman.
-  const labels = NAV.OWNER.map((n) => n.label)
-  assert.ok(labels.indexOf('Paket Pendaftaran') < labels.indexOf('Daftar Hadiah'))
-  assert.ok(labels.indexOf('Konten Beranda') < labels.indexOf('Pengumuman'))
-  assert.ok(labels.indexOf('Keuangan') < labels.indexOf('Histori Event'))
-  assert.ok(labels.indexOf('Akun & Audit') < labels.indexOf('Laporan Uji'))
+  // Urutan persis tanpa grup terputus.
+  assert.deepEqual(NAV.OWNER.map((n) => n.label), [
+    'Dashboard', 'Wizard Setup',
+    'Manajemen Event', 'Paket Pendaftaran', 'Daftar Hadiah', 'Kupon & Voucher', 'Daftar Manual', 'Golden Ticket', 'Metode Pembayaran',
+    'Pusat Teks', 'Konten Beranda', 'Pengumuman',
+    'Template Designer', 'Kelola Font',
+    'Panel Penjurian',
+    'Keuangan', 'Laporan Keuangan', 'Histori Event', 'Ekspor & Cadangan',
+    'Akun & Audit', 'Laporan Uji',
+  ])
+  const groups = navGroups(NAV.OWNER)
+  assert.deepEqual(groups.map((g) => g.label), [null, 'Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem'])
+  assert.equal(new Set(groups.map((g) => g.label)).size, groups.length, 'grup nav duplikat')
 })
 
 test('rapikan: Keuangan tanpa tombol Ekspor CSV duplikat, ada tautan Laporan Keuangan', () => {
@@ -13317,7 +13324,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122601)
+  assert.equal(WEBAPP_REVISION, 2026122602)
   assert.ok(CHANGELOG[0].items.join(' ').includes('Golden Ticket'))
   const state = createSeedState()
   const ev = state.events[0]
@@ -13349,6 +13356,13 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.ok(daftar.includes('PROMO'))
   const staff = readFileSync('src/components/LimaFiturStaff.tsx', 'utf8')
   for (const action of ['createGoldenTickets', 'listGoldenTickets', 'getEventTexts', 'saveEventText', 'savePackagePromo', 'createManualRegistration']) assert.ok(staff.includes(action), `aksi ${action} hilang`)
+  // Daftar Manual pola kategori sama form peserta.
+  for (const label of ['Tidak mau isi tanggal lahir?', 'Pilih kategori *', 'Tanpa tanggal lahir — frame menampilkan Kategori:', 'Isi tanggal lahir saja']) {
+    assert.ok(staff.includes(label), `label manual "${label}" hilang`)
+    assert.ok(daftar.includes(label), `label peserta "${label}" hilang`)
+  }
+  assert.ok(staff.includes('category: effectiveCategory'), 'kategori manual tidak selalu terkirim')
+  assert.ok(staff.includes('!manualCategory && birth ? { birthDate: birth }'), 'birthDate manual harus hanya mode tanggal terisi')
 })
 
 

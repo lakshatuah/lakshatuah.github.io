@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Clock3, Camera, Award, Users, Megaphone, Package, RefreshCw, Truck } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Clock3, Camera, Award, Users, Megaphone, Package, RefreshCw, Truck, Ticket, FileText } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, SectionTitle, StatCard } from '../../components/ui'
 import { RefreshingPill, StatCardSkeleton } from '../../components/StatSkeleton'
@@ -111,8 +111,8 @@ export function Dashboard() {
             {[
               { to: '/admin/verifikasi', label: 'Verifikasi', icon: CheckCircle2 },
               { to: '/admin/manual', label: 'Daftar Manual', icon: Users },
-              { to: '/admin/golden', label: 'Golden Ticket', icon: Users },
-              { to: '/admin/teks', label: 'Pusat Teks', icon: Users },
+              { to: '/admin/golden', label: 'Golden Ticket', icon: Ticket },
+              { to: '/admin/teks', label: 'Pusat Teks', icon: FileText },
               { to: '/admin/publikasi', label: 'Publikasi', icon: Megaphone },
               { to: '/admin/aset-semua', label: 'Aset & Generate', icon: Package },
               { to: '/admin/pengiriman', label: 'Pengiriman', icon: Truck },

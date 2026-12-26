@@ -11,7 +11,7 @@ import {
   packagePromoOf, renderEventText, sampleTokenValues, waLinkWithText,
   type EventTextKey, type GoldenTicket,
 } from '../lib/limaFitur'
-import { categoryLabel, enabledCategoriesOf, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
+import { categoryLabel, classifyAge, enabledCategoriesOf, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
 import type { Category } from '../types'
 
 const useActiveEvent = () => {
@@ -350,6 +350,9 @@ export function DaftarManualForm() {
   const [isTwin, setIsTwin] = useState(false)
   const [twinName, setTwinName] = useState('')
   const [category, setCategory] = useState<Category>('BABY')
+  // Pola sama form peserta: mode tanggal (default) atau kategori manual
+  // lewat tulisan kecil "Tidak mau isi tanggal lahir?" di bawah tanggal.
+  const [manualCategory, setManualCategory] = useState(false)
   const [birth, setBirth] = useState('')
   const [packageId, setPackageId] = useState<number>(0)
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'UNPAID'>('UNPAID')
@@ -375,6 +378,16 @@ export function DaftarManualForm() {
   const pkg = event.packages.find((p) => p.id === packageId)
   const quota = entryType === 'GOLDEN' ? 3 : (pkg?.photoQuota ?? 1)
   const methods = state.paymentMethods.filter((m) => m.eventId === event.id && m.isActive)
+  // Kategori terkirim selalu ada: mode tanggal + tanggal terisi valid ->
+  // hitung dari tanggal (acuan tanggal buka event, sama form peserta)
+  // bila hasilnya kategori yang dibuka; selain itu kategori terpilih
+  // terakhir/default (chips mode manual). Tanggal manual boleh kosong.
+  const birthCategory = !manualCategory && /^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(new Date(birth).getTime())
+    ? classifyAge(birth, new Date(event.openDate), {
+      babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: cats,
+    }).category
+    : null
+  const effectiveCategory: Category = birthCategory && cats.includes(birthCategory) ? birthCategory : category
 
   const onFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const urls: string[] = []
@@ -408,7 +421,7 @@ export function DaftarManualForm() {
         'createManualRegistration', {
           eventId: event.id, entryType,
           childFullName: name.trim(), isTwin, twinName: isTwin ? twinName.trim() : '',
-          category, ...(birth ? { birthDate: birth } : {}),
+          category: effectiveCategory, ...(!manualCategory && birth ? { birthDate: birth } : {}),
           ...(entryType === 'REGULAR'
             ? { packageId: pkg?.gasId ?? pkg?.id, paymentStatus, ...(methods[0] ? { paymentMethodLabel: methods[0].label } : {}) }
             : (goldenCode.trim() ? { goldenTicketCode: goldenCode.trim().toUpperCase() } : {})),
@@ -418,7 +431,7 @@ export function DaftarManualForm() {
       const label = res.participantLabel || (entryType === 'GOLDEN' ? 'FREE' : '')
       setResult(`${name.trim()} terdaftar langsung terverifikasi${label ? ` · label ${label}` : ''} · ${res.paymentStatus === 'UNPAID' ? 'belum bayar (tandai lunas di Verifikasi)' : res.paymentStatus === 'FREE' ? 'gratis' : 'lunas'}${photos.length === 0 ? ' · foto menyusul' : ''}.`)
       toast(res.message || 'Peserta manual terdaftar.', 'success')
-      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode('')
+      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setManualCategory(false); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode('')
       await gasRefresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal mendaftarkan peserta manual.', 'error')
@@ -442,13 +455,45 @@ export function DaftarManualForm() {
           <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c1d3e]" checked={isTwin} onChange={(e) => setIsTwin(e.target.checked)} />
           <span className="text-sm"><strong className="text-slate-900">Anak kembar — satu entri</strong><span className="block text-xs text-slate-600">Satu paket, satu nomor/FREE, satu kuota foto.</span></span>
         </label>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Input label="Nama lengkap anak *" value={name} onChange={(e) => setName(e.target.value)} />
-          {isTwin && <Input label="Nama kembar kedua *" value={twinName} onChange={(e) => setTwinName(e.target.value)} />}
-          <Select label="Kategori (langsung)" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
-            {cats.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
-          </Select>
-          <Input label="Tanggal lahir (boleh kosong)" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
+        {/* Urutan sama form peserta: Nama full, Tanggal Lahir/Kategori +
+            Domisili, Instagram + WhatsApp, lalu paket/pembayaran/golden.
+            grid-cols-2 eksplisit di semua lebar; col-span di pembungkus
+            (className Input nempel ke <input> dalam, bukan item grid). */}
+        <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
+          <div className="col-span-2">
+            <Input label="Nama lengkap anak *" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          {isTwin && (
+            <div className="col-span-2">
+              <Input label="Nama kembar kedua *" value={twinName} onChange={(e) => setTwinName(e.target.value)} />
+            </div>
+          )}
+          {!manualCategory ? (
+            <div>
+              <Input label="Tanggal lahir (boleh kosong)" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
+              <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline"
+                onClick={() => { if (birthCategory && cats.includes(birthCategory)) setCategory(birthCategory); setManualCategory(true); setBirth('') }}>
+                Tidak mau isi tanggal lahir?
+              </button>
+            </div>
+          ) : (
+            <div>
+              <p className="label mb-1.5">Pilih kategori *</p>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pilih kategori">
+                {cats.map((c) => (
+                  <button key={c} type="button" role="radio" aria-checked={category === c} onClick={() => setCategory(c)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${category === c ? 'bg-brand-700 text-white' : 'bg-[var(--surface-alt)] text-slate-600'}`}>
+                    {categoryLabel(c)}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Tanpa tanggal lahir — frame menampilkan Kategori: {categoryLabel(category)}, cek status cukup nomor WhatsApp.</p>
+              <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline" onClick={() => setManualCategory(false)}>Isi tanggal lahir saja</button>
+            </div>
+          )}
+          <Input label="Domisili (boleh kosong)" value={domicile} onChange={(e) => setDomicile(e.target.value)} />
+          <Input label="Instagram (boleh kosong)" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@username" />
+          <Input label="Nomor WhatsApp (boleh kosong)" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
           {entryType === 'REGULAR' ? (
             <>
               <Select label="Paket" value={pkg?.id ?? ''} onChange={(e) => setPackageId(Number(e.target.value))}>
@@ -463,11 +508,10 @@ export function DaftarManualForm() {
               </Select>
             </>
           ) : (
-            <Input label="Kode Golden Ticket (boleh kosong = dibuat langsung Admin)" value={goldenCode} onChange={(e) => setGoldenCode(e.target.value.toUpperCase())} placeholder="GT-XXXX-XXXX" />
+            <div className="col-span-2">
+              <Input label="Kode Golden Ticket (boleh kosong = dibuat langsung Admin)" value={goldenCode} onChange={(e) => setGoldenCode(e.target.value.toUpperCase())} placeholder="GT-XXXX-XXXX" />
+            </div>
           )}
-          <Input label="Nomor WhatsApp (boleh kosong)" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
-          <Input label="Instagram (boleh kosong)" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@username" />
-          <Input label="Domisili (boleh kosong)" value={domicile} onChange={(e) => setDomicile(e.target.value)} />
         </div>
         <div className="mt-4">
           <p className="text-sm font-bold text-slate-800">Foto (boleh menyusul, maks {quota})</p>

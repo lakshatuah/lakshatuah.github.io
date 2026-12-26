@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122601
+export const WEBAPP_REVISION = 2026122602
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-menu-kategori-manual",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Menu dirapikan dan pilihan kategori manual disamakan di aplikasi dan webapp",
+    "items": [
+      "Pilihan \"Tidak mau isi tanggal lahir?\" kini sama di form daftar peserta dan form Daftar Manual Admin, di webapp maupun aplikasi Android: ketuk tulisan kecil itu untuk memilih kategori langsung, frame menampilkan Kategori: X.",
+      "Urutan Data Anak disamakan: Nama, Tanggal Lahir, Domisili, Instagram, WhatsApp.",
+      "Menu Owner dikelompokkan rapi tanpa grup terputus: Event & Penjualan, Konten & Teks (Pusat Teks, Konten Beranda, Pengumuman), Desain, Penjurian, Uang & Data, Sistem; urutan menu Publik/Admin/Owner sama di webapp dan aplikasi.",
+      "Aplikasi Android 2.8.10 membawa menu dan form yang sama; menu Notifikasi tetap khusus aplikasi karena notifikasi perangkat."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-lima-fitur",
     "date": "2026-12-26",

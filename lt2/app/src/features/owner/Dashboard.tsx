@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarCog, Award, Ticket, ChartNoAxesCombined, Users, Gavel, Palette, Wallet, Package, RefreshCw, Wand2, X } from 'lucide-react'
+import { ArrowRight, CalendarCog, Award, Ticket, FileText, ChartNoAxesCombined, Users, Gavel, Palette, Wallet, Package, RefreshCw, Wand2, X } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, SectionTitle, StatCard } from '../../components/ui'
 import { RefreshingPill, StatCardSkeleton } from '../../components/StatSkeleton'
@@ -240,8 +240,8 @@ export function Dashboard() {
           <div className="grid grid-cols-4 gap-2 md:hidden">
             {[
               { to: '/owner/manual', label: 'Daftar Manual', icon: Users },
-              { to: '/owner/golden', label: 'Golden Ticket', icon: Users },
-              { to: '/owner/teks', label: 'Pusat Teks', icon: Users },
+              { to: '/owner/golden', label: 'Golden Ticket', icon: Ticket },
+              { to: '/owner/teks', label: 'Pusat Teks', icon: FileText },
               { to: '/owner/event', label: 'Event', icon: CalendarCog },
               { to: '/owner/template', label: 'Template', icon: Palette },
               { to: '/admin/aset-semua', label: 'Aset & Generate', icon: Package },
@@ -259,8 +259,8 @@ export function Dashboard() {
           <div className="hidden divide-y divide-[var(--line)] md:block">
             {[
               { to: '/owner/manual', label: 'Daftar Manual', desc: 'Reguler/Golden langsung terverifikasi', icon: Users },
-              { to: '/owner/golden', label: 'Golden Ticket', desc: 'Buat tiket FREE + salin link claim', icon: Users },
-              { to: '/owner/teks', label: 'Pusat Teks', desc: 'Caption, WA, DM per event', icon: Users },
+              { to: '/owner/golden', label: 'Golden Ticket', desc: 'Buat tiket FREE + salin link claim', icon: Ticket },
+              { to: '/owner/teks', label: 'Pusat Teks', desc: 'Caption, WA, DM per event', icon: FileText },
               { to: '/owner/event', label: 'Manajemen seri event', desc: 'Buat, duplikat, ubah status', icon: CalendarCog },
               { to: '/owner/template', label: 'Visual template designer', desc: 'Upload master PSD & petakan layer', icon: Palette },
               { to: '/admin/aset-semua', label: 'Aset & Generate', desc: 'Tab Peserta, Pemenang, dan Semua Jenis aset', icon: Package },

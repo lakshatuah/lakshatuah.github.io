@@ -1174,10 +1174,20 @@ export function Daftar() {
                   </span>
                 </label>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Input className="col-span-2" label={isTwin ? `Nama ${participantWord} Kembar Pertama *` : `Nama Lengkap ${participantWord} *`} value={childName} onChange={(e) => { setChildName(e.target.value); clearError('childName') }} placeholder="Contoh: Cinta Aulia" error={errors.childName} />
+              {/* Struktur terkunci di semua lebar HP: Nama full, baris
+                  Tanggal Lahir + Domisili, baris Instagram + WhatsApp.
+                  grid-cols-2 eksplisit tanpa breakpoint; col-span-2 di
+                  pembungkus div — className Input nempel ke <input> di
+                  dalam label, bukan item grid, jadi Nama dulu hanya
+                  setengah lebar dan semua baris sesudahnya bergeser. */}
+              <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
+                <div className="col-span-2">
+                  <Input label={isTwin ? `Nama ${participantWord} Kembar Pertama *` : `Nama Lengkap ${participantWord} *`} value={childName} onChange={(e) => { setChildName(e.target.value); clearError('childName') }} placeholder="Contoh: Cinta Aulia" error={errors.childName} />
+                </div>
                 {isTwin && (
-                  <Input className="col-span-2" label={`Nama ${participantWord} Kembar Kedua *`} value={twinName} onChange={(e) => { setTwinName(e.target.value); clearError('twinName') }} placeholder="Contoh: Cahaya Aulia" error={errors.twinName} />
+                  <div className="col-span-2">
+                    <Input label={`Nama ${participantWord} Kembar Kedua *`} value={twinName} onChange={(e) => { setTwinName(e.target.value); clearError('twinName') }} placeholder="Contoh: Cahaya Aulia" error={errors.twinName} />
+                  </div>
                 )}
                 {!manualCategory ? (
                   <div>
