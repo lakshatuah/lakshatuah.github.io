@@ -489,6 +489,10 @@ export interface Registration {
   isPostedToIg: boolean
   /** Server: semua foto peserta sudah ber-frame (frameReady bootstrap/lookup). */
   frameReady?: boolean
+  /** Id arsip frame resmi untuk sampul kartu Galeri per peserta
+   *  (listGallery/bootstrap; konten lewat getPhoto). Kosong = belum ada
+   *  frame terarsip, sampul memakai foto pertama. */
+  coverFrameArchiveId?: string
   /** Server: e-sertifikat peserta sudah tersedia untuk diunduh tamu. */
   certificateReady?: boolean
   /** Resi piala Anti Zonk dari server (bukan catatan lokal perangkat). */

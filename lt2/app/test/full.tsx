@@ -5881,20 +5881,27 @@ test('Status: pencarian WA/IG/nomor peserta harus sama persis; nama anak tidak b
   assert.ok(html.includes('Nomor peserta, label FREE, atau WhatsApp menampilkan ringkasan saja'), 'copy pencarian harus menyebut nomor WhatsApp/nomor peserta/FREE ringkas')
 })
 
-test('Galeri: urutan sesuai state, tab kategori berhitung, cari nama/nomor', () => {
-  // Live TIDAK punya sortir 'Terpopuler' (Galeri.tsx:15-16): foto tampil
-  // dalam urutan state, dengan tab Semua/Baby/Kids yang menghitung FOTO.
-  // Event default = Event Ke-2 (ANNOUNCED, pertama yang OPEN/ANNOUNCED):
-  // Alya (BABY, 3 foto) + Bima (KIDS, 3 foto) = 6 foto.
+test('Galeri per peserta: satu kartu per peserta, tab menghitung peserta, terbaru di atas', () => {
+  // Galeri per peserta (2026-12-26): Alya (BABY, 3 foto) + Bima (KIDS,
+  // 3 foto) = 2 kartu peserta, bukan 6 kartu foto. Tab menghitung
+  // PESERTA. createdAt fixture sama -> nomor terbesar (Bima 008) dulu.
   const html = renderPublic('/public/galeri?event=2', Galeri)
   assert.ok(html.includes('Galeri Peserta'), 'judul galeri tidak ada')
   for (const label of ['Semua', 'Baby', 'Kids']) assert.ok(html.includes(label), `tab "${label}" tidak ada`)
-  assert.ok(/Semua<span[^>]*>6<\/span>/.test(html), 'hitung Semua harus 6 foto')
-  assert.ok(/Baby<span[^>]*>3<\/span>/.test(html), 'hitung Baby harus 3 foto')
-  assert.ok(/Kids<span[^>]*>3<\/span>/.test(html), 'hitung Kids harus 3 foto')
+  assert.ok(/Semua<span[^>]*>2<\/span>/.test(html), 'hitung Semua harus 2 peserta')
+  assert.ok(/Baby<span[^>]*>1<\/span>/.test(html), 'hitung Baby harus 1 peserta')
+  assert.ok(/Kids<span[^>]*>1<\/span>/.test(html), 'hitung Kids harus 1 peserta')
   assert.ok(html.includes('Cari nama anak, nomor, atau FREE'), 'kolom cari tidak ada')
-  assert.equal(html.includes('Terpopuler'), false, 'sortir Terpopuler tidak ada di live')
-  assert.ok(html.indexOf('Alya Putri') < html.indexOf('Bima Pratama'), 'urutan galeri harus mengikuti urutan state')
+  assert.equal(html.includes('Terpopuler'), false, 'sortir Terpopuler tidak ada')
+  assert.equal(html.includes('Sertifikat'), false, 'tombol Sertifikat tidak ada di galeri')
+  assert.equal(html.includes('Wallpaper'), false, 'tombol Wallpaper tidak ada di galeri')
+  assert.ok(html.indexOf('Bima Pratama') < html.indexOf('Alya Putri'), 'peserta terbaru/nomor terbesar tampil paling atas')
+  const clean = html.replace(/<!-- -->/g, '')
+  assert.equal((clean.match(/Peserta #007 · Baby/g) ?? []).length, 1, 'Alya satu kartu (bukan per foto)')
+  assert.equal((clean.match(/Peserta #008 · Kids/g) ?? []).length, 1, 'Bima satu kartu (bukan per foto)')
+  assert.ok(clean.includes('Peserta #007 · Baby'), 'kartu Alya: nomor + kategori')
+  assert.ok(clean.includes('Peserta #008 · Kids'), 'kartu Bima: nomor + kategori')
+  assert.equal(clean.includes('Foto 1</span>'), false, 'label foto per kartu lama tidak ada')
 })
 
 test('Pemenang: kartu pemenang dengan foto berbingkai, nama dan IG terpisah', () => {
@@ -8978,7 +8985,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v154'), 'CACHE sw.js belum naik ke v154')
+  assert.ok(sw.includes('laksha-tuah-v155'), 'CACHE sw.js belum naik ke v155')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8997,7 +9004,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v154')
+  assert.equal(APP_VERSION, 'v155')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11654,7 +11661,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v154'), 'CACHE sw.js belum naik ke v154')
+  assert.ok(sw.includes('laksha-tuah-v155'), 'CACHE sw.js belum naik ke v155')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13351,9 +13358,9 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122607)
+  assert.equal(WEBAPP_REVISION, 2026122608)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
-  assert.ok(CHANGELOG[0].items.join(' ').includes('Detail Paket'))
+  assert.ok(CHANGELOG[0].items.join(' ').includes('satu kartu untuk tiap peserta'))
   const state = createSeedState()
   const ev = state.events[0]
   ev.texts = { caption_peserta: 'Caption aktif {nama} {nomor} {kategori}' }

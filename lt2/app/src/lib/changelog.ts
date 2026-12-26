@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122607
+export const WEBAPP_REVISION = 2026122608
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-galeri-per-peserta",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Galeri Peserta kini satu kartu per peserta",
+    "items": [
+      "Galeri publik menampilkan satu kartu untuk tiap peserta terposting, bukan satu kartu untuk tiap foto. Sampul kartu memakai foto ber-frame resmi peserta bila sudah tersedia; bila belum, foto pertama peserta yang tampil.",
+      "Ketuk kartu peserta untuk melihat semua foto peserta itu: geser untuk berpindah foto, cubit atau ketuk dua kali untuk zoom 1–5x, dengan penanda posisi foto (misalnya 2 / 5).",
+      "Tab Semua, Baby, Kids, dan Open kini menghitung peserta, bukan foto. Pencarian tetap bisa memakai nama anak, nomor peserta, atau FREE, dan peserta terbaru tampil paling atas.",
+      "Hanya peserta yang sudah diposting panitia yang tampil di galeri, sama seperti sebelumnya. Data peserta dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-hadiah-detail-paket",
     "date": "2026-12-26",

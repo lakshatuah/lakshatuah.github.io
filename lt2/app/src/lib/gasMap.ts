@@ -782,7 +782,10 @@ export const mapGasGalleryItemToLocal = (
   isPostedToIg: true,
   likes: 0,
   comments: 0,
-  createdAt: '',
+  // Galeri per peserta: createdAt untuk urutan terbaru di atas,
+  // coverFrameArchiveId untuk sampul ber-frame resmi.
+  createdAt: toStr(item.createdAt),
+  coverFrameArchiveId: optStr(item.coverFrameArchiveId),
   photos: ((item.photos as GasRow[] | undefined) ?? []).map(mapGasPhotoToLocal),
 })
 

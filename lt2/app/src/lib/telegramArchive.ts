@@ -75,6 +75,9 @@ export const blobToBase64 = async (blob: Blob): Promise<string> => {
 
 export interface ArchiveFileInput {
   kind: Exclude<ArchiveKind, 'AUDIT'>
+  /** Jenis hasil generate (PARTICIPANT_FRAME/E_CERTIFICATE/dll) — server
+   *  menyimpannya agar sampul galeri hanya mengambil frame peserta. */
+  artifactKind?: string
   eventId?: number
   registrationId?: string
   winnerId?: string
@@ -190,6 +193,7 @@ export const archiveGeneratedDesign = async (
     const fileName = `${design.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') || 'hasil-generate'}.png`
     const res = await archiveTelegramFile({
       kind: 'GENERATED',
+      artifactKind: design.templateType,
       eventId: design.eventId,
       registrationId: design.registrationId,
       fileName,
