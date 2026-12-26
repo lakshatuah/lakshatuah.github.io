@@ -5,7 +5,7 @@ import {
   prizeDisplayTitle, prizeGiftLabel, prizeSlotCount, rupiah,
 } from './utils'
 import { activeSpecialOfferFor } from './specialOffer'
-import { isGolden, isManualCategory, packagePromoOf, participantLabelOf, renderActiveText, tokenValuesForRegistration } from './limaFitur'
+import { hasManualAge, isGolden, isManualCategory, manualAgeTextOf, packagePromoOf, participantLabelOf, renderActiveText, tokenValuesForRegistration } from './limaFitur'
 
 export type PosterKind = 'teaser' | 'main' | 'syarat' | 'kriteria' | 'anti-zonk' | 'giveaway' | 'close'
 
@@ -249,7 +249,7 @@ export const buildParticipantCaption = (reg: Registration, event: ContestEvent):
     `📌 ${isGolden(reg) ? 'Label Peserta' : 'Nomor Peserta'} : ${participantLabelOf(reg).replace(/^#/, '') || padNumber(reg.participantNumber ?? 0)}`,
     `📛 Nama : ${reg.childFullName}`,
     `👶 Kategori : ${catLabel}`,
-    ...(isManualCategory(reg) ? [`👶 Kategori: ${categoryLabel(reg.category)}`] : [`🎂 Usia : ${reg.ageDisplay}`]),
+    ...(hasManualAge(reg) ? [`🎂 ${manualAgeTextOf(reg)}`] : isManualCategory(reg) ? [`👶 Kategori: ${categoryLabel(reg.category)}`] : [`🎂 Usia : ${reg.ageDisplay}`]),
     `📍 Domisili : ${reg.domicile}`,
     `📲 Akun IG : ${reg.instagramHandle}`,
     '',

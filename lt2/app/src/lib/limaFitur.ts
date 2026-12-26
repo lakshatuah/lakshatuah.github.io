@@ -3,7 +3,7 @@
  *  Helper murni di sini supaya semua permukaan (publik/Admin/Owner,
  *  frame, caption, WA) memakai label & token yang sama persis. */
 import type { Category, ContestEvent, EventPackage, Registration } from '../types'
-import { categoryLabel, normalizeWa, padNumber, rupiah } from './utils'
+import { categoryLabel, manualAgeDisplay, normalizeWa, padNumber, rupiah } from './utils'
 
 export type EntryType = 'REGULAR' | 'GOLDEN'
 export type CategorySource = 'DOB' | 'MANUAL' | 'STAFF'
@@ -25,21 +25,58 @@ export const participantLabelOf = (
 /** Token nomor frame: FREE untuk Golden, #001 Reguler bernomor. */
 export const frameNomorOf = (r: Registration): string => participantLabelOf(r)
 
-export const frameCategoryTextOf = (
-  r: Pick<Registration, 'category' | 'categorySource' | 'frameCategoryText' | 'ageDisplay' | 'birthDate'>,
+/** Peserta usia manual: tanpa tanggal lahir, usia tahun+bulan diisi
+ *  sendiri (categorySource MANUAL + ageYears/ageMonths dari server).
+ *  Data lama kategori manual tidak punya ageYears/ageMonths dan tetap
+ *  terbaca sebagai kategori pilihan sendiri. Cadangan: ageDisplay /
+ *  frameCategoryText "Usia: …" tanpa tanggal lahir juga usia manual. */
+export const hasManualAge = (
+  r: Pick<Registration, 'categorySource' | 'birthDate' | 'ageDisplay' | 'ageYears' | 'ageMonths' | 'frameCategoryText'>,
+): boolean => {
+  if (Number.isInteger(r.ageYears) && Number.isInteger(r.ageMonths)) return true
+  if (r.birthDate) return false
+  if (/^usia\s*:/i.test((r.frameCategoryText ?? '').trim())) return true
+  return r.categorySource === 'MANUAL' && !!r.ageDisplay
+}
+
+/** Teks usia frame peserta usia manual: "Usia: 1 tahun 3 bulan" /
+ *  "Usia: 8 bulan" / "Usia: 5 tahun". */
+export const manualAgeTextOf = (
+  r: Pick<Registration, 'ageYears' | 'ageMonths' | 'ageDisplay' | 'frameCategoryText'>,
 ): string => {
+  if (Number.isInteger(r.ageYears) && Number.isInteger(r.ageMonths)) {
+    return `Usia: ${manualAgeDisplay(r.ageYears as number, r.ageMonths as number)}`
+  }
+  const fromFrame = (r.frameCategoryText ?? '').trim()
+  if (/^usia\s*:/i.test(fromFrame)) return fromFrame.replace(/^usia\s*:\s*/i, 'Usia: ')
+  const display = (r.ageDisplay ?? '').trim().replace(/^usia\s*:\s*/i, '')
+  return display ? `Usia: ${display}` : ''
+}
+
+export const frameCategoryTextOf = (
+  r: Pick<Registration, 'category' | 'categorySource' | 'frameCategoryText' | 'ageDisplay' | 'birthDate' | 'ageYears' | 'ageMonths'>,
+): string => {
+  if (hasManualAge(r)) return manualAgeTextOf(r)
   if (r.frameCategoryText) return r.frameCategoryText
   return `Kategori: ${categoryLabel(r.category)}`
 }
 
-/** Kategori pilihan sendiri (manual/staf) atau tanpa usia: frame &
- *  caption menampilkan "Kategori: X", bukan usia kosong. */
+/** Kategori pilihan sendiri (data lama manual/staf) atau tanpa usia:
+ *  frame & caption menampilkan "Kategori: X", bukan usia kosong.
+ *  Peserta usia manual BUKAN kategori manual — frame menampilkan
+ *  "Usia: …" dan kategorinya kategori hasil hitungan biasa. */
 export const isManualCategory = (
-  r: Pick<Registration, 'categorySource' | 'birthDate' | 'ageDisplay'>,
-): boolean => r.categorySource === 'MANUAL' || r.categorySource === 'STAFF' || (!r.birthDate && !r.ageDisplay)
+  r: Pick<Registration, 'categorySource' | 'birthDate' | 'ageDisplay' | 'ageYears' | 'ageMonths' | 'frameCategoryText'>,
+): boolean => !hasManualAge(r)
+  && (r.categorySource === 'MANUAL' || r.categorySource === 'STAFF' || (!r.birthDate && !r.ageDisplay))
 
-export const categorySourceLabel = (s?: string): string =>
-  s === 'MANUAL' ? 'Kategori pilihan sendiri' : s === 'STAFF' ? 'Kategori ditetapkan Admin' : 'Kategori dari tanggal lahir'
+export const categorySourceLabel = (
+  s?: string,
+  r?: Pick<Registration, 'categorySource' | 'birthDate' | 'ageDisplay' | 'ageYears' | 'ageMonths' | 'frameCategoryText'>,
+): string =>
+  s === 'MANUAL'
+    ? (r && hasManualAge(r) ? 'Usia pilihan sendiri' : 'Kategori pilihan sendiri')
+    : s === 'STAFF' ? 'Kategori ditetapkan Admin' : 'Kategori dari tanggal lahir'
 
 export const paymentStatusLabel = (r: Pick<Registration, 'paymentStatus' | 'entryType' | 'participantLabel'>): string => {
   if (isGolden(r) || r.paymentStatus === 'FREE') return 'FREE · Gratis'
@@ -134,7 +171,7 @@ export const tokenValuesForRegistration = (
   kategori: categoryLabel(reg.category),
   tema: event.theme,
   event: `Event Ke-${event.eventNumber}`,
-  usia: reg.ageDisplay || '',
+  usia: reg.ageDisplay || (hasManualAge(reg) ? manualAgeTextOf(reg).replace(/^Usia: /, '') : ''),
   domisili: reg.domicile || '',
   ig: reg.instagramHandle || '',
   paket: reg.packageName || event.packages.find((p) => p.id === reg.packageId)?.packageName || '',

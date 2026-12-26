@@ -5,6 +5,7 @@ import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, useToast } from '../../components/ui'
 import { UploadPhotoGrid } from '../../components/UploadPhotoGrid'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
+import { ManualAgeFields } from '../../components/ManualAgeFields'
 import { saveLastRegistration } from '../../lib/lastRegistration'
 import { track } from '../../lib/analytics'
 import { normalizePaymentMethodType } from '../../lib/paymentMethod'
@@ -13,14 +14,13 @@ import { qrisImageSrc } from '../../lib/assetStore'
 import { handleImgError } from './imgFallback'
 import { catalogPackageCode } from '../../lib/gasMap'
 import { packageIconFor } from '../../lib/packageIcons'
-import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, mainPrizes, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
+import { belowPhotoQuotaMessage, birthDateBoundsForEvent, categoryLabel, checkCooldown, checkPhotoQuota, classifyAge, classifyManualAge, couponDiscount, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, mainPrizes, manualAgeError, normalizeHandle, readFileAsDataURL, registrationAgeError, rupiah, uid, validateWaNumber } from '../../lib/utils'
 import type { CatalogPackage, ContestEvent, Coupon, EventCoupon, EventPackage, RegistrationPhoto } from '../../types'
 import { activeSpecialOfferFor, resolvePromoCoupon, specialOfferDiscount } from '../../lib/specialOffer'
 import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
 import { formatDate } from '../../lib/utils'
 import { gas } from '../../lib/gas'
 import { packagePromoOf } from '../../lib/limaFitur'
-import type { Category } from '../../types'
 
 interface PickedPhoto { id: string; name: string; size: number; dataUrl: string }
 
@@ -222,6 +222,11 @@ interface WizardDraft {
   isTwin: boolean
   twinName: string
   birthDate: string
+  /** Mode usia manual + isian dua kotak usia (tahun/bulan sebagai teks
+   *  supaya isian sebagian ikut tersimpan apa adanya). */
+  manualAge?: boolean
+  ageYears?: string
+  ageMonths?: string
   domicile: string
   handle: string
   whatsapp: string
@@ -322,9 +327,11 @@ export function Daftar() {
   const [goldenValid, setGoldenValid] = useState(false)
   const [goldenMsg, setGoldenMsg] = useState('')
   const [goldenChecking, setGoldenChecking] = useState(false)
-  // Kategori manual: tanpa tanggal lahir, pilih kategori terbuka.
-  const [manualCategory, setManualCategory] = useState(false)
-  const [manualCat, setManualCat] = useState<Category>('BABY')
+  // Usia manual: tanpa tanggal lahir, isi usia tahun + bulan; kategori
+  // dihitung dari usia (server menghitung ulang), bukan dipilih.
+  const [manualAge, setManualAge] = useState(false)
+  const [ageYears, setAgeYears] = useState('')
+  const [ageMonths, setAgeMonths] = useState('')
   const [qrisUrl, setQrisUrl] = useState('')
   const [qrisOpen, setQrisOpen] = useState(false)
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
@@ -388,6 +395,13 @@ export function Daftar() {
   const age = birthDate ? classifyAge(birthDate, event ? new Date(event.openDate) : undefined, {
     babyMaxMonths: event?.babyMaxMonths, kidsMaxMonths: event?.kidsMaxMonths, enabledCategories,
   }) : null
+  // Usia manual terisi penuh & sah bentuknya → kategori hasil hitungan
+  // batas event yang sama dengan aturan tanggal lahir.
+  const manualAgeResult = manualAge && ageYears.trim() !== '' && ageMonths.trim() !== '' && Number(ageMonths) <= 11
+    ? classifyManualAge(Number(ageYears), Number(ageMonths), {
+      babyMaxMonths: event?.babyMaxMonths, kidsMaxMonths: event?.kidsMaxMonths, enabledCategories,
+    })
+    : null
   // Label peserta: Open aktif → "Data Peserta" (peserta bisa dewasa);
   // tanpa Open tetap "Data Anak" seperti biasa.
   const participantWord = openEnabled ? 'Peserta' : 'Anak'
@@ -516,6 +530,9 @@ export function Daftar() {
     setIsTwin(!!d.isTwin)
     setTwinName(d.twinName ?? '')
     setBirthDate(d.birthDate ?? '')
+    setManualAge(!!d.manualAge)
+    setAgeYears(d.ageYears ?? '')
+    setAgeMonths(d.ageMonths ?? '')
     setDomicile(d.domicile ?? '')
     setHandle(d.handle ?? '')
     setWhatsapp(d.whatsapp ?? '')
@@ -533,7 +550,7 @@ export function Daftar() {
     if (!event || submitted) return
     // Jangan timpa draft sebelum pemulihan sempat jalan.
     if (!restoredRef.current) return
-    const anyFilled = childName.trim() || birthDate || domicile || handle || whatsapp || photos.length > 0 || step > 0 || couponQuery.trim() || eventCouponCode.trim()
+    const anyFilled = childName.trim() || birthDate || manualAge || ageYears || ageMonths || domicile || handle || whatsapp || photos.length > 0 || step > 0 || couponQuery.trim() || eventCouponCode.trim()
     if (!anyFilled) {
       clearWizardDraft()
       setHasDraft(false)
@@ -541,12 +558,13 @@ export function Daftar() {
     }
     const d: WizardDraft = {
       v: 1, savedAt: Date.now(), eventId: event.id, step, childName, isTwin, twinName, birthDate,
+      manualAge, ageYears, ageMonths,
       domicile, handle, whatsapp, packageId, couponQuery, eventCouponCode,
       paymentMethodId, photoNames: photos.map((p) => p.name),
     }
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)) } catch { /* kuota penuh — draft dilepas, pendaftaran tetap jalan */ }
     setHasDraft(true)
-  }, [event, submitted, step, childName, isTwin, twinName, birthDate, domicile, handle, whatsapp, packageId, couponQuery, eventCouponCode, paymentMethodId, photos])
+  }, [event, submitted, step, childName, isTwin, twinName, birthDate, manualAge, ageYears, ageMonths, domicile, handle, whatsapp, packageId, couponQuery, eventCouponCode, paymentMethodId, photos])
 
   const goldenAutoRef = useRef(false)
   useEffect(() => {
@@ -650,8 +668,13 @@ export function Daftar() {
     if (target === 0 && goldenValid && goldenPkg && packageId !== goldenPkg.id) errs.package = 'Golden Ticket terkunci ke paket 3 foto gratis.'
     if (target === 1) {
       if (!childName.trim()) errs.childName = openEnabled ? 'Nama peserta wajib diisi.' : 'Nama anak wajib diisi.'
-      if (!manualCategory && !birthDate) errs.birthDate = 'Tanggal lahir wajib diisi.'
-      if (manualCategory && !enabledCategories.includes(manualCat)) errs.birthDate = 'Pilih kategori yang dibuka untuk event ini.'
+      if (!manualAge && !birthDate) errs.birthDate = 'Tanggal lahir wajib diisi.'
+      if (manualAge) {
+        const manualError = manualAgeError(ageYears, ageMonths, {
+          babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories,
+        })
+        if (manualError) errs.birthDate = manualError
+      }
       if (!domicile.trim()) errs.domicile = 'Domisili wajib diisi.'
       if (!normalizeHandle(handle)) errs.handle = 'Akun Instagram wajib diisi.'
       if (!whatsapp.trim()) errs.whatsapp = 'Nomor WhatsApp wajib diisi.'
@@ -660,7 +683,7 @@ export function Daftar() {
         const waCheck = validateWaNumber(whatsapp)
         if (!waCheck.ok) errs.whatsapp = waCheck.message ?? 'Nomor WhatsApp tidak valid.'
       }
-      const ageError = !manualCategory && age ? registrationAgeError(age, enabledCategories) : null
+      const ageError = !manualAge && age ? registrationAgeError(age, enabledCategories) : null
       if (ageError) errs.birthDate = ageError
       if (isTwin && !twinName.trim()) errs.twinName = 'Nama anak kembar kedua wajib diisi.'
       else if (isTwin && twinName.trim().toLowerCase() === childName.trim().toLowerCase()) errs.twinName = 'Nama anak kembar kedua harus berbeda dari nama pertama.'
@@ -838,10 +861,11 @@ export function Daftar() {
       // apa adanya. couponId hanya dikirim bila memberi diskon.
       const res = await submitRegistrationAsync({
         id: uid('reg'), eventId: event.id,
-        childFullName: displayChildName, birthDate: manualCategory ? '' : birthDate,
-        ageDisplay: manualCategory ? '' : (age?.ageDisplay ?? ''),
-        category: manualCategory ? manualCat : (age?.category ?? 'BABY'),
-        categorySource: manualCategory ? 'MANUAL' : 'DOB',
+        childFullName: displayChildName, birthDate: manualAge ? '' : birthDate,
+        ageDisplay: manualAge ? (manualAgeResult?.ageDisplay ?? '') : (age?.ageDisplay ?? ''),
+        category: manualAge ? (manualAgeResult?.category ?? 'BABY') : (age?.category ?? 'BABY'),
+        categorySource: manualAge ? 'MANUAL' : 'DOB',
+        ...(manualAge ? { ageYears: Number(ageYears), ageMonths: Number(ageMonths) } : {}),
         entryType: goldenValid ? 'GOLDEN' : 'REGULAR',
         participantLabel: goldenValid ? 'FREE' : undefined,
         paymentStatus: goldenValid ? 'FREE' : 'PENDING',
@@ -897,7 +921,7 @@ export function Daftar() {
 
   const resetForm = () => {
     clearDraft()
-    setSubmitted(false); setStep(0); setChildName(''); setIsTwin(false); setTwinName(''); setBirthDate(''); setDomicile(''); setHandle('')
+    setSubmitted(false); setStep(0); setChildName(''); setIsTwin(false); setTwinName(''); setBirthDate(''); setManualAge(false); setAgeYears(''); setAgeMonths(''); setDomicile(''); setHandle('')
     setWhatsapp(''); setPhotos([]); setProofUrl(''); setCoupon(null); setCouponQuery(''); setEventCoupon(null); setEventCouponCode(''); setEventCouponError(''); setAgreed(false)
   }
 
@@ -1147,7 +1171,7 @@ export function Daftar() {
 
           {step === 1 && (
             <Card className="p-3.5 [&_.mb-5]:mb-2.5">
-              <SectionTitle title={`Data ${participantWord}`} subtitle={`Kategori dihitung otomatis dari tanggal lahir · dibuka: ${activeCategoryText}`} />
+              <SectionTitle title={`Data ${participantWord}`} subtitle={`Kategori dihitung otomatis dari usia · dibuka: ${activeCategoryText}`} />
               <div className="mb-2.5 flex items-center gap-2 rounded-lg bg-brand-50 px-2.5 py-2">
                 <ShieldCheck size={16} className="shrink-0 text-brand-600" />
                 <p className="min-w-0 flex-1 break-words text-[10px] leading-relaxed text-slate-600">Pastikan nama dan IG sesuai identitas {openEnabled ? 'peserta' : 'anak'}.</p>
@@ -1189,38 +1213,33 @@ export function Daftar() {
                     <Input label={`Nama ${participantWord} Kembar Kedua *`} value={twinName} onChange={(e) => { setTwinName(e.target.value); clearError('twinName') }} placeholder="Contoh: Cahaya Aulia" error={errors.twinName} />
                   </div>
                 )}
-                {!manualCategory ? (
+                {!manualAge ? (
                   <div>
                     <BirthDateInput label="Tanggal Lahir *" value={birthDate} min={minBirth} max={maxBirth}
                       minError={`Usia terlalu tua untuk kategori yang dibuka di event ini (${activeCategoryText}).`}
                       maxError={enabledCategories.includes('BABY') ? 'Tanggal lahir tidak boleh di masa depan.' : `Usia terlalu muda untuk kategori yang dibuka di event ini (${activeCategoryText}).`}
                       onChange={(iso) => { setBirthDate(iso); clearError('birthDate') }} error={errors.birthDate} />
                     <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline"
-                      onClick={() => { setManualCategory(true); setBirthDate(''); if (!enabledCategories.includes(manualCat)) setManualCat(enabledCategories[0] ?? 'BABY'); clearError('birthDate') }}>
+                      onClick={() => { setManualAge(true); setBirthDate(''); clearError('birthDate') }}>
                       Tidak mau isi tanggal lahir?
                     </button>
                   </div>
                 ) : (
-                  <div>
-                    <p className="label mb-1.5">Pilih kategori *</p>
-                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pilih kategori">
-                      {enabledCategories.map((c) => (
-                        <button key={c} type="button" role="radio" aria-checked={manualCat === c} onClick={() => { setManualCat(c); clearError('birthDate') }}
-                          className={`rounded-full px-3 py-1.5 text-xs font-bold ${manualCat === c ? 'bg-brand-700 text-white' : 'bg-[var(--surface-alt)] text-slate-600'}`}>
-                          {categoryLabel(c)}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Tanpa tanggal lahir — frame menampilkan Kategori: {categoryLabel(manualCat)}, cek status cukup nomor WhatsApp.</p>
-                    <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline" onClick={() => setManualCategory(false)}>Isi tanggal lahir saja</button>
-                    {errors.birthDate && <p className="mt-1 text-[11px] font-medium text-rose-600" role="alert">{errors.birthDate}</p>}
-                  </div>
+                  <ManualAgeFields
+                    ageYears={ageYears} ageMonths={ageMonths}
+                    onAgeYears={(v) => { setAgeYears(v); clearError('birthDate') }}
+                    onAgeMonths={(v) => { setAgeMonths(v); clearError('birthDate') }}
+                    babyMaxMonths={event.babyMaxMonths} kidsMaxMonths={event.kidsMaxMonths}
+                    enabledCategories={enabledCategories}
+                    error={errors.birthDate}
+                    onBackToBirthDate={() => { setManualAge(false); clearError('birthDate') }}
+                  />
                 )}
                 <Input label="Domisili *" value={domicile} onChange={(e) => { setDomicile(e.target.value); clearError('domicile') }} placeholder="Contoh: Surabaya" error={errors.domicile} />
                 <Input label="Instagram *" value={handle} onChange={(e) => { setHandle(e.target.value); clearError('handle') }} placeholder="@username" error={errors.handle} />
                 <Input label="WhatsApp *" value={whatsapp} onChange={(e) => { setWhatsapp(e.target.value); clearError('whatsapp') }} placeholder="08xxxxxxxxxx" inputMode="numeric" error={errors.whatsapp} />
               </div>
-              {!manualCategory && age && (
+              {!manualAge && age && (
                 <div className={`mt-2.5 flex flex-wrap items-center gap-2 rounded-lg px-2.5 py-2 text-[11px] ${age.eligible ? 'bg-brand-50 text-brand-900' : 'bg-rose-50 text-rose-800'}`}>
                   <Badge tone={age.eligible ? 'purple' : 'red'}>{!enabledCategories.includes(age.category) ? <s>{categoryLabel(age.category)}</s> : categoryLabel(age.category)}</Badge>
                   <span>Usia: <strong>{age.ageDisplay}</strong></span>
@@ -1283,7 +1302,7 @@ export function Daftar() {
                 <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[11px]">
                   <p className="col-span-2 flex justify-between gap-2"><span className="shrink-0 text-slate-500">Nama</span><strong className="break-words text-right leading-snug">{displayChildName}</strong></p>
                   {isTwin && <p className="col-span-2 flex justify-between gap-2"><span className="shrink-0 text-slate-500">Mode</span><strong className="text-right leading-snug">Anak kembar — 1 entri · 1 nomor peserta</strong></p>}
-                  <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Kategori</span><strong>{manualCategory ? `Kategori: ${categoryLabel(manualCat)}` : (age ? categoryLabel(age.category) : '-')}</strong></p>
+                  <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Kategori</span><strong className="text-right">{manualAge ? (manualAgeResult ? `${categoryLabel(manualAgeResult.category)} · Usia: ${manualAgeResult.ageDisplay}` : '-') : (age ? categoryLabel(age.category) : '-')}</strong></p>
                   <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Harga normal</span><strong>{rupiah(pkg.price)}</strong></p>
                   {(discount > 0 || goldenValid) && (
                     <p className="col-span-2 flex justify-between gap-2">

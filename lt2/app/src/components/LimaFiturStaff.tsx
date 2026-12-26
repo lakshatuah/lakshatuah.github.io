@@ -11,7 +11,8 @@ import {
   packagePromoOf, renderEventText, sampleTokenValues, waLinkWithText,
   type EventTextKey, type GoldenTicket,
 } from '../lib/limaFitur'
-import { categoryLabel, classifyAge, enabledCategoriesOf, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
+import { classifyAge, enabledCategoriesOf, manualAgeError, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
+import { ManualAgeFields } from './ManualAgeFields'
 import type { Category } from '../types'
 
 const useActiveEvent = () => {
@@ -354,9 +355,13 @@ export function DaftarManualForm() {
   const [isTwin, setIsTwin] = useState(false)
   const [twinName, setTwinName] = useState('')
   const [category, setCategory] = useState<Category>('BABY')
-  // Pola sama form peserta: mode tanggal (default) atau kategori manual
+  // Pola sama form peserta: mode tanggal (default) atau usia manual
   // lewat tulisan kecil "Tidak mau isi tanggal lahir?" di bawah tanggal.
-  const [manualCategory, setManualCategory] = useState(false)
+  // Usia manual boleh kosong dua-duanya (kategori default terpilih);
+  // terisi sebagian divalidasi sama seperti form peserta.
+  const [manualAge, setManualAge] = useState(false)
+  const [ageYears, setAgeYears] = useState('')
+  const [ageMonths, setAgeMonths] = useState('')
   const [birth, setBirth] = useState('')
   const [packageId, setPackageId] = useState<number>(0)
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'UNPAID'>('UNPAID')
@@ -385,13 +390,16 @@ export function DaftarManualForm() {
   // Kategori terkirim selalu ada: mode tanggal + tanggal terisi valid ->
   // hitung dari tanggal (acuan tanggal buka event, sama form peserta)
   // bila hasilnya kategori yang dibuka; selain itu kategori terpilih
-  // terakhir/default (chips mode manual). Tanggal manual boleh kosong.
-  const birthCategory = !manualCategory && /^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(new Date(birth).getTime())
+  // terakhir/default (usia manual kosong). Tanggal manual boleh kosong.
+  const birthCategory = !manualAge && /^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(new Date(birth).getTime())
     ? classifyAge(birth, new Date(event.openDate), {
       babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: cats,
     }).category
     : null
   const effectiveCategory: Category = birthCategory && cats.includes(birthCategory) ? birthCategory : category
+  // Usia manual terisi (salah satu kotak) → payload usia manual, server
+  // menghitung kategori; dua kotak kosong → usia kosong seperti dulu.
+  const manualAgeFilled = manualAge && (ageYears.trim() !== '' || ageMonths.trim() !== '')
 
   const onFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const urls: string[] = []
@@ -412,6 +420,12 @@ export function DaftarManualForm() {
       if (!wa.ok) { toast(wa.message ?? 'Nomor WhatsApp tidak valid.', 'error'); return }
     }
     if (entryType === 'REGULAR' && !pkg) { toast('Pilih paket dulu.', 'error'); return }
+    if (manualAgeFilled) {
+      const manualError = manualAgeError(ageYears, ageMonths, {
+        babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: cats,
+      }, true)
+      if (manualError) { toast(manualError, 'error'); return }
+    }
     setBusy(true); setResult('')
     try {
       const draftId = uid('reg')
@@ -425,7 +439,9 @@ export function DaftarManualForm() {
         'createManualRegistration', {
           eventId: event.id, entryType,
           childFullName: name.trim(), isTwin, twinName: isTwin ? twinName.trim() : '',
-          category: effectiveCategory, ...(!manualCategory && birth ? { birthDate: birth } : {}),
+          ...(manualAgeFilled
+            ? { birthDate: '', ageYears: Number(ageYears), ageMonths: Number(ageMonths), categorySource: 'MANUAL' }
+            : { category: effectiveCategory, ...(!manualAge && birth ? { birthDate: birth } : {}) }),
           ...(entryType === 'REGULAR'
             ? { packageId: pkg?.gasId ?? pkg?.id, paymentStatus, ...(methods[0] ? { paymentMethodLabel: methods[0].label } : {}) }
             : (goldenCode.trim() ? { goldenTicketCode: goldenCode.trim().toUpperCase() } : {})),
@@ -435,7 +451,7 @@ export function DaftarManualForm() {
       const label = res.participantLabel || (entryType === 'GOLDEN' ? 'FREE' : '')
       setResult(`${name.trim()} terdaftar langsung terverifikasi${label ? ` · label ${label}` : ''} · ${res.paymentStatus === 'UNPAID' ? 'belum bayar (tandai lunas di Verifikasi)' : res.paymentStatus === 'FREE' ? 'gratis' : 'lunas'}${photos.length === 0 ? ' · foto menyusul' : ''}.`)
       toast(res.message || 'Peserta manual terdaftar.', 'success')
-      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setManualCategory(false); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode('')
+      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setManualAge(false); setAgeYears(''); setAgeMonths(''); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode('')
       await gasRefresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal mendaftarkan peserta manual.', 'error')
@@ -472,28 +488,23 @@ export function DaftarManualForm() {
               <Input label="Nama kembar kedua *" value={twinName} onChange={(e) => setTwinName(e.target.value)} />
             </div>
           )}
-          {!manualCategory ? (
+          {!manualAge ? (
             <div>
               <Input label="Tanggal lahir (boleh kosong)" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
               <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline"
-                onClick={() => { if (birthCategory && cats.includes(birthCategory)) setCategory(birthCategory); setManualCategory(true); setBirth('') }}>
+                onClick={() => { if (birthCategory && cats.includes(birthCategory)) setCategory(birthCategory); setManualAge(true); setBirth('') }}>
                 Tidak mau isi tanggal lahir?
               </button>
             </div>
           ) : (
-            <div>
-              <p className="label mb-1.5">Pilih kategori *</p>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pilih kategori">
-                {cats.map((c) => (
-                  <button key={c} type="button" role="radio" aria-checked={category === c} onClick={() => setCategory(c)}
-                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${category === c ? 'bg-brand-700 text-white' : 'bg-[var(--surface-alt)] text-slate-600'}`}>
-                    {categoryLabel(c)}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Tanpa tanggal lahir — frame menampilkan Kategori: {categoryLabel(category)}, cek status cukup nomor WhatsApp.</p>
-              <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline" onClick={() => setManualCategory(false)}>Isi tanggal lahir saja</button>
-            </div>
+            <ManualAgeFields
+              ageYears={ageYears} ageMonths={ageMonths}
+              onAgeYears={setAgeYears} onAgeMonths={setAgeMonths}
+              babyMaxMonths={event.babyMaxMonths} kidsMaxMonths={event.kidsMaxMonths}
+              enabledCategories={cats}
+              allowEmpty
+              onBackToBirthDate={() => setManualAge(false)}
+            />
           )}
           <Input label="Domisili (boleh kosong)" value={domicile} onChange={(e) => setDomicile(e.target.value)} />
           <Input label="Instagram (boleh kosong)" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@username" />

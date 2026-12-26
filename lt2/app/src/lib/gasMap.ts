@@ -22,7 +22,7 @@ import type {
   JudgingMark, PackageUpgrade, Prize, PrizeType, Registration, RegistrationPhoto, SpecialOffer, StaffUser, TemplateType, TestimonialItem, TrophyType, Winner,
 } from '../types'
 import { makeHomeSlides, makeTemplates } from '../data/seed'
-import { defaultHomeConfig, enabledCategoriesOf, formatWaDisplay, isTestEventTitle, normalizeWa, parseEnabledCategories } from './utils'
+import { defaultHomeConfig, enabledCategoriesOf, formatWaDisplay, isTestEventTitle, manualAgeDisplay, normalizeWa, parseEnabledCategories } from './utils'
 import { parseHomeConfig } from './homeConfig'
 import { deleteArtwork, loadGeneratedDesignMeta, removeGeneratedDesignMeta, type GeneratedDesignMeta } from './assetStore'
 import { costItemTotal } from './finance'
@@ -49,6 +49,23 @@ const splitList = (v: unknown): string[] =>
 const optStr = (v: unknown): string | undefined => {
   const s = toStr(v).trim()
   return s ? s : undefined
+}
+/** Bilangan bulat opsional dari baris server (usia manual ageYears /
+ *  ageMonths): kosong/bukan angka = undefined (data lama kategori
+ *  manual tidak punya keduanya). */
+const optAgeInt = (v: unknown): number | undefined => {
+  if (v === '' || v === null || v === undefined) return undefined
+  const n = Number(v)
+  return Number.isInteger(n) && n >= 0 ? n : undefined
+}
+/** ageDisplay peserta: dari server bila ada; peserta usia manual yang
+ *  ageDisplay-nya kosong diturunkan dari ageYears+ageMonths. */
+const ageDisplayOf = (row: GasRow): string => {
+  const sent = toStr(row.ageDisplay)
+  if (sent) return sent
+  const y = optAgeInt(row.ageYears)
+  const m = optAgeInt(row.ageMonths)
+  return y !== undefined && m !== undefined ? manualAgeDisplay(y, m) : ''
 }
 const castOr = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => {
   const s = toStr(v)
@@ -625,7 +642,9 @@ export const mapGasRegistrationToLocal = (
     : toNum(row.participantNumber),
   childFullName: toStr(row.childFullName),
   birthDate: toStr(row.birthDate),
-  ageDisplay: toStr(row.ageDisplay),
+  ageDisplay: ageDisplayOf(row),
+  ageYears: optAgeInt(row.ageYears),
+  ageMonths: optAgeInt(row.ageMonths),
   category: castOr(row.category, ['BABY', 'KIDS', 'OPEN'] as const, 'KIDS'),
   domicile: toStr(row.domicile),
   instagramHandle: toStr(row.instagramHandle),
@@ -729,7 +748,9 @@ export const mapGasGalleryItemToLocal = (
   participantNumber: toNum(item.participantNumber) || undefined,
   childFullName: toStr(item.childFullName),
   birthDate: '',
-  ageDisplay: toStr(item.ageDisplay),
+  ageDisplay: ageDisplayOf(item),
+  ageYears: optAgeInt(item.ageYears),
+  ageMonths: optAgeInt(item.ageMonths),
   category: castOr(item.category, ['BABY', 'KIDS', 'OPEN'] as const, 'KIDS'),
   domicile: '',
   instagramHandle: '',
@@ -1933,7 +1954,14 @@ export const mirrorRegistrationToGas = async (
       // Telegram peserta ini ke baris pendaftaran GAS yang baru dibuat.
       draftId: reg.id,
       ...(reg.goldenTicketCode ? { goldenTicketCode: reg.goldenTicketCode } : {}),
-      ...(reg.categorySource === 'MANUAL' && !reg.birthDate ? { category: reg.category } : {}),
+      // Usia manual: birthDate "" + ageYears + ageMonths +
+      // categorySource MANUAL — server menghitung kategori. Data lama
+      // kategori manual (tanpa ageYears/ageMonths) tetap kirim category.
+      ...(reg.categorySource === 'MANUAL' && !reg.birthDate
+        ? (Number.isInteger(reg.ageYears) && Number.isInteger(reg.ageMonths)
+          ? { ageYears: reg.ageYears, ageMonths: reg.ageMonths, categorySource: 'MANUAL' }
+          : { category: reg.category })
+        : {}),
       ...(reg.expectedPackagePromoPrice != null ? { expectedPackagePromoPrice: reg.expectedPackagePromoPrice } : {}),
     })
     // Catat pemetaan id lokal → id GAS supaya mirror verifikasi/hapus
@@ -2016,6 +2044,13 @@ export const mirrorManualRegistrationToGas = async (
       paymentMethodKind: opts.paymentMethodKind ?? reg.paymentMethod ?? '',
       paymentProofPhotoId: paymentProofPhotoId ?? '',
       draftId: reg.id,
+      // Usia manual staf: kontrak sama form publik (server hitung
+      // kategori); data lama kategori manual tetap kirim category.
+      ...(reg.categorySource === 'MANUAL' && !reg.birthDate
+        ? (Number.isInteger(reg.ageYears) && Number.isInteger(reg.ageMonths)
+          ? { ageYears: reg.ageYears, ageMonths: reg.ageMonths, categorySource: 'MANUAL' }
+          : { category: reg.category })
+        : {}),
     }, { withSession: true })
     if (submitted?.registrationId) registerGasRegistrationId(reg.id, submitted.registrationId)
     return { ok: true, registrationId: submitted?.registrationId, serverPhotoIds }

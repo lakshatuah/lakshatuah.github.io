@@ -521,6 +521,12 @@ export interface Registration {
   entryType?: 'REGULAR' | 'GOLDEN'
   participantLabel?: string
   categorySource?: 'DOB' | 'MANUAL' | 'STAFF'
+  /** Usia manual (categorySource MANUAL tanpa tanggal lahir): tahun +
+   *  bulan 0–11 pilihan peserta/staf; server menghitung kategori dari
+   *  keduanya. Kosong pada data lama kategori manual (pilihan kategori
+   *  langsung) dan peserta tanggal lahir. */
+  ageYears?: number
+  ageMonths?: number
   categoryLabel?: string
   frameCategoryText?: string
   paymentStatus?: 'PAID' | 'UNPAID' | 'FREE' | 'PENDING'

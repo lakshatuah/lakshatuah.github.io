@@ -16,7 +16,7 @@ import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, Poster
 import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterBytesCacheKey } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
 import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
-import { frameCategoryTextOf, isGolden, isManualCategory, participantLabelOf } from './limaFitur'
+import { frameCategoryTextOf, hasManualAge, isGolden, isManualCategory, manualAgeTextOf, participantLabelOf } from './limaFitur'
 
 /**
  * true bila template bisa dipakai generate. Desain bawaan resmi
@@ -106,8 +106,9 @@ export const valuesOf = (reg: Registration, state: AppState, title: string): Rec
   const fee = pkg?.price ?? reg.finalAmount ?? reg.originalAmount ?? 0
   return {
     nama_anak: reg.childFullName,
-    // Golden: token nomor = FREE (tanpa nomor). Kategori manual/staf:
-    // token kategori = "Kategori: X" (frame tidak menampilkan usia kosong).
+    // Golden: token nomor = FREE (tanpa nomor). Kategori manual lama/
+    // staf: token kategori = "Kategori: X" (frame tidak menampilkan
+    // usia kosong). Usia manual: kategori kode biasa, usia "Usia: …".
     nomor_peserta: participantLabelOf(reg) || `#${padNumber(reg.participantNumber ?? 0)}`,
     kategori: isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.category,
     kategori_kode: reg.category,
@@ -117,7 +118,7 @@ export const valuesOf = (reg: Registration, state: AppState, title: string): Rec
     // tidak terpetakan — isi dari data pendaftar agar tidak bocor.
     // Format mengikuti teks contoh master ("Usia : 5,5 th",
     // "Domisili : Jember, Jawa Timur", "20rbu").
-    usia: isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
+    usia: hasManualAge(reg) ? manualAgeTextOf(reg) : isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
     domisili: reg.domicile ? `Domisili : ${reg.domicile}` : '',
     biaya_daftar: isGolden(reg) ? 'FREE' : formatBiayaRibu(fee),
   }

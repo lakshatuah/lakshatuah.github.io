@@ -11,7 +11,7 @@ import { formatDate, getEvent, isApprovedStatus, normalizeHandle, participantWaL
 import { canWaPaymentReminder, waPackageUpgradeApproved, waPackageUpgradeRejected, waPaymentReminder } from '../../lib/waMessages'
 import { summarizeBatchVerify, type BatchVerifySummary } from '../../lib/batchVerify'
 import type { Category, PackageUpgrade, Registration } from '../../types'
-import { categoryOptionsLabel, categorySourceLabel, isGolden, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
+import { categoryOptionsLabel, categorySourceLabel, hasManualAge, isGolden, manualAgeTextOf, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
 import { gas, resizeImageToJpeg, uploadPhotoToGas } from '../../lib/gas'
 
 const STATUS_TABS = [
@@ -575,7 +575,7 @@ export function Verifikasi() {
                         <p className="truncate text-sm font-bold text-slate-900">{r.childFullName}</p>
                         <p className="truncate text-[11px] text-slate-500">{r.instagramHandle} · {r.domicile} · {formatDate(r.createdAt)}</p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}
+                          <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{hasManualAge(r) ? ' · usia pilihan sendiri' : r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}
                           {coupon && <Badge tone="amber">{coupon.couponCode}</Badge>}
                           <span className="text-[11px] font-semibold text-slate-600">{rupiah(r.finalAmount)}</span>
                           {frameBadge ? <span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span> : r.frameReady ? <Badge tone="green">Ber-frame siap (server)</Badge> : null}
@@ -615,7 +615,7 @@ export function Verifikasi() {
                             : <span className="flex h-12 w-10 items-center justify-center rounded-xl bg-brand-50 font-display text-base font-bold text-brand-700">{r.childFullName.charAt(0)}</span>}
                         </td>
                         <td className="py-2"><p className="font-semibold text-slate-800">{r.childFullName}</p><p className="text-xs text-slate-500">{r.instagramHandle} · {r.domicile}</p>{frameBadge ? <p className="mt-1"><span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span></p> : r.frameReady ? <p className="mt-1"><Badge tone="green">Ber-frame siap (server)</Badge></p> : null}</td>
-                        <td><Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}</td>
+                        <td><Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{hasManualAge(r) ? ' · usia pilihan sendiri' : r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}</td>
                         <td className="text-xs text-slate-600">{pkg?.packageName ?? '-'}<br /><span className="text-slate-500">{r.photos.length} foto · {r.intakeSource === 'ADMIN_MANUAL' ? 'Manual' : 'Portal'}</span></td>
                         <td className="font-semibold text-slate-700">{rupiah(r.finalAmount)}</td>
                         <td>{coupon ? <Badge tone="amber">{coupon.couponCode}</Badge> : <span className="text-slate-300">-</span>}</td>
@@ -637,8 +637,8 @@ export function Verifikasi() {
         {detail && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs leading-snug sm:text-[13px]">
-              <p><span className="text-slate-500">Tanggal lahir:</span> {detail.birthDate ? `${detail.birthDate} (${detail.ageDisplay})` : '— (kategori pilihan sendiri)'}</p>
-              <p><span className="text-slate-500">Kategori:</span> Kategori: {detail.category} · {categorySourceLabel(detail.categorySource)}{isGolden(detail) ? ' · FREE' : ''} · {paymentStatusLabel(detail)}</p>
+              <p><span className="text-slate-500">{hasManualAge(detail) ? 'Usia:' : 'Tanggal lahir:'}</span> {detail.birthDate ? `${detail.birthDate} (${detail.ageDisplay})` : hasManualAge(detail) ? `${manualAgeTextOf(detail).replace(/^Usia: /, '')} (usia pilihan sendiri)` : '— (kategori pilihan sendiri)'}</p>
+              <p><span className="text-slate-500">Kategori:</span> Kategori: {detail.category} · {categorySourceLabel(detail.categorySource, detail)}{isGolden(detail) ? ' · FREE' : ''} · {paymentStatusLabel(detail)}</p>
               <p><span className="text-slate-500">Domisili:</span> {detail.domicile}</p>
               <p><span className="text-slate-500">Instagram:</span> {detail.instagramHandle}</p>
               <p><span className="text-slate-500">WhatsApp:</span> {detail.whatsappNumber}</p>
@@ -821,7 +821,7 @@ export function Verifikasi() {
       <ConfirmDialog
         open={!!approveTarget}
         title="Setujui pendaftaran ini?"
-        message={approveTarget ? `${approveTarget.childFullName}${participantLabelOf(approveTarget) ? ` (${participantLabelOf(approveTarget)})` : ''} · Paket ${event?.packages.find((p) => p.id === approveTarget.packageId)?.packageName ?? '-'} · WA ${approveTarget.whatsappNumber || '-'} · IG ${approveTarget.instagramHandle || '-'} · Tanggal lahir ${approveTarget.birthDate || '— (kategori pilihan sendiri)'} akan disetujui${isGolden(approveTarget) ? ' dengan label FREE (tanpa nomor)' : ' dan mendapat nomor peserta'}. Pastikan foto${isGolden(approveTarget) ? '' : ', bukti bayar,'} dan klaim kupon sudah diperiksa.` : ''}
+        message={approveTarget ? `${approveTarget.childFullName}${participantLabelOf(approveTarget) ? ` (${participantLabelOf(approveTarget)})` : ''} · Paket ${event?.packages.find((p) => p.id === approveTarget.packageId)?.packageName ?? '-'} · WA ${approveTarget.whatsappNumber || '-'} · IG ${approveTarget.instagramHandle || '-'} · ${approveTarget.birthDate ? `Tanggal lahir ${approveTarget.birthDate}` : hasManualAge(approveTarget) ? `${manualAgeTextOf(approveTarget)} (usia pilihan sendiri)` : 'Tanggal lahir — (kategori pilihan sendiri)'} akan disetujui${isGolden(approveTarget) ? ' dengan label FREE (tanpa nomor)' : ' dan mendapat nomor peserta'}. Pastikan foto${isGolden(approveTarget) ? '' : ', bukti bayar,'} dan klaim kupon sudah diperiksa.` : ''}
         confirmLabel={approveTarget && busyId === approveTarget.id ? 'Memproses…' : 'Ya, setujui'}
         onClose={() => setApproveTarget(null)}
         onConfirm={() => { if (approveTarget) void approve(approveTarget) }}

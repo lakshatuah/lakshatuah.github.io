@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122604
+export const WEBAPP_REVISION = 2026122605
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-usia-manual",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Tidak mau isi tanggal lahir? Kini isi usia tahun dan bulan, kategori dihitung otomatis",
+    "items": [
+      "Pilihan \"Tidak mau isi tanggal lahir?\" di form daftar peserta (termasuk claim Golden Ticket) dan form Daftar Manual Admin kini membuka dua kotak usia tahun dan bulan, bukan lagi pilihan kategori: di bawahnya langsung tampil Masuk kategori Baby/Kids/Open sesuai batas kategori event.",
+      "Bulan 12 ke atas ditolak dengan pesan Bulan maksimal 11, tambahkan ke tahun, dan usia yang masuk kategori yang tidak dibuka di event ini tidak bisa lanjut dengan pesan yang jelas.",
+      "Frame peserta usia manual menampilkan Usia: 1 tahun 3 bulan (atau Usia: 8 bulan / Usia: 5 tahun), cek status menampilkan usia dan kategori, dan Admin menandai peserta ini sebagai usia pilihan sendiri serta tetap bisa memindah kategorinya.",
+      "Daftar Manual Admin tetap boleh kosong usia dan tanggal lahir; isian usia sebagian divalidasi sama seperti form peserta. Data lama kategori pilihan sendiri tetap terbaca seperti sebelumnya."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-golden-claim-apk",
     "date": "2026-12-26",

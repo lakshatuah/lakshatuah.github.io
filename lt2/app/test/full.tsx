@@ -29,12 +29,12 @@ import { localUpgradeInfo, normalizeUpgradeInfo, upgradeAmountDue, upgradeMaxAdd
 import { eventDeleteConfirmMatches, eventDeleteConfirmPhrase, eventDeleteProgressPct, eventDeleteSummaryLines, localEventDeletePreview } from '../src/lib/eventDelete'
 import { waPackageUpgradeApproved, waPackageUpgradeRejected } from '../src/lib/waMessages'
 import { buildFinance } from '../src/lib/finance'
-import { EVENT_TEXT_KEYS, isGolden, isManualCategory, packagePromoOf, participantLabelOf, renderEventText } from '../src/lib/limaFitur'
+import { EVENT_TEXT_KEYS, categorySourceLabel, frameCategoryTextOf, hasManualAge, isGolden, isManualCategory, manualAgeTextOf, packagePromoOf, participantLabelOf, renderEventText } from '../src/lib/limaFitur'
 import { valuesOf } from '../src/lib/assetGenerator'
 import { createSeedState, defaultLayout, makeCatalogPackages, makeCostItems, makeFaqItems, makePackages, makePrizes, makeTemplates } from '../src/data/seed'
 import {
   MAIN_AWARDS, REQUIREMENTS, CRITERIA, uid, rupiah, formatBiayaRibu, formatDate, ageInMonths, defaultHomeConfig,
-  classifyAge, normalizeHandle, getEvent, getTemplate, nextParticipantNumber,
+  classifyAge, classifyManualAge, manualAgeDisplay, manualAgeError, normalizeHandle, getEvent, getTemplate, nextParticipantNumber,
   checkCooldown, padNumber, downloadDataUrl, bytesToDataUrl, couponDiscount, isApprovedStatus,
   migrateRegistrationStatus, sortByPopularity, totalEngagement, REGISTRATION_STAGES,
   SOP_STATUS_LABELS, OFFICIAL_WA, OFFICIAL_IG, eventCouponDiscount, findRegistrationByWa,
@@ -8976,7 +8976,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v149'), 'CACHE sw.js belum naik ke v149')
+  assert.ok(sw.includes('laksha-tuah-v152'), 'CACHE sw.js belum naik ke v152')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8995,7 +8995,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v149')
+  assert.equal(APP_VERSION, 'v152')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11652,7 +11652,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v149'), 'CACHE sw.js belum naik ke v149')
+  assert.ok(sw.includes('laksha-tuah-v152'), 'CACHE sw.js belum naik ke v152')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13324,7 +13324,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122602)
+  assert.equal(WEBAPP_REVISION, 2026122605)
   assert.ok(CHANGELOG[0].items.join(' ').includes('Golden Ticket'))
   const state = createSeedState()
   const ev = state.events[0]
@@ -13356,13 +13356,27 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.ok(daftar.includes('PROMO'))
   const staff = readFileSync('src/components/LimaFiturStaff.tsx', 'utf8')
   for (const action of ['createGoldenTickets', 'listGoldenTickets', 'getEventTexts', 'saveEventText', 'savePackagePromo', 'createManualRegistration']) assert.ok(staff.includes(action), `aksi ${action} hilang`)
-  // Daftar Manual pola kategori sama form peserta.
-  for (const label of ['Tidak mau isi tanggal lahir?', 'Pilih kategori *', 'Tanpa tanggal lahir — frame menampilkan Kategori:', 'Isi tanggal lahir saja']) {
+  // Daftar Manual pola usia manual sama form peserta: tulisan kecil
+  // yang sama, komponen dua kotak usia yang sama, tautan balik sama;
+  // chips kategori sudah tidak ada di kedua form.
+  for (const label of ['Tidak mau isi tanggal lahir?', 'ManualAgeFields']) {
     assert.ok(staff.includes(label), `label manual "${label}" hilang`)
     assert.ok(daftar.includes(label), `label peserta "${label}" hilang`)
   }
-  assert.ok(staff.includes('category: effectiveCategory'), 'kategori manual tidak selalu terkirim')
-  assert.ok(staff.includes('!manualCategory && birth ? { birthDate: birth }'), 'birthDate manual harus hanya mode tanggal terisi')
+  for (const src of [staff, daftar]) {
+    assert.equal(src.includes('Pilih kategori *'), false, 'chips kategori manual harus sudah diganti kotak usia')
+    assert.equal(src.includes('manualCat'), false)
+  }
+  const manualAgeFields = readFileSync('src/components/ManualAgeFields.tsx', 'utf8')
+  for (const label of ['Isi tanggal lahir saja', 'Masuk kategori:', 'Bulan maksimal 11, tambahkan ke tahun', 'tidak dibuka di event ini', 'aria-label="Usia tahun"', 'aria-label="Usia bulan"']) {
+    assert.ok(manualAgeFields.includes(label), `label usia manual "${label}" hilang`)
+  }
+  // Payload kontrak usia manual staf + publik (server hitung kategori).
+  assert.ok(staff.includes("birthDate: '', ageYears: Number(ageYears), ageMonths: Number(ageMonths), categorySource: 'MANUAL'"), 'payload usia manual staf salah')
+  assert.ok(staff.includes('category: effectiveCategory'), 'usia kosong staf tetap kirim kategori default')
+  assert.ok(staff.includes('!manualAge && birth ? { birthDate: birth }'), 'birthDate manual harus hanya mode tanggal terisi')
+  assert.ok(daftar.includes('ageYears: Number(ageYears), ageMonths: Number(ageMonths)'), 'payload usia manual peserta salah')
+  assert.ok(daftar.includes('manualAge, ageYears, ageMonths,'), 'draft harus menyimpan mode + ageYears/ageMonths')
 })
 
 
@@ -13377,4 +13391,67 @@ test('frame FREE + kategori manual: subText FREE, biodata Kategori: Baby', () =>
   assert.ok(h.dataUsia.text.includes('Kategori: Baby'), `biodata manual: ${h.dataUsia.text}`)
   assert.equal(h.dataUsia.text.includes('Usia'), false)
   h.dispose()
+})
+
+test('usia manual: klasifikasi batas event sama DOB, validasi, frame, admin, data lama', () => {
+  const limits = { babyMaxMonths: 30, kidsMaxMonths: 167, enabledCategories: ['BABY', 'KIDS'] as const }
+  // Tampilan usia persis kontrak frame.
+  assert.equal(manualAgeDisplay(1, 3), '1 tahun 3 bulan')
+  assert.equal(manualAgeDisplay(0, 8), '8 bulan')
+  assert.equal(manualAgeDisplay(5, 0), '5 tahun')
+  assert.equal(manualAgeDisplay(0, 0), '0 bulan')
+  // Batas sama classifyAge: 30 bulan Baby, 31 bulan Kids, 14 tahun Open.
+  assert.deepEqual(classifyManualAge(2, 6, limits), { category: 'BABY', ageDisplay: '2 tahun 6 bulan', eligible: true, totalMonths: 30 })
+  assert.equal(classifyManualAge(2, 7, limits).category, 'KIDS')
+  assert.equal(classifyManualAge(13, 11, limits).category, 'KIDS')
+  assert.deepEqual(classifyManualAge(14, 0, limits), { category: 'OPEN', ageDisplay: '14 tahun', eligible: false, totalMonths: 168 })
+  assert.equal(classifyManualAge(14, 0, { ...limits, enabledCategories: ['BABY', 'KIDS', 'OPEN'] }).eligible, true)
+  assert.equal(classifyManualAge(1, 0, { ...limits, enabledCategories: ['KIDS', 'OPEN'] }).eligible, false)
+  // Validasi form: bulan >=12 pesan persis, kategori tidak dibuka, sebagian.
+  assert.equal(manualAgeError('1', '12', limits), 'Bulan maksimal 11, tambahkan ke tahun')
+  assert.equal(manualAgeError('15', '0', limits), 'Usia ini masuk Open, kategori Open tidak dibuka di event ini')
+  assert.equal(manualAgeError('1', '3', limits), null)
+  assert.equal(manualAgeError('', '', limits), 'Isi usia tahun dan bulan.')
+  assert.equal(manualAgeError('1', '', limits), 'Isi usia tahun dan bulan.')
+  // Daftar Manual staf: kosong dua-duanya boleh, sebagian tetap divalidasi.
+  assert.equal(manualAgeError('', '', limits, true), null)
+  assert.equal(manualAgeError('', '5', limits, true), 'Isi usia tahun dan bulan.')
+  assert.equal(manualAgeError('0', '12', limits, true), 'Bulan maksimal 11, tambahkan ke tahun')
+  // Peserta usia manual: frame Usia: …, bukan kategori manual, label Admin.
+  const reg = { category: 'BABY', categorySource: 'MANUAL', birthDate: '', ageYears: 1, ageMonths: 3, ageDisplay: '1 tahun 3 bulan' } as never
+  assert.equal(hasManualAge(reg), true)
+  assert.equal(isManualCategory(reg), false)
+  assert.equal(manualAgeTextOf(reg), 'Usia: 1 tahun 3 bulan')
+  assert.equal(frameCategoryTextOf(reg), 'Usia: 1 tahun 3 bulan')
+  assert.equal(categorySourceLabel('MANUAL', reg), 'Usia pilihan sendiri')
+  assert.equal(manualAgeTextOf({ ageYears: 0, ageMonths: 8 } as never), 'Usia: 8 bulan')
+  assert.equal(manualAgeTextOf({ ageYears: 5, ageMonths: 0 } as never), 'Usia: 5 tahun')
+  const state = createSeedState()
+  const full = { id: 'usia-manual-uji', eventId: state.events[0].id, packageId: state.events[0].packages[0]?.id ?? 1, childFullName: 'Anak Uji', birthDate: '', ageYears: 1, ageMonths: 3, ageDisplay: '1 tahun 3 bulan', category: 'BABY', categorySource: 'MANUAL', domicile: 'Temanggung', instagramHandle: '@uji', whatsappNumber: '081234567890', originalAmount: 20000, discountAmount: 0, finalAmount: 20000, intakeSource: 'SELF_SERVICE', status: 'REGISTERED', isPostedToIg: false, createdAt: '2026-12-26T00:00:00.000Z', photos: [] } as never
+  const vals = valuesOf(full, state, 'Anak Uji')
+  assert.equal(vals.usia, 'Usia: 1 tahun 3 bulan')
+  assert.equal(vals.kategori, 'BABY')
+  // Data lama kategori manual tetap terbaca persis seperti sebelumnya.
+  const lama = { category: 'BABY', categorySource: 'MANUAL', birthDate: '', ageDisplay: '' } as never
+  assert.equal(hasManualAge(lama), false)
+  assert.equal(isManualCategory(lama), true)
+  assert.equal(frameCategoryTextOf(lama), 'Kategori: Baby')
+  assert.equal(categorySourceLabel('MANUAL', lama), 'Kategori pilihan sendiri')
+  // Baris server usia manual terbaca (ageYears/ageMonths + ageDisplay turunan).
+  const mapped = mapGasRegistrationToLocal(
+    { id: 'reg-usia', eventId: 1, childFullName: 'Anak Uji', birthDate: '', ageYears: 0, ageMonths: 8, category: 'BABY', categorySource: 'MANUAL', status: 'REGISTERED' },
+    [], new Map(),
+  )
+  assert.equal(mapped.ageYears, 0)
+  assert.equal(mapped.ageMonths, 8)
+  assert.equal(mapped.ageDisplay, '8 bulan')
+  assert.equal(hasManualAge(mapped), true)
+  // Permukaan Admin + cek status menandai usia pilihan sendiri.
+  const verifikasi = readFileSync('src/features/admin/Verifikasi.tsx', 'utf8')
+  assert.ok(verifikasi.includes('usia pilihan sendiri'))
+  assert.ok(verifikasi.includes('Pindah kategori (Admin)'), 'Admin tetap bisa memindah kategori')
+  const status = readFileSync('src/features/public/Status.tsx', 'utf8')
+  assert.ok(status.includes('manualAgeTextOf(r)'), 'cek status harus tampil usia manual')
+  const gasMap = readFileSync('src/lib/gasMap.ts', 'utf8')
+  assert.ok(gasMap.includes("ageYears: reg.ageYears, ageMonths: reg.ageMonths, categorySource: 'MANUAL'"), 'payload server usia manual salah')
 })

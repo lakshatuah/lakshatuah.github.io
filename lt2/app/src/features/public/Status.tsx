@@ -17,7 +17,7 @@ import { readLastRegistration } from '../../lib/lastRegistration'
 import { track } from '../../lib/analytics'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
 import type { Registration } from '../../types'
-import { isGolden, isManualCategory, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
+import { hasManualAge, isGolden, isManualCategory, manualAgeTextOf, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
 
 /** Label pendek tiap tahap SOP untuk layar sempit (m26): label panjang
  *  ("Menunggu Verifikasi", "Selesai / Hadiah Terkirim") membungkus 2–3
@@ -433,7 +433,7 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
         (state.prizes ?? []).filter((p) => p.eventId === r.eventId),
         formatBiayaRibu(res.packagePrice),
         event ? { ...event, igHandle: res.eventIgHandle || event.igHandle } : null,
-        isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : r.ageDisplay ? `Usia : ${r.ageDisplay}` : '',
+        hasManualAge(r) ? manualAgeTextOf(r) : isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : r.ageDisplay ? `Usia : ${r.ageDisplay}` : '',
         r.domicile ? `Domisili : ${r.domicile}` : '',
       ),
     })
@@ -844,7 +844,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           <div className="space-y-2 rounded-xl border border-brand-100 bg-white/70 px-3 py-2.5">
             <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-600">
               <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              <span><strong className="text-slate-800">Verifikasi identitas.</strong> Halaman status bisa dibuka siapa pun yang tahu nomor peserta, jadi untuk mengajukan upgrade kami perlu memastikan ini benar orang tua peserta. {r.birthDate ? 'Isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.' : 'Kategori pilihan sendiri tanpa tanggal lahir — cukup nomor WhatsApp saat mendaftar.'}</span>
+              <span><strong className="text-slate-800">Verifikasi identitas.</strong> Halaman status bisa dibuka siapa pun yang tahu nomor peserta, jadi untuk mengajukan upgrade kami perlu memastikan ini benar orang tua peserta. {r.birthDate ? 'Isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.' : hasManualAge(r) ? 'Usia pilihan sendiri tanpa tanggal lahir — cukup nomor WhatsApp saat mendaftar.' : 'Kategori pilihan sendiri tanpa tanggal lahir — cukup nomor WhatsApp saat mendaftar.'}</span>
             </p>
             <Input
               label="Nomor WhatsApp saat mendaftar"
@@ -1184,7 +1184,7 @@ export function Status() {
                   <div className="min-w-0">
                     <h3 className="break-words font-display text-base font-bold text-slate-900 sm:text-lg">{r.childFullName}</h3>
                     <p className="mt-0.5 break-words text-[11px] text-slate-500 sm:text-xs">
-                      {[res.eventTitle || `Event Ke-${res.eventNumber}`, isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : categoryLabel(r.category), participantLabelOf(r) ? `Label peserta ${participantLabelOf(r)}` : 'Nomor peserta belum terbit'].join(' · ')}
+                      {[res.eventTitle || `Event Ke-${res.eventNumber}`, isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : categoryLabel(r.category), hasManualAge(r) ? manualAgeTextOf(r) : '', participantLabelOf(r) ? `Label peserta ${participantLabelOf(r)}` : 'Nomor peserta belum terbit'].filter(Boolean).join(' · ')}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
@@ -1221,7 +1221,7 @@ export function Status() {
                     </div>
                     {/* Segmen kosong disembunyikan (domisili/IG bisa kosong
                         bila pendaftaran lama tidak mengisinya). */}
-                    <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[`Event Ke-${res.eventNumber}`, isManualCategory(r) ? '' : r.ageDisplay, r.domicile, r.instagramHandle].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[`Event Ke-${res.eventNumber}`, hasManualAge(r) ? manualAgeTextOf(r) : isManualCategory(r) ? '' : r.ageDisplay, r.domicile, r.instagramHandle].filter(Boolean).join(' · ')}</p>
                     {/* Paket + harga yang dibayar (dikirim server lookup). */}
                     {(r.packageName || r.finalAmount > 0 || isGolden(r) || r.paymentStatus === 'UNPAID') && (
                       <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[r.packageName, isGolden(r) ? 'GRATIS' : r.finalAmount > 0 ? rupiah(r.finalAmount) : '', paymentStatusLabel(r)].filter(Boolean).join(' · ')}</p>

@@ -31,7 +31,7 @@ import { canonicalEventTitle, eventNumberConflict, isValidEventNumber } from '..
 import { adjustLinkedCostQuantities } from '../lib/finance'
 import { cancelFrameJob, healStaleGenerateJobs } from '../lib/autoGenerate'
 import {
-  SOP_STATUS_LABELS, canReopenEvent, classifyAge, defaultHomeConfig, enabledCategoriesOf, eventCouponClaimError,
+  SOP_STATUS_LABELS, canReopenEvent, categoryLabel, classifyAge, classifyManualAge, defaultHomeConfig, enabledCategoriesOf, eventCouponClaimError,
   formatWinnerAddress, isApprovedStatus, isTestEventTitle, migrateRegistrationStatus,
   formatWaDisplay, normalizeHandle, normalizeWa, parseStatusQuery, registrationStatusLabel, resolveWinnerPhoto, staleLockedCouponIds, uid,
   parseEnabledCategories, registrationAgeError, validateBirthDate, validateTestimonial, validateWaNumber, validateWinnerAddress, type WinnerAddressInput as UtilsWinnerAddressInput,
@@ -78,9 +78,25 @@ const validateRegistrationInput = (reg: Registration, s: AppState): ActionResult
   if (!wa.ok) return { ok: false, message: wa.message ?? 'Nomor WhatsApp tidak valid.' }
   const enabled = enabledCategoriesOf(event)
   if (!reg.birthDate && reg.categorySource === 'MANUAL') {
-    // Kategori manual (backend v91): tanpa tanggal lahir, kategori
-    // pilihan peserta harus kategori yang dibuka event.
-    if (!enabled.includes(reg.category)) return { ok: false, message: 'Kategori yang dipilih tidak dibuka untuk event ini.' }
+    if (Number.isInteger(reg.ageYears) && Number.isInteger(reg.ageMonths)) {
+      // Usia manual: tanpa tanggal lahir, kategori dihitung dari
+      // ageYears+ageMonths dengan batas event yang sama (server
+      // menghitung ulang dari payload yang sama).
+      if ((reg.ageYears as number) < 0 || (reg.ageMonths as number) < 0) {
+        return { ok: false, message: 'Usia harus berupa angka tahun dan bulan.' }
+      }
+      if ((reg.ageMonths as number) >= 12) return { ok: false, message: 'Bulan maksimal 11, tambahkan ke tahun' }
+      const manualAge = classifyManualAge(reg.ageYears as number, reg.ageMonths as number, {
+        babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: enabled,
+      })
+      if (!manualAge.eligible) {
+        return { ok: false, message: `Usia ini masuk ${categoryLabel(manualAge.category)}, kategori ${categoryLabel(manualAge.category)} tidak dibuka di event ini` }
+      }
+    } else if (!enabled.includes(reg.category)) {
+      // Data lama kategori manual: kategori pilihan peserta harus
+      // kategori yang dibuka event.
+      return { ok: false, message: 'Kategori yang dipilih tidak dibuka untuk event ini.' }
+    }
   } else {
     const bd = validateBirthDate(reg.birthDate)
     if (!bd.ok) return { ok: false, message: bd.message ?? 'Tanggal lahir tidak valid.' }

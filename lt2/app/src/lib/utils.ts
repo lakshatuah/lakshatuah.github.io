@@ -139,6 +139,68 @@ export const classifyAge = (
   return { category, ageDisplay, eligible: inRange && enabled.includes(category) }
 }
 
+export interface ManualAgeResult {
+  category: Category
+  ageDisplay: string
+  eligible: boolean
+  totalMonths: number
+}
+
+/** Tampilan usia manual: "1 tahun 3 bulan" / "8 bulan" / "5 tahun"
+ *  (0 tahun 0 bulan = "0 bulan"). Kosong bila bukan bilangan bulat ≥0. */
+export const manualAgeDisplay = (ageYears: number, ageMonths: number): string => {
+  if (!Number.isInteger(ageYears) || !Number.isInteger(ageMonths) || ageYears < 0 || ageMonths < 0) return ''
+  if (ageYears > 0 && ageMonths > 0) return `${ageYears} tahun ${ageMonths} bulan`
+  if (ageYears > 0) return `${ageYears} tahun`
+  return `${ageMonths} bulan`
+}
+
+/** Klasifikasi usia manual (tanpa tanggal lahir) — batas yang SAMA
+ *  persis dengan classifyAge dari tanggal lahir: Baby ≤ babyMaxMonths,
+ *  Open ≥168 bulan (14 tahun), selain itu Kids; eligible hanya bila
+ *  kategorinya dibuka di event ini. Server menghitung ulang kategori
+ *  dari ageYears+ageMonths yang sama (kontrak categorySource MANUAL). */
+export const classifyManualAge = (
+  ageYears: number,
+  ageMonths: number,
+  limits?: { babyMaxMonths?: number; kidsMaxMonths?: number; enabledCategories?: readonly Category[] },
+): ManualAgeResult => {
+  const totalMonths = ageYears * 12 + ageMonths
+  const babyMax = limits?.babyMaxMonths ?? 30
+  const kidsMax = Math.max(limits?.kidsMaxMonths ?? 167, 167)
+  const enabled = limits?.enabledCategories ? parseEnabledCategories([...limits.enabledCategories]) : ['BABY', 'KIDS'] as Category[]
+  const category: Category = totalMonths <= babyMax ? 'BABY' : totalMonths >= 168 ? 'OPEN' : 'KIDS'
+  const inRange = category === 'BABY' || category === 'OPEN' || totalMonths <= kidsMax
+  return { category, ageDisplay: manualAgeDisplay(ageYears, ageMonths), eligible: inRange && enabled.includes(category), totalMonths }
+}
+
+/** Validasi isian usia manual dari dua kotak teks (tahun + bulan).
+ *  `allowEmpty` (Daftar Manual staf): dua kotak kosong = usia kosong,
+ *  boleh lanjut; terisi sebagian tetap divalidasi penuh. Pesan bulan
+ *  ≥12 dan kategori tidak dibuka persis seperti yang tampil di form. */
+export const manualAgeError = (
+  ageYearsText: string,
+  ageMonthsText: string,
+  limits?: { babyMaxMonths?: number; kidsMaxMonths?: number; enabledCategories?: readonly Category[] },
+  allowEmpty = false,
+): string | null => {
+  const y = ageYearsText.trim()
+  const m = ageMonthsText.trim()
+  if (!y && !m) return allowEmpty ? null : 'Isi usia tahun dan bulan.'
+  if (!y || !m) return 'Isi usia tahun dan bulan.'
+  const ageYears = Number(y)
+  const ageMonths = Number(m)
+  if (!Number.isInteger(ageYears) || !Number.isInteger(ageMonths) || ageYears < 0 || ageMonths < 0) {
+    return 'Usia harus berupa angka tahun dan bulan.'
+  }
+  if (ageMonths >= 12) return 'Bulan maksimal 11, tambahkan ke tahun'
+  const age = classifyManualAge(ageYears, ageMonths, limits)
+  if (!age.eligible) {
+    return `Usia ini masuk ${categoryLabel(age.category)}, kategori ${categoryLabel(age.category)} tidak dibuka di event ini`
+  }
+  return null
+}
+
 /** Pesan penolakan usia/kategori untuk formulir pendaftaran — null bila
  *  eligible. Kategori mati disebut namanya supaya pendaftar paham ini
  *  saklar event, bukan kesalahan isian. Cermin pesan server. */

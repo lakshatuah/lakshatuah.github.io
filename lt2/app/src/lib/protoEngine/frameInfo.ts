@@ -101,7 +101,11 @@ export const formatPrizeLines = (prizes: Prize[]): string[] => {
  * valuesOf mesin lama sudah berawalan, dari pendaftaran mentah belum. */
 const stripLabel = (value: string, label: string): string => {
   const t = value.trim()
-  return t.startsWith(label) ? t.slice(label.length).trim() : t
+  if (t.startsWith(label)) return t.slice(label.length).trim()
+  // Usia manual berlabel rapat "Usia: 1 tahun 3 bulan" (tanpa spasi
+  // sebelum titik dua) — lepas juga supaya biodata tidak dobel label.
+  const tight = label.replace(' : ', ': ')
+  return t.startsWith(tight) ? t.slice(tight.length).trim() : t
 }
 
 /** Rakit FrameInfo dari data asli event/pendaftaran (tanpa hardcode). */
