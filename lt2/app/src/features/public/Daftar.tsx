@@ -1485,14 +1485,17 @@ export function Daftar() {
         </div>
       </Modal>
 
+      {/* Paket detail dibaca ulang dari state live; promo paket dihitung
+          modal sendiri, promoPrice di sini hanya Special Offer. */}
       <PackageDetailModal
-        pkg={detailPkg}
-        promoPrice={detailPkg ? Math.min(packagePromoOf(detailPkg).promoLive ? packagePromoOf(detailPkg).effectivePrice : detailPkg.price, !(detailPkg.id === packageId && !promoOn) ? (activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice ?? detailPkg.price) : detailPkg.price) : undefined}
-        promoTitle={detailPkg && packagePromoOf(detailPkg).promoLive ? 'PROMO' : detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
+        pkg={detailPkg ? event.packages.find((p) => p.id === detailPkg.id) ?? detailPkg : null}
+        promoPrice={detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice : undefined}
+        promoTitle={detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
         open={!!detailPkg}
         onClose={() => setDetailPkg(null)}
         giveawayActive={event.isGiveawayActive}
         prizes={mainPrizes(event.id, state.prizes)}
+        enabledCategories={enabledCategories}
         paymentSummary={paymentSummary}
         selected={detailPkg?.id === packageId}
         onSelect={(p) => { setPackageId(p.id); setDetailPkg(null) }}

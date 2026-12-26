@@ -47,24 +47,34 @@ export function ManualAgeFields({
   const shownError = liveMessage || error || ''
 
   return (
-    <div>
-      <p className="label mb-1.5">Usia {allowEmpty ? '(boleh kosong)' : '*'}</p>
-      <div className="flex items-center gap-1.5">
-        <input
-          type="number" inputMode="numeric" min={0} aria-label="Usia tahun"
-          className="input min-w-0 flex-1 px-2 text-center"
-          value={ageYears} placeholder="0"
-          onChange={(e) => onAgeYears(onlyDigits(e.target.value))}
-        />
-        <span className="shrink-0 text-xs font-semibold text-slate-600">tahun</span>
-        <input
-          type="number" inputMode="numeric" min={0} max={11} aria-label="Usia bulan"
-          aria-invalid={monthsTooBig || undefined}
-          className={`input min-w-0 flex-1 px-2 text-center ${monthsTooBig ? 'border-rose-400 ring-2 ring-rose-100' : ''}`}
-          value={ageMonths} placeholder="0"
-          onChange={(e) => onAgeMonths(onlyDigits(e.target.value))}
-        />
-        <span className="shrink-0 text-xs font-semibold text-slate-600">bulan</span>
+    <div className="min-w-0">
+      <p className="label mb-1.5">Usia anak {allowEmpty ? '(boleh kosong)' : '*'}</p>
+      {/* Dua sel sama lebar memenuhi kolomnya; satuan di bawah kotak.
+          Susunan lama [kotak] tahun [kotak] bulan dalam setengah kolom
+          grid menyisakan kotak ±35px di HP — angka terpotong/tidak
+          kelihatan (screenshot 2026-12-26). type="text" + inputMode
+          numeric: keyboard angka tetap muncul, tanpa spinner bawaan
+          type="number" yang ikut memakan lebar kotak sempit. */}
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block min-w-0">
+          <input
+            type="text" inputMode="numeric" pattern="[0-9]*" aria-label="Usia tahun"
+            className="input w-full min-w-0 px-1 py-2 text-center text-base font-bold"
+            value={ageYears} placeholder="0"
+            onChange={(e) => onAgeYears(onlyDigits(e.target.value))}
+          />
+          <span className="mt-0.5 block text-center text-[11px] font-semibold text-slate-600">tahun</span>
+        </label>
+        <label className="block min-w-0">
+          <input
+            type="text" inputMode="numeric" pattern="[0-9]*" aria-label="Usia bulan"
+            aria-invalid={monthsTooBig || undefined}
+            className={`input w-full min-w-0 px-1 py-2 text-center text-base font-bold ${monthsTooBig ? 'border-rose-400 ring-2 ring-rose-100' : ''}`}
+            value={ageMonths} placeholder="0"
+            onChange={(e) => onAgeMonths(onlyDigits(e.target.value))}
+          />
+          <span className="mt-0.5 block text-center text-[11px] font-semibold text-slate-600">bulan</span>
+        </label>
       </div>
       {age && age.eligible && (
         <p className="mt-1.5 text-[11px] font-bold text-brand-800" role="status">

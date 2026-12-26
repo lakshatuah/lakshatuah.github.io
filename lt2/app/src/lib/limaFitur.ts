@@ -92,17 +92,72 @@ export interface PackagePromoView {
   effectivePrice: number
   promoPrice: number | null
   promoRemainingQuota: number | null
+  promoStartsAt: string
+  promoEndsAt: string
+  promoQuota: number
 }
 
-export const packagePromoOf = (pkg: EventPackage): PackagePromoView => {
-  const normalPrice = pkg.normalPrice ?? pkg.price
-  const promoLive = pkg.promoLive === true && pkg.effectivePrice != null && pkg.effectivePrice < normalPrice
+/**
+ * Satu-satunya pembaca promo paket untuk semua permukaan (kartu Beranda,
+ * langkah Paket, Detail Paket, Daftar Manual, upgrade).
+ *
+ * Hitungan server (`promoLive` + `effectivePrice`) didahulukan. Bila
+ * hitungan itu absen/basi di objek paket yang sampai ke klien (mis.
+ * salinan cache lama atau baris yang hanya membawa field tersimpan
+ * `promoPrice`/periode/kuota — screenshot HP 2026-12-26: Detail Paket
+ * menampilkan harga normal padahal promo sedang hidup), status hidup
+ * diturunkan dari field tersimpan dengan aturan yang sama seperti
+ * server: promo aktif, harga promo di bawah harga normal, sekarang di
+ * dalam [promoStartsAt, promoEndsAt), dan kuota (bila ada) belum habis.
+ * Kuota habis terbaca dari `promoRemainingQuota` 0 atau
+ * `promoClaimedCount` mencapai `promoQuota` — promo yang habis tidak
+ * pernah dihidupkan lagi oleh penurunan ini.
+ */
+export const packagePromoOf = (pkg: EventPackage, now: Date = new Date()): PackagePromoView => {
+  const normalPrice = pkg.normalPrice != null && pkg.normalPrice > 0 ? pkg.normalPrice : pkg.price
+  const promoPrice = pkg.promoPrice != null && Number.isFinite(pkg.promoPrice) && pkg.promoPrice >= 0
+    ? pkg.promoPrice
+    : null
+  const promoQuota = Math.max(0, Math.floor(pkg.promoQuota ?? 0))
+  const claimed = Math.max(0, Math.floor(pkg.promoClaimedCount ?? 0))
+  const promoRemainingQuota = pkg.promoRemainingQuota != null
+    ? Math.max(0, Math.floor(pkg.promoRemainingQuota))
+    : promoQuota > 0
+      ? Math.max(0, promoQuota - claimed)
+      : null
+  const startsAt = pkg.promoStartsAt?.trim() ?? ''
+  const endsAt = pkg.promoEndsAt?.trim() ?? ''
+  const startsMs = startsAt ? Date.parse(startsAt) : Number.NaN
+  const endsMs = endsAt ? Date.parse(endsAt) : Number.NaN
+  const inPeriod = (Number.isNaN(startsMs) || now.getTime() >= startsMs)
+    && (Number.isNaN(endsMs) || now.getTime() < endsMs)
+  const quotaLeft = promoRemainingQuota == null || promoRemainingQuota > 0
+  const serverEffective = pkg.effectivePrice != null && Number.isFinite(pkg.effectivePrice)
+    && pkg.effectivePrice >= 0 && pkg.effectivePrice < normalPrice
+    // effectivePrice 0 padahal promoPrice > 0 = field kosong yang terkonversi
+    // jadi 0 di pemetaan, bukan promo gratis — pakai promoPrice.
+    && !(pkg.effectivePrice === 0 && promoPrice != null && promoPrice > 0)
+    ? pkg.effectivePrice
+    : null
+  // `promoLive: false` dari server yang konsisten (periode lewat, kuota
+  // habis, promo dimatikan, harga promo tidak di bawah normal) selalu
+  // membuat penurunan ini false juga; yang dihidupkan hanya objek basi
+  // yang field tersimpannya sudah menunjukkan promo hidup.
+  const promoLive = pkg.promoActive !== false && inPeriod && quotaLeft
+    && ((promoPrice != null && promoPrice < normalPrice)
+      || (pkg.promoLive === true && serverEffective != null))
+  const effectivePrice = promoLive
+    ? (serverEffective ?? promoPrice ?? normalPrice)
+    : normalPrice
   return {
     promoLive,
     normalPrice,
-    effectivePrice: promoLive ? (pkg.effectivePrice as number) : pkg.price,
-    promoPrice: pkg.promoPrice ?? null,
-    promoRemainingQuota: pkg.promoRemainingQuota ?? null,
+    effectivePrice,
+    promoPrice,
+    promoRemainingQuota,
+    promoStartsAt: startsAt,
+    promoEndsAt: endsAt,
+    promoQuota,
   }
 }
 

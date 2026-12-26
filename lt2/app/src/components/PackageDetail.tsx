@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { BadgeCheck, Check, Sparkles, Trophy } from 'lucide-react'
 import { Button, Modal } from './ui'
-import { certificateLabel, OFFICIAL_IG, prizeDetailLine, prizeGiftLabel, rupiah } from '../lib/utils'
+import { categoryLabel, formatDateTimeWib, OFFICIAL_IG, prizeCategories, prizeDetailLine, prizeDisplayTitle, prizePublicLabel, prizeSlotCount, rupiah } from '../lib/utils'
+import { packagePromoOf } from '../lib/limaFitur'
 import { packageIconFor } from '../lib/packageIcons'
-import type { EventPackage, Prize } from '../types'
+import type { Category, EventPackage, Prize } from '../types'
 
 export const packageTrophyLabel = (t?: string) =>
   t ? `Piala ${t.replace('_LEGS', ' Kaki').replace('1_LEG', '1 Kaki')}` : ''
@@ -24,9 +25,15 @@ export const pricePerPhoto = (p: EventPackage, effectivePrice: number = p.price)
   p.photoQuota > 0 ? Math.round(effectivePrice / p.photoQuota) : effectivePrice
 
 /** Keuntungan paket: baris benefit yang ditulis Owner untuk paket ini,
- *  lalu keuntungan baku yang berlaku umum untuk semua paket. */
+ *  lalu keuntungan baku yang berlaku umum untuk semua paket. Benefit
+ *  tersimpan bisa datang sebagai satu teks berpipa/baris baru
+ *  ("3 foto peserta|Dinilai juri|E-sertifikat") — selalu dipecah jadi
+ *  poin sendiri, tidak pernah tampil mentah dengan pipa. */
 export function packageBenefits(p: EventPackage, giveawayActive = false): string[] {
-  const list = [...(p.benefits ?? [])]
+  const list = (p.benefits ?? [])
+    .flatMap((b) => String(b).split(/[|\n]/))
+    .map((b) => b.trim())
+    .filter(Boolean)
   list.push(
     `Maksimal ${p.photoQuota} foto untuk 1 nomor peserta — semua foto yang diunggah dinilai juri`,
     'Sepasang anak kembar boleh didaftar sebagai satu entri dengan paket ini — satu nomor peserta untuk berdua, harga tetap satu paket (bukan per anak)',
@@ -45,7 +52,7 @@ export function packageBenefits(p: EventPackage, giveawayActive = false): string
   if (/free ongkir/i.test(p.packageName) && !list.some((b) => /free ongkir/i.test(b))) {
     list.push('Gratis ongkos kirim piala untuk wilayah Pulau Jawa')
   }
-  return list
+  return [...new Set(list)]
 }
 
 export interface PackageGroup { label: string; items: EventPackage[]; gold: boolean; hint: string }
@@ -79,10 +86,12 @@ export function groupPackages(pkgs: EventPackage[]): PackageGroup[] {
   }))
 }
 
-/** Id paket aktif dengan harga per foto termurah — lencana "Paling hemat per foto". */
+/** Id paket aktif dengan harga per foto termurah (harga promo bila hidup)
+ *  — lencana "Paling hemat per foto". */
 export function cheapestPackageId(pkgs: EventPackage[]): number | null {
   if (pkgs.length === 0) return null
-  return pkgs.reduce((best, p) => (pricePerPhoto(p) < pricePerPhoto(best) ? p : best), pkgs[0] as EventPackage).id
+  const perPhoto = (p: EventPackage) => pricePerPhoto(p, packagePromoOf(p).effectivePrice)
+  return pkgs.reduce((best, p) => (perPhoto(p) < perPhoto(best) ? p : best), pkgs[0] as EventPackage).id
 }
 
 /**
@@ -101,27 +110,49 @@ export function PackageDetailModal({
   onSelect,
   promoPrice,
   promoTitle,
+  enabledCategories,
 }: {
   pkg: EventPackage | null
   open: boolean
   onClose: () => void
   giveawayActive?: boolean
-  /** Hadiah utama event (dari Daftar Hadiah Owner) — tampil di popup ini. */
+  /** Hadiah utama event aktif (mainPrizes dari state.prizes — sumber yang
+   *  sama dengan tab Hadiah Beranda) — tampil di popup ini. */
   prizes?: Prize[]
+  /** Kategori yang dibuka event aktif — untuk label kategori/slot hadiah
+   *  yang sama seperti tab Hadiah. */
+  enabledCategories?: readonly Category[]
   /** Metode pembayaran aktif milik Owner (label digabung); kosong = belum diatur Owner. */
   paymentSummary?: string
   selected?: boolean
   onSelect?: (p: EventPackage) => void
-  /** Harga promo aktif untuk paket ini (Special Offer) — bila lebih
-   *  murah dari harga normal, inilah harga yang ditampilkan & dibagi
-   *  per foto, sama seperti kartu Beranda/Daftar. */
+  /** Harga Special Offer aktif untuk paket ini (di luar promo paket).
+   *  Promo paket sendiri dibaca modal ini langsung dari `pkg` lewat
+   *  packagePromoOf — pemanggil tidak perlu (dan tidak boleh) menghitung
+   *  ulang, supaya Detail Paket tidak pernah beda dari kartu. Harga
+   *  tampil = yang termurah di antara keduanya, sama seperti kartu. */
   promoPrice?: number
   promoTitle?: string
 }) {
   if (!pkg) return null
   const Icon = packageIconFor(pkg)
-  const hasPromo = promoPrice != null && promoPrice < pkg.price
-  const effectivePrice = hasPromo ? promoPrice : pkg.price
+  const pkgPromo = packagePromoOf(pkg)
+  const normalPrice = pkgPromo.normalPrice
+  const offerPrice = promoPrice != null && promoPrice < normalPrice ? promoPrice : null
+  const packagePromoWins = pkgPromo.promoLive && (offerPrice == null || pkgPromo.effectivePrice <= offerPrice)
+  const effectivePrice = Math.min(
+    pkgPromo.promoLive ? pkgPromo.effectivePrice : normalPrice,
+    offerPrice ?? normalPrice,
+  )
+  const hasPromo = effectivePrice < normalPrice
+  const promoPeriod = packagePromoWins
+    ? [
+        pkgPromo.promoStartsAt ? `mulai ${formatDateTimeWib(pkgPromo.promoStartsAt)}` : '',
+        pkgPromo.promoEndsAt ? `berakhir ${formatDateTimeWib(pkgPromo.promoEndsAt)}` : '',
+        pkgPromo.promoRemainingQuota != null ? `sisa kuota promo ${pkgPromo.promoRemainingQuota}` : '',
+      ].filter(Boolean).join(' · ')
+    : ''
+  const mainPrizeList = (prizes ?? []).filter((p) => p.awardGroup === 'MAIN_CATEGORY')
   const facts: { label: string; value: ReactNode }[] = [
     { label: 'Kelompok', value: pkg.groupLabel },
     { label: 'Jumlah foto', value: `Maksimal ${pkg.photoQuota} foto` },
@@ -163,10 +194,13 @@ export function PackageDetailModal({
           )}
           <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-dashed border-slate-900/10 pt-3">
             <p className="font-display text-[28px] font-extrabold leading-none text-brand-700">{rupiah(effectivePrice)}</p>
-            {hasPromo && <p className="text-sm font-medium text-slate-400 line-through">{rupiah(pkg.price)}</p>}
-            {hasPromo && <span className="rounded-full bg-gold-400 px-2 py-0.5 text-[10px] font-extrabold text-brand-900">Promo{promoTitle ? ` ${promoTitle}` : ''}</span>}
+            {hasPromo && <p className="text-sm font-medium text-slate-400 line-through">{rupiah(normalPrice)}</p>}
+            {hasPromo && <span className="rounded-full bg-gold-400 px-2 py-0.5 text-[10px] font-extrabold text-brand-900">{packagePromoWins ? 'PROMO' : `PROMO${promoTitle ? ` ${promoTitle}` : ''}`}</span>}
             <p className="text-xs font-medium text-slate-500">setara {rupiah(pricePerPhoto(pkg, effectivePrice))} per foto</p>
           </div>
+          {hasPromo && promoPeriod && (
+            <p className="mt-1.5 text-[11px] font-semibold text-brand-800">{promoPeriod}</p>
+          )}
         </div>
 
         {/* Fakta paket: satu baris penuh per fakta, label kiri nilai kanan,
@@ -194,17 +228,24 @@ export function PackageDetailModal({
           </ul>
         </div>
 
-        {prizes && prizes.length > 0 && (
+        {mainPrizeList.length > 0 && (
           <div>
             <p className="mb-2 text-sm font-bold text-slate-900">Hadiah yang diperebutkan</p>
+            {/* Baris yang sama seperti tab Hadiah Beranda: judul tampil
+                (pembeda kategori bila nama kembar), rincian hadiah,
+                kategori + jumlah slot, dan label publik (termasuk
+                "Rp… atau Piala…" untuk hadiah bisa-ditukar) — bukan
+                judul mentah + tunai saja yang terbaca beda dari Hadiah. */}
             <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)]">
-              {prizes.map((p) => (
+              {mainPrizeList.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 bg-white px-3 py-2 text-[13px]">
                   <span className="min-w-0">
-                    <span className="block truncate font-bold text-slate-900">{p.title}</span>
-                    <span className="block truncate text-[11px] text-slate-500">{[p.trophyText?.trim(), prizeDetailLine(p)].filter((x, i, arr) => !!x && arr.indexOf(x) === i && !(x && prizeDetailLine(p).includes(x) && x !== prizeDetailLine(p))).join(' · ')}</span>
+                    <span className="block break-words font-bold leading-snug text-slate-900">{prizeDisplayTitle(p, mainPrizeList, enabledCategories)}</span>
+                    <span className="block break-words text-[11px] leading-relaxed text-slate-500">
+                      {[prizeDetailLine(p), prizeCategories(p, enabledCategories).map(categoryLabel).join(' + ') || 'Semua kategori', `${prizeSlotCount(p, enabledCategories)} slot`].filter(Boolean).join(' · ')}
+                    </span>
                   </span>
-                  <span className="shrink-0 font-display text-sm font-extrabold text-brand-700">{p.cashAmount > 0 ? rupiah(p.cashAmount) : (prizeGiftLabel(p) || certificateLabel(p.certificate))}</span>
+                  <span className="shrink-0 text-right font-display text-sm font-extrabold text-brand-700">{prizePublicLabel(p, enabledCategories)}</span>
                 </li>
               ))}
             </ul>

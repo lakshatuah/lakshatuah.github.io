@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122605
+export const WEBAPP_REVISION = 2026122606
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-detail-paket-promo-usia",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Detail Paket menampilkan promo dan hadiah event yang benar, kotak usia manual terbaca jelas",
+    "items": [
+      "Kotak usia tahun dan bulan (form daftar peserta, claim Golden Ticket, dan Daftar Manual Admin) kini dua kotak sama lebar dengan satuan di bawahnya: angka yang diketik tampil utuh di tengah kotak dan tidak terpotong lagi di layar HP.",
+      "Detail Paket saat promo paket hidup kini menampilkan harga promo besar, harga normal dicoret, label PROMO, periode dan sisa kuota promo bila diatur, serta setara per foto dari harga promo — sama di langkah Paket, halaman Paket, dan Beranda. Nilai harga dan promo yang diatur Owner tidak berubah.",
+      "Bagian Hadiah yang diperebutkan di Detail Paket membaca daftar hadiah event aktif yang sama dengan tab Hadiah Beranda, lengkap dengan kategori dan jumlah slot tiap predikat.",
+      "Manfaat paket yang tersimpan sebagai teks berpipa kini tampil sebagai poin-poin rapi tanpa tanda pipa."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-usia-manual",
     "date": "2026-12-26",

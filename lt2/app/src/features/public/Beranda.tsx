@@ -943,15 +943,19 @@ export function Beranda() {
         <Link to="/public/syarat" className="font-semibold text-brand-600 underline">Syarat &amp; Ketentuan</Link>
       </p>
 
+      {/* Paket detail selalu dibaca ulang dari state live (bukan salinan
+          saat tombol diketuk) supaya promo/hadiah yang berubah sesudah
+          hidrasi latar langsung terbaca di modal. */}
       <PackageDetailModal
-        pkg={detailPkg}
-        promoPrice={isOpen && detailPkg ? Math.min(packagePromoOf(detailPkg).promoLive ? packagePromoOf(detailPkg).effectivePrice : detailPkg.price, activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice ?? detailPkg.price) : undefined}
-        promoTitle={isOpen && detailPkg && packagePromoOf(detailPkg).promoLive ? 'PROMO' : isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
+        pkg={detailPkg ? event.packages.find((p) => p.id === detailPkg.id) ?? detailPkg : null}
+        promoPrice={isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice : undefined}
+        promoTitle={isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
         open={!!detailPkg}
         onClose={() => setDetailPkg(null)}
         onSelect={isOpen ? (p) => { setDetailPkg(null); navigate(`/public/daftar?paket=${p.id}`) } : undefined}
         giveawayActive={event.isGiveawayActive}
         prizes={prizes}
+        enabledCategories={activeCategories}
         paymentSummary={
           state.paymentMethods.some((m) => m.eventId === event.id && m.isActive)
             ? state.paymentMethods.filter((m) => m.eventId === event.id && m.isActive).map((m) => m.label).join(' · ')

@@ -44,8 +44,13 @@ const toBool = (v: unknown, fallback = false): boolean => {
   if (v === '' || v === null || v === undefined) return fallback
   return v === true || v === 'TRUE' || v === 'true' || v === 1 || v === '1'
 }
+/** Daftar teks server: bisa satu teks "a|b|c" atau array yang tiap
+ *  entrinya masih berpipa — keduanya dipecah sampai poin bersih. */
 const splitList = (v: unknown): string[] =>
-  toStr(v).split(/[|,]/).map((s) => s.trim()).filter(Boolean)
+  (Array.isArray(v) ? v.map((x) => toStr(x)) : [toStr(v)])
+    .flatMap((s) => s.split(/[|,\n]/))
+    .map((s) => s.trim())
+    .filter(Boolean)
 const optStr = (v: unknown): string | undefined => {
   const s = toStr(v).trim()
   return s ? s : undefined

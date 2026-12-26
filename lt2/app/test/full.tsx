@@ -19,6 +19,8 @@ import { PRIVACY_SECTIONS, TERMS_SECTIONS, LEGAL_CONTACT_WA } from '../src/lib/l
 import { Privasi, Syarat } from '../src/features/public/Legal'
 import { Tentang } from '../src/features/public/Tentang'
 import { ChangelogCard } from '../src/components/ChangelogCard'
+import { PackageDetailModal, packageBenefits } from '../src/components/PackageDetail'
+import { ManualAgeFields } from '../src/components/ManualAgeFields'
 import { judgingPhotoState, judgingRoundPool, judgingAdvancedCount, judgingNeedsSoftLimitWarning, judgingCurrentRound, judgingCandidates, judgingFocusQueue, judgingFocusNext, judgingFocusSkip, judgingFocusProgress, judgingSwipeDecision, judgingGridFilter, judgingParticipantPhotoInfo, judgingUndoPush, judgingUndoPop, judgingEmptyPredicateSlots, judgingCategories } from '../src/lib/judging'
 import type { JudgingMark } from '../src/types'
 import type { SpecialOffer } from '../src/types'
@@ -8976,7 +8978,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v152'), 'CACHE sw.js belum naik ke v152')
+  assert.ok(sw.includes('laksha-tuah-v153'), 'CACHE sw.js belum naik ke v153')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -8995,7 +8997,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v152')
+  assert.equal(APP_VERSION, 'v153')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11652,7 +11654,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v152'), 'CACHE sw.js belum naik ke v152')
+  assert.ok(sw.includes('laksha-tuah-v153'), 'CACHE sw.js belum naik ke v153')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13321,11 +13323,12 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.equal(frameShareFileName('Anak Uji', 'FREE'), 'frame-anak-uji-FREE.png')
   assert.ok(frameShareText({ childName: 'Anak Uji', eventNumber: 5, label: 'FREE' }).includes('(FREE)'))
   const pkg = { id: 1, packageName: 'Reguler 3 Foto', price: 20000, normalPrice: 20000, effectivePrice: 15000, promoLive: true, promoPrice: 15000, promoRemainingQuota: 2 } as never
-  assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2 })
+  assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122605)
-  assert.ok(CHANGELOG[0].items.join(' ').includes('Golden Ticket'))
+  assert.equal(WEBAPP_REVISION, 2026122606)
+  assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
+  assert.ok(CHANGELOG[0].items.join(' ').includes('Detail Paket'))
   const state = createSeedState()
   const ev = state.events[0]
   ev.texts = { caption_peserta: 'Caption aktif {nama} {nomor} {kategori}' }
@@ -13454,4 +13457,74 @@ test('usia manual: klasifikasi batas event sama DOB, validasi, frame, admin, dat
   assert.ok(status.includes('manualAgeTextOf(r)'), 'cek status harus tampil usia manual')
   const gasMap = readFileSync('src/lib/gasMap.ts', 'utf8')
   assert.ok(gasMap.includes("ageYears: reg.ageYears, ageMonths: reg.ageMonths, categorySource: 'MANUAL'"), 'payload server usia manual salah')
+})
+
+test('detail paket promo + hadiah event + usia manual terbaca (screenshot HP 2026-12-26)', () => {
+  const now = new Date('2026-12-26T12:00:00.000Z')
+  const basePkg = {
+    id: 501, eventId: 5, packageCode: 'REG_3', packageName: 'Reguler 3 Foto', photoQuota: 3,
+    price: 30000, includesTrophy: false, groupLabel: 'Reguler',
+    benefits: ['3 foto peserta|Dinilai juri|E-sertifikat'],
+    isActive: true, sortOrder: 2, isFeatured: true, usageCount: 0,
+  }
+  // Objek basi: hanya field tersimpan promo, tanpa hitungan server
+  // promoLive/effectivePrice — promo tetap harus terbaca hidup.
+  const stale = { ...basePkg, promoPrice: 20000, promoActive: true, promoQuota: 5, promoClaimedCount: 2, promoEndsAt: '2026-12-31T16:59:00.000Z' } as never
+  const view = packagePromoOf(stale, now)
+  assert.equal(view.promoLive, true)
+  assert.equal(view.normalPrice, 30000)
+  assert.equal(view.effectivePrice, 20000)
+  assert.equal(view.promoRemainingQuota, 3)
+  // Kuota habis / periode lewat / promo dimatikan: tidak dihidupkan lagi.
+  assert.equal(packagePromoOf({ ...basePkg, promoPrice: 20000, promoQuota: 2, promoClaimedCount: 2 } as never, now).promoLive, false)
+  assert.equal(packagePromoOf({ ...basePkg, promoPrice: 20000, promoEndsAt: '2026-12-20T00:00:00.000Z' } as never, now).promoLive, false)
+  assert.equal(packagePromoOf({ ...basePkg, promoPrice: 20000, promoActive: false } as never, now).promoLive, false)
+  assert.equal(packagePromoOf({ ...basePkg, promoPrice: 30000 } as never, now).promoLive, false)
+  // Manfaat berpipa dipecah jadi poin, tanpa pipa mentah.
+  const benefits = packageBenefits(basePkg as never)
+  assert.deepEqual(benefits.slice(0, 3), ['3 foto peserta', 'Dinilai juri', 'E-sertifikat'])
+  assert.equal(benefits.some((b) => b.includes('|')), false)
+  // Render modal: harga promo besar + normal coret + PROMO + kuota +
+  // per foto dari harga promo; hadiah = daftar event aktif (kategori/slot,
+  // label tukar), giveaway tidak ikut.
+  const prizes = [
+    { id: 1, eventId: 5, title: 'Best of the Best', cashAmount: 200000, trophyText: 'Piala 4 Kaki', prizeType: 'UANG_TUNAI', certificate: 'PIAGAM', categoryScope: 'ALL', awardGroup: 'MAIN_CATEGORY', sortOrder: 1, usageCount: 0, linkedCostCount: 0, linkedCostTotal: 0 },
+    { id: 2, eventId: 5, title: 'Juara Harapan', cashAmount: 75000, swapTrophyText: 'Piala 1 Kaki', prizeType: 'UANG_TUNAI', certificate: 'E_PIAGAM', categoryScope: 'KIDS', awardGroup: 'MAIN_CATEGORY', sortOrder: 2, usageCount: 0, linkedCostCount: 0, linkedCostTotal: 0 },
+    { id: 3, eventId: 5, title: 'Giveaway Piala Marmer', cashAmount: 0, trophyText: 'Piala Marmer', prizeType: 'PIALA', certificate: 'NONE', categoryScope: 'ALL', awardGroup: 'GIVEAWAY_LUCKY', sortOrder: 3, usageCount: 0, linkedCostCount: 0, linkedCostTotal: 0 },
+  ] as never
+  let renderer: TestRenderer.ReactTestRenderer | undefined
+  act(() => {
+    renderer = TestRenderer.create(
+      <PackageDetailModal pkg={stale} open onClose={() => {}} prizes={prizes} enabledCategories={['BABY', 'KIDS']} paymentSummary="QRIS Laksha Tuah" />,
+    )
+  })
+  // Modal memakai portal ke document.body: toJSON test-renderer tidak
+  // memuat isi portal, jadi kumpulkan teks dari pohon instance.
+  const texts: string[] = []
+  const walk = (node: { children?: unknown[] }) => {
+    for (const child of node.children ?? []) {
+      if (typeof child === 'string') texts.push(child)
+      else walk(child as { children?: unknown[] })
+    }
+  }
+  if (renderer) walk(renderer.root as never)
+  const classNames = renderer?.root.findAll((n) => typeof n.props?.className === 'string').map((n) => n.props.className as string) ?? []
+  const text = [...texts, ...classNames].join(' ')
+  for (const label of ['Rp 20.000', 'Rp 30.000', 'PROMO', 'sisa kuota promo 3', 'setara', 'Rp 6.667', 'per foto', 'Best of the Best', 'Baby + Kids', '2 slot', 'Juara Harapan', 'Kids', '1 slot', 'atau Piala 1 Kaki', '3 foto peserta', 'Dinilai juri']) {
+    assert.ok(text.includes(label), `Detail Paket tidak memuat "${label}"`)
+  }
+  assert.equal(text.includes('Giveaway Piala Marmer'), false, 'giveaway tidak boleh masuk hadiah utama Detail Paket')
+  assert.equal(text.includes('3 foto peserta|'), false, 'manfaat berpipa mentah masih tampil')
+  assert.ok(text.includes('line-through'), 'harga normal harus dicoret')
+  act(() => { renderer?.unmount() })
+  // Kotak usia manual: dua sel sama lebar, angka rata tengah, keyboard
+  // angka, placeholder 0, satuan di bawah kotak.
+  const ageHtml = renderToString(
+    <ManualAgeFields ageYears="6" ageMonths="3" onAgeYears={() => {}} onAgeMonths={() => {}}
+      enabledCategories={['BABY', 'KIDS']} onBackToBirthDate={() => {}} />,
+  )
+  for (const label of ['Usia anak', 'aria-label="Usia tahun"', 'aria-label="Usia bulan"', 'inputMode="numeric"', 'placeholder="0"', 'grid-cols-2', 'text-center', 'text-base', 'value="6"', 'value="3"', '>tahun<', '>bulan<', 'Masuk kategori:']) {
+    assert.ok(ageHtml.includes(label), `kotak usia manual tidak memuat ${label}`)
+  }
+  assert.equal(ageHtml.includes('type="number"'), false, 'spinner type=number memotong angka di kotak sempit')
 })
