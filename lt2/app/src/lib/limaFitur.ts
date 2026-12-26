@@ -1,0 +1,209 @@
+/** Lima fitur sinkron backend v91 (2026-12-26): Golden Ticket, promo
+ *  paket, Pusat Teks, kategori manual, daftar manual Admin.
+ *  Helper murni di sini supaya semua permukaan (publik/Admin/Owner,
+ *  frame, caption, WA) memakai label & token yang sama persis. */
+import type { Category, ContestEvent, EventPackage, Registration } from '../types'
+import { categoryLabel, normalizeWa, padNumber, rupiah } from './utils'
+
+export type EntryType = 'REGULAR' | 'GOLDEN'
+export type CategorySource = 'DOB' | 'MANUAL' | 'STAFF'
+export type PaymentStatus = 'PAID' | 'UNPAID' | 'FREE' | 'PENDING'
+
+export const isGolden = (r: Pick<Registration, 'entryType' | 'participantLabel'>): boolean =>
+  r.entryType === 'GOLDEN' || r.participantLabel === 'FREE'
+
+/** Label peserta: Golden selalu FREE tanpa nomor; Reguler #001 sesudah
+ *  bernomor, kosong sebelum. Tidak pernah mengarang nomor. */
+export const participantLabelOf = (
+  r: Pick<Registration, 'entryType' | 'participantLabel' | 'participantNumber'>,
+): string => {
+  if (isGolden(r)) return 'FREE'
+  if (r.participantLabel && r.participantLabel !== 'FREE') return r.participantLabel
+  return r.participantNumber ? `#${padNumber(r.participantNumber)}` : ''
+}
+
+/** Token nomor frame: FREE untuk Golden, #001 Reguler bernomor. */
+export const frameNomorOf = (r: Registration): string => participantLabelOf(r)
+
+export const frameCategoryTextOf = (
+  r: Pick<Registration, 'category' | 'categorySource' | 'frameCategoryText' | 'ageDisplay' | 'birthDate'>,
+): string => {
+  if (r.frameCategoryText) return r.frameCategoryText
+  return `Kategori: ${categoryLabel(r.category)}`
+}
+
+/** Kategori pilihan sendiri (manual/staf) atau tanpa usia: frame &
+ *  caption menampilkan "Kategori: X", bukan usia kosong. */
+export const isManualCategory = (
+  r: Pick<Registration, 'categorySource' | 'birthDate' | 'ageDisplay'>,
+): boolean => r.categorySource === 'MANUAL' || r.categorySource === 'STAFF' || (!r.birthDate && !r.ageDisplay)
+
+export const categorySourceLabel = (s?: string): string =>
+  s === 'MANUAL' ? 'Kategori pilihan sendiri' : s === 'STAFF' ? 'Kategori ditetapkan Admin' : 'Kategori dari tanggal lahir'
+
+export const paymentStatusLabel = (r: Pick<Registration, 'paymentStatus' | 'entryType' | 'participantLabel'>): string => {
+  if (isGolden(r) || r.paymentStatus === 'FREE') return 'FREE · Gratis'
+  if (r.paymentStatus === 'UNPAID') return 'Belum bayar'
+  if (r.paymentStatus === 'PENDING') return 'Menunggu verifikasi'
+  return 'Lunas'
+}
+
+// --- Promo paket -----------------------------------------------------------
+export interface PackagePromoView {
+  promoLive: boolean
+  normalPrice: number
+  effectivePrice: number
+  promoPrice: number | null
+  promoRemainingQuota: number | null
+}
+
+export const packagePromoOf = (pkg: EventPackage): PackagePromoView => {
+  const normalPrice = pkg.normalPrice ?? pkg.price
+  const promoLive = pkg.promoLive === true && pkg.effectivePrice != null && pkg.effectivePrice < normalPrice
+  return {
+    promoLive,
+    normalPrice,
+    effectivePrice: promoLive ? (pkg.effectivePrice as number) : pkg.price,
+    promoPrice: pkg.promoPrice ?? null,
+    promoRemainingQuota: pkg.promoRemainingQuota ?? null,
+  }
+}
+
+/** Harga tampil paket sesudah promo paket (belum kupon/Special Offer). */
+export const packageEffectivePrice = (pkg: EventPackage): number => packagePromoOf(pkg).effectivePrice
+
+// --- Pusat Teks ------------------------------------------------------------
+export const EVENT_TEXT_KEYS = [
+  'caption_peserta', 'caption_pemenang', 'caption_promo',
+  'wa_diterima', 'wa_pengingat_belum_bayar', 'wa_frame_posting',
+  'wa_pemenang', 'wa_pengiriman_hadiah',
+  'dm_rekrut', 'dm_kirim_golden', 'pengumuman', 'syarat_singkat', 'bagikan_link',
+] as const
+export type EventTextKey = (typeof EVENT_TEXT_KEYS)[number]
+
+export const EVENT_TEXT_LABELS: Record<EventTextKey, string> = {
+  caption_peserta: 'Caption IG peserta',
+  caption_pemenang: 'Caption IG pemenang',
+  caption_promo: 'Caption IG promo',
+  wa_diterima: 'WA pendaftaran diterima',
+  wa_pengingat_belum_bayar: 'WA pengingat belum bayar',
+  wa_frame_posting: 'WA frame sudah diposting',
+  wa_pemenang: 'WA ucapan pemenang',
+  wa_pengiriman_hadiah: 'WA pengiriman hadiah',
+  dm_rekrut: 'DM rekrut peserta',
+  dm_kirim_golden: 'DM kirim Golden Ticket',
+  pengumuman: 'Pengumuman',
+  syarat_singkat: 'Syarat singkat',
+  bagikan_link: 'Bagikan link',
+}
+
+export const EVENT_TEXT_TOKENS = [
+  '{nama}', '{nomor}', '{kategori}', '{tema}', '{event}', '{usia}', '{domisili}', '{ig}',
+  '{kode}', '{paket}', '{jumlah}', '{predikat}', '{resi}', '{link}',
+] as const
+
+export interface TextTokenValues {
+  nama?: string; nomor?: string; kategori?: string; tema?: string; event?: string
+  usia?: string; domisili?: string; ig?: string; kode?: string; paket?: string
+  jumlah?: string; predikat?: string; resi?: string; link?: string
+}
+
+/** Ganti token; token tanpa nilai dibuang (tidak tampil mentah).
+ *  Baris yang jadi kosong sesudah pembuangan ikut dibuang. */
+export const renderEventText = (body: string, values: TextTokenValues): string => {
+  const out: string[] = []
+  for (const rawLine of String(body ?? '').split('\n')) {
+    const replaced = rawLine.replace(/\{(\w+)\}/g, (_m, key: string) => {
+      const v = (values as Record<string, string | undefined>)[key]
+      return v == null ? '' : String(v)
+    }).replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trimEnd()
+    if (replaced.trim() !== '') out.push(replaced)
+    else if (rawLine.trim() === '' && out.length > 0 && out[out.length - 1] !== '') out.push('')
+    // Baris yang kosong karena token tanpa nilai dibuang seluruhnya.
+  }
+  return out.join('\n').trim()
+}
+
+export const tokenValuesForRegistration = (
+  reg: Registration,
+  event: ContestEvent,
+  extra: Partial<TextTokenValues> = {},
+): TextTokenValues => ({
+  nama: reg.childFullName,
+  nomor: participantLabelOf(reg),
+  kategori: categoryLabel(reg.category),
+  tema: event.theme,
+  event: `Event Ke-${event.eventNumber}`,
+  usia: reg.ageDisplay || '',
+  domisili: reg.domicile || '',
+  ig: reg.instagramHandle || '',
+  paket: reg.packageName || event.packages.find((p) => p.id === reg.packageId)?.packageName || '',
+  jumlah: reg.finalAmount != null ? rupiah(reg.finalAmount) : '',
+  link: 'https://lakshatuah.web.id/',
+  ...extra,
+})
+
+/** Teks aktif event (dari bootstrap eventDetails[].texts); kosong bila
+ *  backend lama / belum ada — pemanggil memakai teks baku lama. */
+export const activeEventText = (event: ContestEvent | undefined, key: EventTextKey): string =>
+  (event?.texts?.[key] ?? '').trim()
+
+export const renderActiveText = (
+  event: ContestEvent | undefined,
+  key: EventTextKey,
+  values: TextTokenValues,
+): string => {
+  const body = activeEventText(event, key)
+  return body ? renderEventText(body, values) : ''
+}
+
+/** Data contoh untuk preview Pusat Teks. */
+export const sampleTokenValues = (event?: ContestEvent): TextTokenValues => ({
+  nama: 'Ashila Contoh',
+  nomor: '#001',
+  kategori: 'Baby',
+  tema: event?.theme || 'Candid',
+  event: `Event Ke-${event?.eventNumber ?? 5}`,
+  usia: '1,5 tahun',
+  domisili: 'Temanggung',
+  ig: '@contoh.ig',
+  kode: 'GT-ABCD-2345',
+  paket: 'Reguler 3 Foto',
+  jumlah: rupiah(20000),
+  predikat: 'Best of the Best',
+  resi: 'RESI123456',
+  link: 'https://lakshatuah.web.id/',
+})
+
+// --- Golden Ticket ---------------------------------------------------------
+export interface GoldenTicket {
+  id: string
+  eventId: number
+  code: string
+  status: 'UNUSED' | 'USED' | 'EXPIRED' | string
+  statusLabel: string
+  expiresAt: string
+  effectiveExpiresAt: string
+  note: string
+  createdBy: string
+  createdAt: string
+  usedByRegistrationId: string
+  usedByName: string
+  usedAt: string
+}
+
+/** Link claim peserta: membuka form daftar dengan kode terisi. */
+export const goldenClaimLink = (code: string): string => {
+  const base = typeof window !== 'undefined' && window.location?.origin
+    ? `${window.location.origin}${window.location.pathname}`
+    : 'https://lakshatuah.web.id/'
+  return `${base}#/public/daftar?golden=${encodeURIComponent(code.trim().toUpperCase())}`
+}
+
+export const waLinkWithText = (whatsappNumber: string, text: string): string => {
+  const num = normalizeWa(whatsappNumber || '')
+  if (!num) return ''
+  return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
+}
+
+export const categoryOptionsLabel = (cats: Category[]): string => cats.map(categoryLabel).join(', ')

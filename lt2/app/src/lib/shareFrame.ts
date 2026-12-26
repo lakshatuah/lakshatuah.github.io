@@ -54,11 +54,11 @@ export const frameShareAvailability = (input: {
 }
 
 /** Teks ajakan siap bagikan/salin — nama event, IG resmi, tautan situs. */
-export const frameShareText = (input: { childName: string; eventNumber: number }): string =>
-  `Halo! ${input.childName} ikut Laksha Tuah Photo Contest Event Ke-${input.eventNumber} 📸 Dukung dengan like & komentar di Instagram @lakshaphotocontest ya! Mau ikut juga? Daftar di https://lakshatuah.github.io/`
+export const frameShareText = (input: { childName: string; eventNumber: number; label?: string }): string =>
+  `Halo! ${input.childName}${input.label ? ` (${input.label})` : ''} ikut Laksha Tuah Photo Contest Event Ke-${input.eventNumber} 📸 Dukung dengan like & komentar di Instagram @lakshaphotocontest ya! Mau ikut juga? Daftar di https://lakshatuah.github.io/`
 
-export const frameShareFileName = (childName: string, participantNumber?: number): string => {
+export const frameShareFileName = (childName: string, participantNumber?: number | string): string => {
   const slug = childName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'peserta'
-  const nomor = participantNumber ? `-${padNumber(participantNumber)}` : ''
+  const nomor = participantNumber === 'FREE' ? '-FREE' : participantNumber ? `-${padNumber(Number(participantNumber))}` : ''
   return `frame-${slug}${nomor}.png`
 }

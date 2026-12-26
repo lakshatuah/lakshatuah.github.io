@@ -523,8 +523,10 @@ export const paymentMethodLabelOf = (state: AppState, r: Registration): string =
  */
 export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
   const registrations = state.registrations.filter((r) => !eventId || r.eventId === eventId)
-  const counted = registrations.filter((r) => r.status !== 'REJECTED')
-  const approved = registrations.filter((r) => isApprovedStatus(r.status))
+  // Lima fitur: Reguler belum bayar (UNPAID) tidak masuk omzet; Golden Rp0.
+  const counted = registrations.filter((r) => r.status !== 'REJECTED' && r.paymentStatus !== 'UNPAID')
+  const approvedAll = registrations.filter((r) => isApprovedStatus(r.status))
+  const approved = approvedAll.filter((r) => r.paymentStatus !== 'UNPAID')
   const pending = registrations.filter((r) => r.status === 'PENDING_VERIFY')
   const winners = state.winners.filter((w) => !eventId || w.eventId === eventId)
   const coupons = state.coupons.filter((c) => !eventId || c.issuedFromEventId === eventId)
@@ -544,7 +546,7 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
     return s
   }, 0)
   const promoDiscount = counted.reduce(
-    (s, r) => s + (r.specialOfferId ? (r.promoDiscountAmount ?? 0) : 0), 0,
+    (s, r) => s + (r.discountSource === 'PACKAGE_PROMO' ? (r.packagePromoDiscountAmount ?? r.discountAmount ?? 0) : r.specialOfferId ? (r.promoDiscountAmount ?? 0) : 0), 0,
   )
   const netIncome = grossIncome - couponCost - promoDiscount
   const cashPrizes = winners.filter((w) => w.prizeChoice !== 'TROPHY').reduce((s, w) => s + w.cashPrize, 0)

@@ -3,7 +3,7 @@ import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
-import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus, padNumber, totalEngagement } from '../../lib/utils'
+import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus, totalEngagement } from '../../lib/utils'
 import { buildParticipantCaption } from '../../lib/publication'
 import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate } from '../../lib/canvasEngine'
 import { renderFramePng } from '../../lib/protoEngine/render'
@@ -26,6 +26,7 @@ import {
 } from '../../lib/participantFolders'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
 import type { EventTemplate, GeneratedDesign, Registration } from '../../types'
+import { participantLabelOf } from '../../lib/limaFitur'
 
 type ShareKind = 'framed' | 'raw'
 
@@ -198,12 +199,12 @@ export function AsetPeserta() {
         if (r.photoFailed) { failedPhotos.push(`foto ke-${p.photoIndex}`); continue }
         if (r.usedGenericFallback) usedFallback = true
         files.push({
-          name: `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-${String.fromCharCode(65 + i)}.png`,
+          name: `${(participantLabelOf(reg).replace('#','') || '000')}-${reg.childFullName.replace(/\s+/g, '-')}-${String.fromCharCode(65 + i)}.png`,
           dataUrl: r.dataUrl,
         })
       }
       if (!files.length) { toast('Semua foto gagal dimuat — frame tidak dibuat.', 'error'); return }
-      await downloadZip(files, `frame-${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}.zip`)
+      await downloadZip(files, `frame-${(participantLabelOf(reg).replace('#','') || '000')}-${reg.childFullName.replace(/\s+/g, '-')}.zip`)
       toast(`${files.length} frame berhasil diunduh.${failedPhotos.length ? ` Gagal: ${failedPhotos.join(', ')}.` : ''}${usedFallback ? ` ${GENERIC_FALLBACK_LABEL}.` : ''}`, failedPhotos.length || usedFallback ? 'error' : 'success')
     } catch { toast('Gagal merender frame.', 'error') }
     finally { setBusy(null) }
@@ -216,7 +217,7 @@ export function AsetPeserta() {
       if (!url) { toast('Foto gagal dimuat — frame tidak dibuat.', 'error'); return }
       const r = await renderOne(reg, url)
       if (r.photoFailed) { toast('Foto gagal dimuat — frame tidak dibuat.', 'error'); return }
-      downloadDataUrl(r.dataUrl, `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-${String.fromCharCode(65 + index)}.png`)
+      downloadDataUrl(r.dataUrl, `${(participantLabelOf(reg).replace('#','') || '000')}-${reg.childFullName.replace(/\s+/g, '-')}-${String.fromCharCode(65 + index)}.png`)
       toast(
         r.usedGenericFallback
           ? `${GENERIC_FALLBACK_LABEL} — frame tetap diunduh.`
@@ -316,7 +317,7 @@ export function AsetPeserta() {
     const kind = override?.kind ?? shareKind
     const checked = override?.checked ?? shareChecked
     const reg = folder.registration
-    const base = `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}`
+    const base = `${(participantLabelOf(reg).replace('#','') || '000')}-${reg.childFullName.replace(/\s+/g, '-')}`
     const files: { name: string; dataUrl: string }[] = []
     const failed: string[] = []
     for (let i = 0; i < reg.photos.length; i++) {
@@ -361,7 +362,7 @@ export function AsetPeserta() {
       const captionCopied = await copyCaption(reg)
       const files = await collectShareFiles(folder, override)
       if (!files.length) { toast('Tidak ada foto yang berhasil disiapkan.', 'error'); return }
-      const zipName = `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-${kind === 'framed' ? 'berframe' : 'mentah'}.zip`
+      const zipName = `${(participantLabelOf(reg).replace('#','') || '000')}-${reg.childFullName.replace(/\s+/g, '-')}-${kind === 'framed' ? 'berframe' : 'mentah'}.zip`
       if (mode === 'zip') {
         await downloadZip(files, zipName)
         toast(`${files.length} foto ${kind === 'framed' ? 'ber-frame' : 'mentah'} diunduh sebagai ZIP.${captionCopied ? ' Caption tersalin — tempel manual di Instagram.' : ' Caption gagal disalin — pakai tombol Caption.'}`, 'success')
@@ -423,7 +424,7 @@ export function AsetPeserta() {
             </button>
             {reg.photos[0] && <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />}
             <div className="min-w-0 flex-1">
-              <p className="break-words text-sm font-bold text-slate-900">#{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}</p>
+              <p className="break-words text-sm font-bold text-slate-900">{participantLabelOf(reg) || '#000'} · {reg.childFullName}</p>
               <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
                 <span className={`rounded-full px-2 py-0.5 font-bold ${folder.posted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Mentah {folder.rawCount}</span>
@@ -437,7 +438,7 @@ export function AsetPeserta() {
               </button>
               {folderMenuOpen && (
                 <div role="menu" aria-label="Menu lain" className="absolute right-0 top-12 z-20 w-64 overflow-hidden rounded-2xl border border-[var(--line)] bg-white shadow-[0_16px_40px_-16px_rgba(94,20,46,0.45)]">
-                  <button type="button" role="menuitem" className={menuItemClass} onClick={async () => { setFolderMenuOpen(false); const ok = await copyCaption(reg); toast(ok ? 'Caption baku SOP disalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}>
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={async () => { setFolderMenuOpen(false); const ok = await copyCaption(reg); toast(ok ? 'Caption Pusat Teks aktif disalin — tempel manual di Instagram.' : 'Gagal menyalin caption.', ok ? 'success' : 'error') }}>
                     <ClipboardCopy size={15} /> Salin caption
                   </button>
                   <button type="button" role="menuitem" className={menuItemClass} disabled={busy === reg.id} onClick={() => { setFolderMenuOpen(false); void downloadAll(reg) }}>
@@ -680,7 +681,7 @@ export function AsetPeserta() {
                     </button>
                     <button type="button" className={actionClass} onClick={async () => {
                       const url = await resolvePhotoUrl(photo)
-                      if (url) downloadDataUrl(url, `${padNumber(reg.participantNumber ?? 0)}-${reg.childFullName.replace(/\s+/g, '-')}-mentah-${index + 1}.${extOf(url)}`)
+                      if (url) downloadDataUrl(url, `${(participantLabelOf(reg).replace('#','') || '000')}-${reg.childFullName.replace(/\s+/g, '-')}-mentah-${index + 1}.${extOf(url)}`)
                       else toast('Foto gagal dimuat — belum bisa diunduh.', 'error')
                     }}>
                       <Download size={16} /> Unduh
@@ -809,7 +810,7 @@ export function AsetPeserta() {
                         ? <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />
                         : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><ImageIcon size={17} /></span>}
                       <span className="min-w-0 flex-1">
-                        <span className="block break-words text-sm font-bold text-slate-900">#{padNumber(reg.participantNumber ?? 0)} · {reg.childFullName}</span>
+                        <span className="block break-words text-sm font-bold text-slate-900">{participantLabelOf(reg) || '#000'} · {reg.childFullName}</span>
                         <span className="block text-xs text-slate-500">
                           <span className={folder.posted ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
                           {` · Mentah ${folder.rawCount} · Ber-frame ${folder.framedCount}/${folder.rawCount} · ${categoryLabel(reg.category)}`}

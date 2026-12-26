@@ -13,6 +13,7 @@ import { OfflineBanner } from './OfflineBanner'
 import { SpecialOfferCard } from '../../components/SpecialOfferCard'
 import { activeSpecialOfferFor, isSpecialOfferLive, offerHasDisplayType } from '../../lib/specialOffer'
 import { packageIconFor } from '../../lib/packageIcons'
+import { packagePromoOf } from '../../lib/limaFitur'
 import type { Prize } from '../../types'
 import type { EventPackage } from '../../types'
 /**
@@ -787,14 +788,16 @@ export function Beranda() {
                             {p.benefits.length > 0 && <p className="mt-0.5 break-words text-[10px] leading-relaxed text-slate-500 md:text-xs">{p.benefits.join(' · ')}</p>}
                             {(() => {
                               const cardOffer = isOpen ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
-                              return cardOffer && cardOffer.promoPrice < p.price ? (
+                              const pp = packagePromoOf(p)
+                              const best = Math.min(pp.promoLive ? pp.effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price)
+                              return best < p.price ? (
                                 <>
                                   <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 md:mt-3">
-                                    <span className="font-display text-lg font-extrabold leading-none text-brand-700 md:text-2xl">{rupiah(cardOffer.promoPrice)}</span>
+                                    <span className="font-display text-lg font-extrabold leading-none text-brand-700 md:text-2xl">{rupiah(best)}</span>
                                     <span className="text-[11px] font-medium text-slate-400 line-through md:text-xs">{rupiah(p.price)}</span>
-                                    <span className="rounded-full bg-gold-400 px-2 py-0.5 text-[9px] font-extrabold text-brand-900 md:text-[10px]">Promo {cardOffer.title}</span>
+                                    <span className="rounded-full bg-gold-400 px-2 py-0.5 text-[9px] font-extrabold text-brand-900 md:text-[10px]">{pp.promoLive && pp.effectivePrice <= best ? 'PROMO' : `Promo ${cardOffer?.title}`}</span>
                                   </p>
-                                  <p className="mt-0.5 text-[10px] text-slate-500 md:text-xs">≈ {rupiah(Math.round(cardOffer.promoPrice / Math.max(1, p.photoQuota)))} per foto · promo berakhir {formatDateTimeWib(cardOffer.endsAt)}</p>
+                                  <p className="mt-0.5 text-[10px] text-slate-500 md:text-xs">≈ {rupiah(Math.round(best / Math.max(1, p.photoQuota)))} per foto{pp.promoLive && pp.promoRemainingQuota != null ? ` · sisa kuota promo ${pp.promoRemainingQuota}` : cardOffer && !(pp.promoLive && pp.effectivePrice <= best) ? ` · promo berakhir ${formatDateTimeWib(cardOffer.endsAt)}` : ''}</p>
                                 </>
                               ) : (
                                 <>
@@ -942,8 +945,8 @@ export function Beranda() {
 
       <PackageDetailModal
         pkg={detailPkg}
-        promoPrice={isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice : undefined}
-        promoTitle={isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
+        promoPrice={isOpen && detailPkg ? Math.min(packagePromoOf(detailPkg).promoLive ? packagePromoOf(detailPkg).effectivePrice : detailPkg.price, activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice ?? detailPkg.price) : undefined}
+        promoTitle={isOpen && detailPkg && packagePromoOf(detailPkg).promoLive ? 'PROMO' : isOpen && detailPkg ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
         open={!!detailPkg}
         onClose={() => setDetailPkg(null)}
         onSelect={isOpen ? (p) => { setDetailPkg(null); navigate(`/public/daftar?paket=${p.id}`) } : undefined}

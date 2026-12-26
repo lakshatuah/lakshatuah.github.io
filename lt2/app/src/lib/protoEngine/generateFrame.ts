@@ -39,9 +39,11 @@ export const frameInputFromRow = (
   const nomor = row.values['nomor_peserta']?.trim() || ''
   const kategori = row.values['kategori']?.trim() || ''
   // Nomor tipografi terbuka v14 "#001 KIDS" dari token asli.
-  const sub = nomor
-    ? `#${nomor.replace(/^#/, '')}${kategori ? ` • ${kategori}` : ''}`
-    : (opts.eventLabel ?? '')
+  const sub = nomor.toUpperCase() === 'FREE'
+    ? `FREE${kategori ? ` • ${kategori}` : ''}`
+    : nomor
+      ? `#${nomor.replace(/^#/, '')}${kategori ? ` • ${kategori}` : ''}`
+      : (opts.eventLabel ?? '')
   return {
     photoDataUrl: row.photos[0],
     photoId: opts.edit?.protoDoc?.photo?.id,

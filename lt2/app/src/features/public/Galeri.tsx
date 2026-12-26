@@ -11,6 +11,7 @@ import { publicEventFor } from '../../lib/publicEvent'
 import { gas } from '../../lib/gas'
 import { buildPackageIdMap, mapGasGalleryItemToLocal } from '../../lib/gasMap'
 import type { Registration } from '../../types'
+import { participantLabelOf } from '../../lib/limaFitur'
 
 const PAGE_SIZE = 24
 
@@ -77,7 +78,7 @@ export function Galeri() {
     const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
     setLightboxIdx(i)
     const resolved = await resolvePhotoUrls(pageItems.map((it) => ({ id: it.photo.id, photoIndex: it.photo.photoIndex, rawPhotoUrl: it.photo.url, isShortlisted: false })))
-    setLbImages(resolved.map((p, j) => ({ src: p.rawPhotoUrl, alt: pageItems[j].name, caption: `${pageItems[j].name} · No. Peserta ${padNumber(pageItems[j].number ?? 0)} · Foto ke-${p.photoIndex}` })))
+    setLbImages(resolved.map((p, j) => ({ src: p.rawPhotoUrl, alt: pageItems[j].name, caption: `${pageItems[j].name} · Peserta ${pageItems[j].label || padNumber(pageItems[j].number ?? 0)} · Foto ke-${p.photoIndex}` })))
   }
 
   // m28: galeri publik hanya menampilkan peserta yang sudah diposting
@@ -91,6 +92,7 @@ export function Galeri() {
     .map((r) => ({
       id: r.id,
       participantNumber: r.participantNumber,
+      participantLabel: participantLabelOf(r),
       childFullName: r.childFullName,
       category: r.category,
       photos: [...r.photos].sort((x, y) => x.photoIndex - y.photoIndex).map((p) => ({ id: p.id, photoIndex: p.photoIndex, url: p.rawPhotoUrl })),
@@ -100,8 +102,8 @@ export function Galeri() {
     const q = query.trim().toLowerCase()
     return galleryRegs
       .filter((r) => category === 'ALL' || r.category === category)
-      .filter((r) => !q || r.childFullName.toLowerCase().includes(q) || (typeof r.participantNumber === 'number' && (String(r.participantNumber) === q || padNumber(r.participantNumber) === q)))
-      .flatMap((r) => r.photos.map((p) => ({ regId: r.id, photo: p, name: r.childFullName, number: r.participantNumber })))
+      .filter((r) => !q || r.childFullName.toLowerCase().includes(q) || r.participantLabel.toLowerCase() === q || (typeof r.participantNumber === 'number' && (String(r.participantNumber) === q || padNumber(r.participantNumber) === q)))
+      .flatMap((r) => r.photos.map((p) => ({ regId: r.id, photo: p, name: r.childFullName, number: r.participantNumber, label: r.participantLabel })))
   }, [galleryRegs, category, query])
 
   const counts = useMemo(() => ({
@@ -141,7 +143,7 @@ export function Galeri() {
         />
         <div className="relative mb-3">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Cari nama anak atau nomor peserta…" aria-label="Cari foto peserta" />
+          <Input className="pl-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Cari nama anak, nomor, atau FREE…" aria-label="Cari foto peserta" />
         </div>
         {/* m26: 2 kolom di HP (sebelumnya 3 — thumbnail terlalu kecil);
             m19: foto tampil UTUH tanpa crop (object-contain dalam bingkai
@@ -154,14 +156,14 @@ export function Galeri() {
           <>
           <div key={`${category}-${query}-${safePage}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
             {pageItems.map((item, i) => (
-              <button key={item.photo.id} onClick={() => void openLightbox(i)} aria-label={`Lihat foto ${item.name} nomor ${padNumber(item.number ?? 0)}`} className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-left transition-colors duration-200 hover:border-brand-200">
+              <button key={item.photo.id} onClick={() => void openLightbox(i)} aria-label={`Lihat foto ${item.name} ${item.label || padNumber(item.number ?? 0)}`} className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-left transition-colors duration-200 hover:border-brand-200">
                 <span className="block aspect-square overflow-hidden bg-[var(--surface-alt)]">
                   {/* C3: foto lewat proksi getPhoto (PhotoImg), bukan URL mentah. */}
                   <PhotoImg photoId={item.photo.id} src={item.photo.url} alt={item.name} className="h-full w-full object-contain" />
                 </span>
                 <span className="block px-2 py-1.5">
                   <span className="block break-words text-xs font-semibold leading-snug text-slate-800">{item.name}</span>
-                  <span className="block text-[10px] text-[var(--dim)]">Peserta {padNumber(item.number ?? 0)} · Foto {item.photo.photoIndex}</span>
+                  <span className="block text-[10px] text-[var(--dim)]">Peserta {item.label || padNumber(item.number ?? 0)} · Foto {item.photo.photoIndex}</span>
                 </span>
               </button>
             ))}
@@ -178,7 +180,7 @@ export function Galeri() {
       </Card>
 
       <Lightbox
-        images={lbImages ?? pageItems.map((item) => ({ src: item.photo.url, alt: item.name, caption: `${item.name} · No. Peserta ${padNumber(item.number ?? 0)} · Foto ke-${item.photo.photoIndex}` }))}
+        images={lbImages ?? pageItems.map((item) => ({ src: item.photo.url, alt: item.name, caption: `${item.name} · Peserta ${item.label || padNumber(item.number ?? 0)} · Foto ke-${item.photo.photoIndex}` }))}
         index={lightboxIdx}
         onClose={() => { setLightboxIdx(null); setLbImages(null) }}
         onIndex={setLightboxIdx}

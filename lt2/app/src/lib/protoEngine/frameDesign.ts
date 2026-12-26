@@ -367,7 +367,7 @@ export const framePrizeBlock = (prizeLines: string[]): { title: string; amount: 
 }
 
 /** Urai nomor/kategori dari sub lama "#001 • KIDS" bila token kosong. */
-const parseSub = (input: FrameInput): { nomor: string; kategori: string } => {
+const parseSub = (input: FrameInput): { nomor: string; kategori: string; kategoriText: string } => {
   let nomor = (input.nomor ?? '').trim()
   let kategori = (input.kategori ?? '').trim()
   if (!nomor || !kategori) {
@@ -377,7 +377,11 @@ const parseSub = (input: FrameInput): { nomor: string; kategori: string } => {
       if (!kategori && m[2]) kategori = m[2]
     }
   }
-  return { nomor: nomor.replace(/^#/, ''), kategori: kategori.toUpperCase() }
+  const upper = kategori.toUpperCase()
+  // Kategori manual "Kategori: Baby": header nomor cukup kode BABY
+  // (teks panjang meluber), biodata tetap "Kategori: Baby".
+  const code = upper.includes('BABY') ? 'BABY' : upper.includes('KIDS') ? 'KIDS' : upper.includes('OPEN') ? 'OPEN' : upper
+  return { nomor: nomor.replace(/^#/, ''), kategori: code, kategoriText: upper.startsWith('KATEGORI:') ? kategori : '' }
 }
 
 const titleCase = (s: string): string =>
@@ -543,10 +547,11 @@ export const buildProtoFrame = (
   })
   const dataHeader = heartAt(FRAME_PLAQUE.x + 52)
   const dataNameLabel = heartAt(FRAME_PLAQUE.x + FRAME_PLAQUE.w - 52)
-  const { nomor, kategori } = parseSub(input)
+  const { nomor, kategori, kategoriText } = parseSub(input)
+  const kategoriManual = kategoriText !== ''
   const biodataParts = [
-    info?.usia?.trim() ? `Usia ${info.usia.trim()}` : '',
-    kategori ? titleCase(kategori) : '',
+    kategoriManual ? kategoriText : info?.usia?.trim() ? `Usia ${info.usia.trim()}` : '',
+    kategori && !kategoriManual ? titleCase(kategori) : '',
     info?.domisili?.trim() ?? '',
   ].filter(Boolean)
   const dataUsia = makeInfoText(biodataParts.join(' · '), {
@@ -561,7 +566,7 @@ export const buildProtoFrame = (
 
   // Nomor terbuka "#001 KIDS ♥" satu sumbu.
   const subFamily = unitFont('sub', layerFonts)
-  const nomorText = nomor ? `#${nomor.padStart(3, '0')}` : '#---'
+  const nomorText = nomor.toUpperCase() === 'FREE' ? 'FREE' : nomor ? `#${nomor.padStart(3, '0')}` : '#---'
   const subText = makeInfoText(nomorText, {
     left: COL_RIGHT.x, top: 846, width: 240, textAlign: 'left',
     fontFamily: subFamily, fontWeight: 700, fontSize: 94, fill: RESMI.maroonDark,

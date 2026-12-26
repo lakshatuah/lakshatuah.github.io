@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Package, Pencil, Percent, Plus, Sparkles, Trash2, Trophy } from 'lucide-react'
 import { useStore, type PackageInput } from '../../store/store'
+import { PromoPaketPanel } from '../../components/LimaFiturStaff'
+import { packagePromoOf } from '../../lib/limaFitur'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, PanelTabs, SectionTitle, Select, Textarea, Toggle, useToast, useTabDariUrl } from '../../components/ui'
 import { isAntiZonkPackage, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
 import { PACKAGE_ICON_OPTIONS, packageIconFor } from '../../lib/packageIcons'
@@ -89,7 +91,7 @@ export function Paket() {
   const [editingOffer, setEditingOffer] = useState<SpecialOffer | null>(null)
   const [offerForm, setOfferForm] = useState<OfferForm>({ title: '', packageId: 0, promoPrice: 0, endsAtLocal: '', claimLimit: '', blurb: '', displayTypes: ['card', 'popup', 'bar'], popupFrequency: 'daily', barFrequency: 'daily', isActive: true })
   const [offerSaving, setOfferSaving] = useState(false)
-  const [tab, setTab] = useTabDariUrl(['paket', 'promo'] as const, 'paket')
+  const [tab, setTab] = useTabDariUrl(['paket', 'promo', 'promo-paket'] as const, 'paket')
   const [deleteOfferTarget, setDeleteOfferTarget] = useState<SpecialOffer | null>(null)
 
   if (!event) return null
@@ -256,6 +258,7 @@ export function Paket() {
       <PanelTabs ariaLabel="Bagian paket" active={tab} onChange={(id) => setTab(id as typeof tab)} tabs={[
         { id: 'paket', label: 'Paket', icon: Package, badge: packages.length ? String(packages.length) : undefined, hint: 'Harga & kuota foto' },
         { id: 'promo', label: 'Promo', icon: Percent, badge: offers.some((o) => o.isActive) ? 'Aktif' : undefined, hint: 'Special Offer' },
+        { id: 'promo-paket', label: 'Promo Paket', icon: Percent, hint: 'Per paket' },
       ]} />
       <div className={tab === 'paket' ? '' : 'hidden'}>
       <Card>
@@ -309,7 +312,7 @@ export function Paket() {
                         {p.usageCount > 0 && <Badge tone="amber">Dipakai {p.usageCount} pendaftaran</Badge>}
                       </div>
                       <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-500">
-                        <strong className="font-display text-[13px] font-extrabold text-brand-700">{rupiah(p.price)}</strong>
+                        {packagePromoOf(p).promoLive ? <><span className="line-through">{rupiah(packagePromoOf(p).normalPrice)}</span> <strong className="font-display text-[13px] font-extrabold text-brand-700">{rupiah(packagePromoOf(p).effectivePrice)}</strong> <Badge tone="amber">PROMO</Badge></> : <strong className="font-display text-[13px] font-extrabold text-brand-700">{rupiah(p.price)}</strong>}
                         {` · ≈ ${rupiah(pricePerPhoto(p))} per foto · ${p.photoQuota} foto`}
                         {p.includesTrophy ? ` · termasuk ${trophy || 'piala'}` : ' · tanpa piala'}
                         {` · urutan ${p.sortOrder}`}
@@ -340,6 +343,7 @@ export function Paket() {
       </Card>
 
       </div>
+      <div className={tab === 'promo-paket' ? '' : 'hidden'}><PromoPaketPanel /></div>
       <div className={tab === 'promo' ? '' : 'hidden'}>
       <Card>
         <SectionTitle

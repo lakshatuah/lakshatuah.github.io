@@ -76,14 +76,20 @@ const validateRegistrationInput = (reg: Registration, s: AppState): ActionResult
   if (!domicile) return { ok: false, message: 'Domisili wajib diisi.' }
   const wa = validateWaNumber(reg.whatsappNumber)
   if (!wa.ok) return { ok: false, message: wa.message ?? 'Nomor WhatsApp tidak valid.' }
-  const bd = validateBirthDate(reg.birthDate)
-  if (!bd.ok) return { ok: false, message: bd.message ?? 'Tanggal lahir tidak valid.' }
   const enabled = enabledCategoriesOf(event)
-  const age = classifyAge(reg.birthDate, new Date(event.openDate), {
-    babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: enabled,
-  })
-  const ageError = registrationAgeError(age, enabled)
-  if (ageError) return { ok: false, message: ageError }
+  if (!reg.birthDate && reg.categorySource === 'MANUAL') {
+    // Kategori manual (backend v91): tanpa tanggal lahir, kategori
+    // pilihan peserta harus kategori yang dibuka event.
+    if (!enabled.includes(reg.category)) return { ok: false, message: 'Kategori yang dipilih tidak dibuka untuk event ini.' }
+  } else {
+    const bd = validateBirthDate(reg.birthDate)
+    if (!bd.ok) return { ok: false, message: bd.message ?? 'Tanggal lahir tidak valid.' }
+    const age = classifyAge(reg.birthDate, new Date(event.openDate), {
+      babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: enabled,
+    })
+    const ageError = registrationAgeError(age, enabled)
+    if (ageError) return { ok: false, message: ageError }
+  }
   // M5: duplikat nama + IG pada event yang sama (selain REJECTED).
   const dupe = s.registrations.find((r) => r.eventId === reg.eventId && r.status !== 'REJECTED'
     && r.childFullName.trim().toLowerCase() === name.toLowerCase()
@@ -317,7 +323,7 @@ interface StoreValue {
   saveJudgingMark: (mark: JudgingMark) => Promise<ActionResult>
   /** Ajukan Upgrade Paket dari Cek Status (identitas WA; bukti transfer
    *  sisa sudah diunggah — GAS: id baris foto, lokal: data URL). */
-  submitPackageUpgrade: (input: { registrationId: string; whatsappNumber: string; childBirthDate: string; toPackageId: string; proofPhotoId: string; draftId: string; paymentMethodId?: string; photoIds?: string[]; photoDraftId?: string }) => Promise<ActionResult & { amountDue?: number }>
+  submitPackageUpgrade: (input: { registrationId: string; whatsappNumber: string; childBirthDate: string; toPackageId: string; proofPhotoId: string; draftId: string; paymentMethodId?: string; photoIds?: string[]; photoDraftId?: string; expectedAmountDue?: number }) => Promise<ActionResult & { amountDue?: number }>
   /** Putuskan pengajuan upgrade (staf ADMIN/OWNER). */
   verifyPackageUpgrade: (upgradeId: string, decision: 'APPROVE' | 'REJECT', rejectionReason?: string) => Promise<ActionResult>
   /** Tambah foto lomba sampai kuota paket sekarang (identitas WA;
@@ -895,7 +901,7 @@ const toStatusLookupResult = (
       ?? event?.packages.find((p) => p.id === r.packageId)?.price
       ?? r.originalAmount
       ?? 0,
-    detailLevel: serverEvent?.detailLevel === 'detail' ? 'detail' : 'summary',
+    detailLevel: serverEvent?.detailLevel === 'detail' || serverEvent?.detailLevel === 'full' ? 'detail' : 'summary',
     frameReady: serverEvent?.frameReady ?? r.frameReady,
     certificateReady: serverEvent?.certificateReady ?? r.certificateReady,
   }
@@ -2590,6 +2596,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             paymentMethodId: input.paymentMethodId ?? '',
             photoIds: input.photoIds ?? [],
             photoDraftId: input.photoDraftId ?? '',
+            ...(input.expectedAmountDue != null ? { expectedAmountDue: input.expectedAmountDue } : {}),
           })
           return { ok: true, message: res.message ?? 'Pengajuan upgrade terkirim.', amountDue: res.amountDue }
         } catch (e) {
@@ -3409,7 +3416,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Cabang lokal — cocok-persis WA atau nomor peserta dari state
         // (sama seperti Status.tsx lt2 sekarang).
         const parsed = parseStatusQuery(q)
-        if (parsed.participantNumber !== undefined) {
+        if (parsed.participantNumber === 'FREE') {
+          regs = state.registrations.filter((r) => r.entryType === 'GOLDEN' || r.participantLabel === 'FREE')
+        } else if (parsed.participantNumber !== undefined) {
           regs = state.registrations.filter((r) => r.participantNumber === parsed.participantNumber)
         } else {
           const norm = normalizeWa(parsed.whatsappNumber ?? q)
@@ -3418,12 +3427,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (detail) {
           regs = regs.filter((r) =>
             normalizeWa(r.whatsappNumber) === normalizeWa(detail.whatsappNumber)
-            && r.birthDate.slice(0, 10) === detail.childBirthDate.slice(0, 10))
+            && (!r.birthDate || r.birthDate.slice(0, 10) === detail.childBirthDate.slice(0, 10)))
           if (regs.length === 0) throw new Error('Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pendaftaran.')
         }
       }
       return regs.map((r) => summaryOnly(toStatusLookupResult(r, serverWinnerInfo.get(r.id), state, {
-        detailLevel: detail ? 'detail' : 'summary',
+        detailLevel: detail || !r.birthDate ? 'detail' : 'summary',
       })))
     },
 

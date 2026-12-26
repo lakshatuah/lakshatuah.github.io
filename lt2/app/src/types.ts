@@ -331,6 +331,21 @@ export interface EventPackage {
   isFeatured: boolean
   /** Jumlah pendaftaran yang memakai paket ini (riwayat). */
   usageCount: number
+  /** Id baris paket di server (untuk savePackagePromo dll). */
+  gasId?: string
+  /* Promo paket (backend v91): harga coret hanya bila promoLive. */
+  normalPrice?: number
+  effectivePrice?: number
+  promoLive?: boolean
+  promoConfigured?: boolean
+  promoPrice?: number | null
+  promoDiscount?: number
+  promoStartsAt?: string
+  promoEndsAt?: string
+  promoQuota?: number
+  promoClaimedCount?: number
+  promoRemainingQuota?: number | null
+  promoActive?: boolean
 }
 
 /** Pengaturan tampilan Beranda per event yang diatur Owner (menu Konten
@@ -418,6 +433,8 @@ export interface ContestEvent {
   couponCost?: number
   /** Total nilai hadiah = tunai per slot + nilai kupon (dari getEvent). */
   totalPrizeValue?: number
+  /** Pusat Teks: peta 13 kunci → teks aktif event (backend v91). */
+  texts?: Record<string, string>
 }
 
 export interface RegistrationPhoto {
@@ -500,6 +517,18 @@ export interface Registration {
   isTwin?: boolean
   /** Nama anak kembar kedua (hanya bila isTwin). */
   twinName?: string
+  /* Lima fitur backend v91. */
+  entryType?: 'REGULAR' | 'GOLDEN'
+  participantLabel?: string
+  categorySource?: 'DOB' | 'MANUAL' | 'STAFF'
+  categoryLabel?: string
+  frameCategoryText?: string
+  paymentStatus?: 'PAID' | 'UNPAID' | 'FREE' | 'PENDING'
+  discountSource?: 'NONE' | 'COUPON' | 'PROMO' | 'PACKAGE_PROMO' | string
+  packagePromoPrice?: number | null
+  packagePromoDiscountAmount?: number
+  goldenTicketCode?: string
+  expectedPackagePromoPrice?: number
 }
 
 export type AwardGroup = 'MAIN_CATEGORY' | 'GIVEAWAY_LUCKY' | 'GOLDEN_TICKET' | 'VOUCHER_EXTRA'
@@ -517,6 +546,8 @@ export interface Winner {
   childFullName?: string
   instagramHandle?: string
   participantNumber?: number
+  participantLabel?: string
+  entryType?: 'REGULAR' | 'GOLDEN'
   category?: Category
   domicile?: string
   ageDisplay?: string
@@ -1008,6 +1039,9 @@ export interface CatalogPackage {
   active: boolean
   /** Nama ikon (12 ikon Owner + 'Otomatis'); null = otomatis dari grup. */
   icon: string | null
+  normalPrice?: number; effectivePrice?: number; promoLive?: boolean
+  promoPrice?: number | null; promoStartsAt?: string; promoEndsAt?: string
+  promoQuota?: number; promoClaimedCount?: number; promoRemainingQuota?: number | null; promoActive?: boolean
 }
 
 /** Metode bayar lt2 (id string) — bedakan dari `PaymentMethodItem` live (id number). */

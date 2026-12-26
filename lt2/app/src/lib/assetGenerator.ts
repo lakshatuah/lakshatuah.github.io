@@ -16,6 +16,7 @@ import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, Poster
 import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterBytesCacheKey } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
 import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
+import { frameCategoryTextOf, isGolden, isManualCategory, participantLabelOf } from './limaFitur'
 
 /**
  * true bila template bisa dipakai generate. Desain bawaan resmi
@@ -105,17 +106,20 @@ export const valuesOf = (reg: Registration, state: AppState, title: string): Rec
   const fee = pkg?.price ?? reg.finalAmount ?? reg.originalAmount ?? 0
   return {
     nama_anak: reg.childFullName,
-    nomor_peserta: `#${padNumber(reg.participantNumber ?? 0)}`,
-    kategori: reg.category,
+    // Golden: token nomor = FREE (tanpa nomor). Kategori manual/staf:
+    // token kategori = "Kategori: X" (frame tidak menampilkan usia kosong).
+    nomor_peserta: participantLabelOf(reg) || `#${padNumber(reg.participantNumber ?? 0)}`,
+    kategori: isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.category,
+    kategori_kode: reg.category,
     predikat_juara: title,
     tema_event: getEvent(state.events, reg.eventId)?.theme ?? '',
     // A9: layer PSD 'usia'/'domisili' membawa data contoh anak asli bila
     // tidak terpetakan — isi dari data pendaftar agar tidak bocor.
     // Format mengikuti teks contoh master ("Usia : 5,5 th",
     // "Domisili : Jember, Jawa Timur", "20rbu").
-    usia: reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
+    usia: isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
     domisili: reg.domicile ? `Domisili : ${reg.domicile}` : '',
-    biaya_daftar: formatBiayaRibu(fee),
+    biaya_daftar: isGolden(reg) ? 'FREE' : formatBiayaRibu(fee),
   }
 }
 
@@ -268,7 +272,7 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
           // resmi) — bukan urutan sel #001–#020.
           ...Object.fromEntries(entries.map((e, i) => [
             `nomor_peserta_${i + 1}`,
-            e.reg.participantNumber ? `#${padNumber(e.reg.participantNumber)}` : '',
+            participantLabelOf(e.reg),
           ])),
         },
         photos,

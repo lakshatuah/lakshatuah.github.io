@@ -15,6 +15,7 @@
  */
 import type { AppState, EventPackage, PackageUpgrade, Registration } from '../types'
 import { normalizeWa } from './utils'
+import { packagePromoOf } from './limaFitur'
 
 /** Sisa bayar upgrade: harga tujuan - nilai paket awal penuh. */
 export const upgradeAmountDue = (
@@ -30,6 +31,11 @@ export interface UpgradeOption {
   photoQuota: number
   trophyText: string
   amountDue: number
+  normalPrice?: number
+  effectivePrice?: number
+  promoLive?: boolean
+  promoPrice?: number | null
+  promoRemainingQuota?: number | null
 }
 
 export interface UpgradePaymentMethod {
@@ -62,8 +68,10 @@ export const verifyUpgradeIdentity = (
 ): { ok: boolean; message: string } => {
   const waOk = !!whatsappNumber.trim()
     && normalizeWa(reg.whatsappNumber) === normalizeWa(whatsappNumber)
-  const dobOk = !!childBirthDate.trim()
-    && childBirthDate.trim().slice(0, 10) === String(reg.birthDate ?? '').slice(0, 10)
+  // Kategori manual tanpa tanggal lahir: identitas cukup WA (kontrak v91).
+  const dobOk = !String(reg.birthDate ?? '').trim()
+    || (!!childBirthDate.trim()
+      && childBirthDate.trim().slice(0, 10) === String(reg.birthDate ?? '').slice(0, 10))
   return waOk && dobOk
     ? { ok: true, message: '' }
     : { ok: false, message: UPGRADE_IDENTITY_FAIL_MESSAGE }
@@ -116,16 +124,24 @@ export const upgradeOptionsFor = (
   packages: EventPackage[],
 ): UpgradeOption[] => packages
   .filter((p) => p.eventId === reg.eventId && p.isActive && p.id !== reg.packageId
-    && upgradeAmountDue(reg, p.price) > 0)
-  .sort((a, b) => a.price - b.price || a.sortOrder - b.sortOrder)
-  .map((p) => ({
-    id: String(p.id),
-    name: p.packageName,
-    price: p.price,
-    photoQuota: p.photoQuota,
-    trophyText: p.trophyText ?? '',
-    amountDue: upgradeAmountDue(reg, p.price),
-  }))
+    && upgradeAmountDue(reg, packagePromoOf(p).effectivePrice) > 0)
+  .sort((a, b) => packagePromoOf(a).effectivePrice - packagePromoOf(b).effectivePrice || a.sortOrder - b.sortOrder)
+  .map((p) => {
+    const promo = packagePromoOf(p)
+    return {
+      id: p.gasId ?? String(p.id),
+      name: p.packageName,
+      price: promo.effectivePrice,
+      photoQuota: p.photoQuota,
+      trophyText: p.trophyText ?? '',
+      amountDue: upgradeAmountDue(reg, promo.effectivePrice),
+      normalPrice: promo.normalPrice,
+      effectivePrice: promo.effectivePrice,
+      promoLive: promo.promoLive,
+      promoPrice: promo.promoPrice,
+      promoRemainingQuota: promo.promoRemainingQuota,
+    }
+  })
 
 /** Pengajuan upgrade terakhir satu pendaftaran dari state lokal. */
 export const latestUpgradeFor = (
@@ -148,6 +164,7 @@ export const localUpgradeInfo = (state: AppState, reg: Registration): UpgradeInf
   const photoQuota = pkg?.photoQuota ?? reg.photos.length
   let reason = ''
   if (!event || event.status !== 'OPEN') reason = 'Upgrade paket hanya bisa selama pendaftaran event masih dibuka.'
+  else if (reg.paymentStatus === 'UNPAID') reason = 'Upgrade belum bisa diajukan sebelum pembayaran dilunasi Admin.'
   else if (reg.status === 'PENDING_VERIFY') reason = 'Upgrade bisa diajukan setelah pendaftaran terverifikasi Admin.'
   else if (reg.status !== 'REGISTERED' && reg.status !== 'PUBLISHED') reason = 'Upgrade paket sudah tidak bisa diajukan pada tahap ini.'
   else if (latest?.status === 'PENDING') reason = 'Pengajuan upgrade sedang menunggu verifikasi Admin.'
@@ -193,9 +210,14 @@ export const normalizeUpgradeInfo = (raw: unknown): UpgradeInfo | null => {
   const options = Array.isArray(r.options) ? r.options.map((o) => {
     const x = (o ?? {}) as Record<string, unknown>
     return {
-      id: str(x.id), name: str(x.name), price: num(x.price),
+      id: str(x.id), name: str(x.name), price: num(x.effectivePrice ?? x.price),
       photoQuota: num(x.photoQuota), trophyText: str(x.trophyText),
       amountDue: num(x.amountDue),
+      normalPrice: x.normalPrice === undefined ? undefined : num(x.normalPrice),
+      effectivePrice: x.effectivePrice === undefined ? undefined : num(x.effectivePrice),
+      promoLive: x.promoLive === true,
+      promoPrice: x.promoPrice === null || x.promoPrice === undefined ? null : num(x.promoPrice),
+      promoRemainingQuota: x.promoRemainingQuota === null || x.promoRemainingQuota === undefined ? null : num(x.promoRemainingQuota),
     }
   }).filter((o) => o.id && o.amountDue > 0) : []
   const paymentMethods = Array.isArray(r.paymentMethods) ? r.paymentMethods.map((o) => {

@@ -7,6 +7,7 @@ import { awardGroupLabel, categoryLabel, certificateLabel, getEvent, isTestEvent
 import { fetchPhotoDataUrl } from '../../lib/gasPhoto'
 import { OfflineBanner } from './OfflineBanner'
 import type { Registration, Winner } from '../../types'
+import { participantLabelOf } from '../../lib/limaFitur'
 
 export function Pemenang() {
   const { state } = useStore()
@@ -83,6 +84,8 @@ export function Pemenang() {
                 id: w.registrationId,
                 eventId: w.eventId,
                 participantNumber: w.participantNumber,
+                participantLabel: w.participantLabel,
+                entryType: w.entryType,
                 childFullName: w.childFullName ?? '',
                 birthDate: '',
                 ageDisplay: w.ageDisplay ?? '',
@@ -131,8 +134,8 @@ export function Pemenang() {
                           membawa nama — lihat mapGasWinnerListItemToLocal).
                           Tampilkan nomor + kategori dengan format yang sama
                           seperti di Cek Status / Galeri: #007 · KIDS. */}
-                      {typeof w.participantNumber === 'number' && (
-                        <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-500">#{padNumber(w.participantNumber)}{w.category ? ` · ${categoryLabel(w.category)}` : ''}</p>
+                      {(participantLabelOf(w) || typeof w.participantNumber === 'number') && (
+                        <p className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-500">{participantLabelOf(w) || `#${padNumber(w.participantNumber ?? 0)}`}{w.category ? ` · ${categoryLabel(w.category)}` : ''}</p>
                       )}
                       {w.instagramHandle && <p className="break-words text-[11px] leading-snug text-slate-400">{w.instagramHandle}</p>}
                       {/* Detail hadiah per segmen utuh: tiap frasa (nominal,

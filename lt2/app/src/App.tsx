@@ -29,6 +29,8 @@ const Tentang = lazy(() => import('./features/public/Tentang').then((m) => ({ de
 const AdminDashboard = lazy(() => import('./features/admin/Dashboard').then((m) => ({ default: m.Dashboard })))
 const Verifikasi = lazy(() => import('./features/admin/Verifikasi').then((m) => ({ default: m.Verifikasi })))
 const Manual = lazy(() => import('./features/admin/Manual').then((m) => ({ default: m.Manual })))
+const GoldenAdmin = lazy(() => import('./components/LimaFiturStaff').then((m) => ({ default: m.GoldenPanel })))
+const PusatTeksAdmin = lazy(() => import('./components/LimaFiturStaff').then((m) => ({ default: m.PusatTeksPanel })))
 const AsetGabungan = lazy(() => import('./features/admin/AsetGabungan').then((m) => ({ default: m.AsetGabungan })))
 const Publikasi = lazy(() => import('./features/admin/Publikasi').then((m) => ({ default: m.Publikasi })))
 const Pengiriman = lazy(() => import('./features/admin/Pengiriman').then((m) => ({ default: m.Pengiriman })))
@@ -196,6 +198,8 @@ function RoleRoutes() {
         <Route path="dashboard" element={<AdminDashboard />} />
         <Route path="verifikasi" element={<Verifikasi />} />
         <Route path="manual" element={<Manual />} />
+        <Route path="golden" element={<GoldenAdmin />} />
+        <Route path="teks" element={<PusatTeksAdmin />} />
         {/* Rute aset lama redirect ke tab menu gabungan (bukan 404). */}
         <Route path="aset" element={<Navigate to="/admin/aset-semua?tab=peserta" replace />} />
         <Route path="pemenang" element={<Navigate to="/admin/aset-semua?tab=pemenang" replace />} />
@@ -211,6 +215,9 @@ function RoleRoutes() {
         <Route path="paket" element={<Paket />} />
         <Route path="pembayaran" element={<Pembayaran />} />
         <Route path="kupon" element={<Kupon />} />
+        <Route path="manual" element={<Manual />} />
+        <Route path="golden" element={<GoldenAdmin />} />
+        <Route path="teks" element={<PusatTeksAdmin />} />
         <Route path="pengumuman" element={<Pengumuman />} />
         <Route path="konten" element={<Konten />} />
         <Route path="template" element={<Template />} />

@@ -1,0 +1,498 @@
+/** Panel staf lima fitur (backend v91): Golden Ticket, Pusat Teks,
+ *  Promo Paket (Owner), Daftar Manual. Dipakai Ruang Admin + Owner
+ *  supaya setara APK; semua aksi lewat kontrak KONTRAK.md. */
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Copy, Link2, MessageCircle, Plus, Ticket, Trash2, UserPlus } from 'lucide-react'
+import { useStore } from '../store/store'
+import { Badge, Button, Card, Input, SectionTitle, Select, Textarea, Toggle, useToast } from './ui'
+import { gas, resizeImageToJpeg, uploadPhotoToGas } from '../lib/gas'
+import {
+  EVENT_TEXT_KEYS, EVENT_TEXT_LABELS, EVENT_TEXT_TOKENS, goldenClaimLink,
+  packagePromoOf, renderEventText, sampleTokenValues, waLinkWithText,
+  type EventTextKey, type GoldenTicket,
+} from '../lib/limaFitur'
+import { categoryLabel, enabledCategoriesOf, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
+import type { Category } from '../types'
+
+const useActiveEvent = () => {
+  const { state } = useStore()
+  return state.events.find((e) => e.id === state.activeEventId)
+    ?? state.events.find((e) => e.status === 'OPEN')
+    ?? state.events[state.events.length - 1]
+}
+
+const copyText = async (text: string): Promise<boolean> => {
+  try { await navigator.clipboard.writeText(text); return true } catch { return false }
+}
+
+const fmtDate = (iso: string): string => {
+  if (!iso) return '-'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+// --- Golden Ticket ---------------------------------------------------------
+export function GoldenPanel() {
+  const event = useActiveEvent()
+  const { gasEnabled, gasRefresh } = useStore()
+  const toast = useToast()
+  const [tickets, setTickets] = useState<GoldenTicket[]>([])
+  const [summary, setSummary] = useState<{ total: number; unused: number; used: number; expired: number } | null>(null)
+  const [count, setCount] = useState('1')
+  const [expiresAt, setExpiresAt] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!event || !gasEnabled) return
+    setLoading(true)
+    try {
+      const res = await gas<{ items: GoldenTicket[]; summary: typeof summary }>(
+        'listGoldenTickets', { eventId: event.id }, { withSession: true })
+      setTickets(res.items ?? [])
+      setSummary(res.summary ?? null)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal memuat Golden Ticket.', 'error')
+    } finally { setLoading(false) }
+  }, [event, gasEnabled, toast])
+
+  useEffect(() => { void load() }, [load])
+
+  if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
+
+  const create = async () => {
+    const n = Math.max(1, Math.min(100, Number(count) || 1))
+    setBusy(true)
+    try {
+      const res = await gas<{ tickets: GoldenTicket[]; message: string }>('createGoldenTickets', {
+        eventId: event.id, count: n,
+        ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+      }, { withSession: true })
+      toast(res.message || `${res.tickets?.length ?? n} Golden Ticket dibuat.`, 'success')
+      setNote('')
+      await load()
+      void gasRefresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal membuat Golden Ticket.', 'error')
+    } finally { setBusy(false) }
+  }
+
+  const dmText = (t: GoldenTicket): string => {
+    const body = (event.texts?.dm_kirim_golden ?? '').trim()
+    const values = { ...sampleTokenValues(event), kode: t.code, link: goldenClaimLink(t.code), nama: '' }
+    return body ? renderEventText(body, values)
+      : `Halo! Kamu dapat Golden Ticket Laksha Tuah Event Ke-${event.eventNumber} 🎟️ Kode: ${t.code}\nClaim paket 3 foto gratis di: ${goldenClaimLink(t.code)}\nKode sekali pakai, jangan diteruskan ke orang lain ya.`
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-3">
+      <Card>
+        <SectionTitle title="Golden Ticket" subtitle={`Event Ke-${event.eventNumber} · tiket berkode unik sekali pakai, claim = paket 3 foto gratis label FREE tanpa nomor peserta`}
+          action={summary ? <Badge tone="amber">{summary.unused} belum dipakai · {summary.used} terpakai · {summary.expired} hangus</Badge> : undefined} />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input label="Jumlah tiket (1–100)" type="number" min={1} max={100} value={count} onChange={(e) => setCount(e.target.value)} />
+          <Input label="Masa berlaku (kosong = sampai pendaftaran tutup)" type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+          <Input label="Catatan (opsional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Mis. untuk pemenang event lalu" />
+        </div>
+        <div className="mt-3 flex justify-end">
+          <Button onClick={() => void create()} disabled={busy || !gasEnabled}><Ticket size={15} /> {busy ? 'Membuat…' : 'Buat Golden Ticket'}</Button>
+        </div>
+        {!gasEnabled && <p className="mt-2 text-xs text-amber-700">Golden Ticket memerlukan server (mode GAS).</p>}
+      </Card>
+      <Card>
+        <SectionTitle title="Daftar Tiket" subtitle={loading ? 'Memuat…' : `${tickets.length} tiket untuk event ini`} />
+        {tickets.length === 0 && !loading && <p className="text-sm text-slate-500">Belum ada Golden Ticket. Buat tiket pertama di atas, lalu salin kode/link claim untuk dikirim ke peserta.</p>}
+        <div className="space-y-2">
+          {tickets.map((t) => (
+            <div key={t.id} className="rounded-xl border border-[var(--line)] p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="font-mono text-sm tracking-wide text-slate-900">{t.code}</strong>
+                <Badge tone={t.status === 'UNUSED' ? 'green' : t.status === 'USED' ? 'blue' : 'red'}>{t.statusLabel || t.status}</Badge>
+                {t.note && <span className="text-xs text-slate-500">{t.note}</span>}
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Dibuat {fmtDate(t.createdAt)}{t.createdBy ? ` oleh ${t.createdBy}` : ''}
+                {' · '}Hangus: {t.effectiveExpiresAt ? fmtDate(t.effectiveExpiresAt) : 'saat pendaftaran tutup'}
+                {t.status === 'USED' && <> · Dipakai {t.usedByName || '-'} pada {fmtDate(t.usedAt)}</>}
+              </p>
+              {t.status === 'UNUSED' && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(t.code) ? 'Kode tiket disalin.' : 'Gagal menyalin kode.', 'success')}><Copy size={13} /> Salin kode</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(goldenClaimLink(t.code)) ? 'Link claim disalin.' : 'Gagal menyalin link.', 'success')}><Link2 size={13} /> Salin link claim</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(dmText(t)) ? 'Teks DM Golden Ticket disalin.' : 'Gagal menyalin teks.', 'success')}><MessageCircle size={13} /> Salin teks DM</Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+// --- Pusat Teks ------------------------------------------------------------
+interface TextVariant { id: string; label: string; body: string; isActive: boolean; sortOrder: number; updatedBy: string; updatedAt: string }
+interface EventTextRow { key: string; label: string; group: string; defaultBody: string; activeVariantId: string; activeBody: string; activeSource: string; variants: TextVariant[] }
+
+export function PusatTeksPanel() {
+  const event = useActiveEvent()
+  const { gasEnabled, gasRefresh } = useStore()
+  const toast = useToast()
+  const [rows, setRows] = useState<EventTextRow[]>([])
+  const [openKey, setOpenKey] = useState<string>('caption_peserta')
+  const [draft, setDraft] = useState('')
+  const [draftLabel, setDraftLabel] = useState('')
+  const [editingId, setEditingId] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    if (!event || !gasEnabled) return
+    try {
+      const res = await gas<{ texts: EventTextRow[] }>('getEventTexts', { eventId: event.id }, { withSession: true })
+      setRows(res.texts ?? [])
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal memuat Pusat Teks.', 'error')
+    }
+  }, [event, gasEnabled, toast])
+
+  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    const row = rows.find((r) => r.key === openKey)
+    if (row && !editingId) { setDraft(row.activeBody || row.defaultBody); setDraftLabel('') }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey, rows.length])
+
+  if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
+  const row = rows.find((r) => r.key === openKey)
+  const preview = renderEventText(draft, sampleTokenValues(event))
+
+  const save = async (isActive: boolean) => {
+    if (!draft.trim()) { toast('Isi teks wajib diisi.', 'error'); return }
+    setBusy(true)
+    try {
+      await gas('saveEventText', {
+        eventId: event.id, textKey: openKey, body: draft,
+        ...(editingId ? { id: editingId } : {}),
+        ...(draftLabel.trim() ? { label: draftLabel.trim() } : {}),
+        isActive,
+      }, { withSession: true })
+      toast(isActive ? 'Teks tersimpan dan aktif untuk event ini.' : 'Variasi teks tersimpan.', 'success')
+      setEditingId('')
+      await load()
+      void gasRefresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyimpan teks.', 'error')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-3">
+      <Card>
+        <SectionTitle title="Pusat Teks" subtitle={`13 teks Event Ke-${event.eventNumber} tersimpan di server per event · tepat satu variasi aktif per teks · caption/WA/DM memakai teks aktif`} />
+        <div className="flex flex-wrap gap-1.5">
+          {EVENT_TEXT_KEYS.map((k) => (
+            <button key={k} type="button" onClick={() => { setOpenKey(k); setEditingId('') }}
+              className={`rounded-full px-3 py-1.5 text-xs font-bold ${openKey === k ? 'bg-brand-700 text-white' : 'bg-[var(--surface-alt)] text-slate-600'}`}>
+              {EVENT_TEXT_LABELS[k as EventTextKey]}
+            </button>
+          ))}
+        </div>
+        {row && (
+          <p className="mt-3 text-xs text-slate-500">
+            {row.activeSource === 'SAVED' ? 'Memakai variasi tersimpan yang aktif.' : 'Belum ada variasi aktif — teks bawaan server yang berlaku.'}
+            {' '}{row.variants.length} variasi tersimpan.
+          </p>
+        )}
+        <div className="mt-3 grid gap-3">
+          <Input label="Nama variasi (opsional)" value={draftLabel} onChange={(e) => setDraftLabel(e.target.value)} placeholder="Mis. Versi singkat" />
+          <Textarea label={EVENT_TEXT_LABELS[openKey as EventTextKey]} rows={7} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <div className="flex flex-wrap gap-1.5">
+            {EVENT_TEXT_TOKENS.map((t) => (
+              <button key={t} type="button" className="rounded-md bg-[var(--surface-alt)] px-2 py-1 font-mono text-[11px] font-bold text-brand-700"
+                onClick={() => setDraft((d) => `${d}${d && !d.endsWith(' ') ? ' ' : ''}${t}`)}>{t}</button>
+            ))}
+          </div>
+          <div className="rounded-xl bg-[var(--surface-alt)] p-3">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Preview data contoh</p>
+            <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-slate-800">{preview || '(kosong)'}</p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" disabled={busy || !gasEnabled} onClick={() => void save(false)}>Simpan variasi</Button>
+            <Button disabled={busy || !gasEnabled} onClick={() => void save(true)}>{editingId ? 'Simpan & aktifkan' : 'Simpan & jadikan aktif'}</Button>
+          </div>
+        </div>
+      </Card>
+      {row && row.variants.length > 0 && (
+        <Card>
+          <SectionTitle title={`Variasi — ${row.label}`} subtitle="Satu yang aktif dipakai caption/WA/DM; menghapus yang aktif mengembalikan teks bawaan" />
+          <div className="space-y-2">
+            {row.variants.map((v) => (
+              <div key={v.id} className="rounded-xl border border-[var(--line)] p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-sm text-slate-900">{v.label || 'Variasi'}</strong>
+                  {v.isActive && <Badge tone="green">Aktif</Badge>}
+                  <span className="text-xs text-slate-500">{v.updatedBy} · {fmtDate(v.updatedAt)}</span>
+                </div>
+                <p className="mt-1 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-slate-600">{v.body}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {!v.isActive && <Button size="sm" variant="ghost" onClick={async () => {
+                    try { await gas('setActiveEventText', { id: v.id }, { withSession: true }); toast('Variasi diaktifkan.', 'success'); await load(); void gasRefresh() }
+                    catch (e) { toast(e instanceof Error ? e.message : 'Gagal mengaktifkan.', 'error') }
+                  }}>Jadikan aktif</Button>}
+                  <Button size="sm" variant="ghost" onClick={() => { setEditingId(v.id); setDraft(v.body); setDraftLabel(v.label || '') }}>Edit</Button>
+                  <Button size="sm" variant="danger" onClick={async () => {
+                    try { await gas('deleteEventText', { id: v.id }, { withSession: true }); toast('Variasi dihapus.', 'success'); setEditingId(''); await load(); void gasRefresh() }
+                    catch (e) { toast(e instanceof Error ? e.message : 'Gagal menghapus.', 'error') }
+                  }}><Trash2 size={13} /> Hapus</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(renderEventText(v.body, sampleTokenValues(event))) ? 'Teks disalin.' : 'Gagal menyalin.', 'success')}><Copy size={13} /> Salin</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  )
+}
+
+// --- Promo Paket (Owner) ---------------------------------------------------
+export function PromoPaketPanel() {
+  const event = useActiveEvent()
+  const { gasEnabled, gasRefresh } = useStore()
+  const toast = useToast()
+  const [forms, setForms] = useState<Record<number, { price: string; starts: string; ends: string; quota: string; active: boolean }>>({})
+  const [busyId, setBusyId] = useState<number>(0)
+
+  useEffect(() => {
+    if (!event) return
+    setForms(Object.fromEntries(event.packages.map((p) => [p.id, {
+      price: p.promoPrice != null ? String(p.promoPrice) : '',
+      starts: p.promoStartsAt ? p.promoStartsAt.slice(0, 16) : '',
+      ends: p.promoEndsAt ? p.promoEndsAt.slice(0, 16) : '',
+      quota: p.promoQuota ? String(p.promoQuota) : '',
+      active: p.promoActive !== false,
+    }])))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event?.id, event?.packages.length])
+
+  if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
+
+  const save = async (pkgId: number, cabut = false) => {
+    const pkg = event.packages.find((p) => p.id === pkgId)
+    const f = forms[pkgId]
+    if (!pkg || !f) return
+    const price = cabut || f.price.trim() === '' ? null : Number(f.price)
+    if (price != null && (!Number.isInteger(price) || price < 0 || price >= pkg.price)) {
+      toast(`Harga promo harus bilangan bulat di bawah harga normal ${rupiah(pkg.price)}.`, 'error'); return
+    }
+    setBusyId(pkgId)
+    try {
+      await gas('savePackagePromo', {
+        packageId: pkg.gasId ?? pkg.id,
+        promoPrice: price,
+        promoStartsAt: f.starts ? new Date(f.starts).toISOString() : '',
+        promoEndsAt: f.ends ? new Date(f.ends).toISOString() : '',
+        promoQuota: f.quota.trim() ? Number(f.quota) : 0,
+        promoActive: f.active,
+      }, { withSession: true })
+      toast(price == null ? `Promo ${pkg.packageName} dicabut.` : `Promo ${pkg.packageName} tersimpan: ${rupiah(price)}.`, 'success')
+      await gasRefresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal menyimpan promo paket.', 'error')
+    } finally { setBusyId(0) }
+  }
+
+  return (
+    <div className="space-y-3">
+      <SectionTitle title="Promo Paket" subtitle="Harga promo + periode + kuota opsional per paket · kuota/periode habis harga kembali normal · frame tidak berubah" />
+      {event.packages.filter((p) => p.isActive).map((pkg) => {
+        const view = packagePromoOf(pkg)
+        const f = forms[pkg.id] ?? { price: '', starts: '', ends: '', quota: '', active: true }
+        const set = (patch: Partial<typeof f>) => setForms((s) => ({ ...s, [pkg.id]: { ...f, ...patch } }))
+        return (
+          <Card key={pkg.id}>
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="text-sm text-slate-900">{pkg.packageName}</strong>
+              {view.promoLive
+                ? <><span className="text-sm text-slate-400 line-through">{rupiah(view.normalPrice)}</span><strong className="text-brand-700">{rupiah(view.effectivePrice)}</strong><Badge tone="amber">PROMO</Badge>
+                    <span className="text-xs text-slate-500">{view.promoRemainingQuota == null ? 'tanpa kuota' : `sisa kuota ${view.promoRemainingQuota}`}</span></>
+                : <span className="text-sm text-slate-600">{rupiah(pkg.price)}</span>}
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Input label="Harga promo (Rp)" type="number" min={0} value={f.price} onChange={(e) => set({ price: e.target.value })} placeholder="Kosong = tanpa promo" />
+              <Input label="Mulai (opsional)" type="datetime-local" value={f.starts} onChange={(e) => set({ starts: e.target.value })} />
+              <Input label="Berakhir (opsional)" type="datetime-local" value={f.ends} onChange={(e) => set({ ends: e.target.value })} />
+              <Input label="Kuota (kosong = tanpa kuota)" type="number" min={0} value={f.quota} onChange={(e) => set({ quota: e.target.value })} />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <Toggle checked={f.active} onChange={(v) => set({ active: v })} label="Promo aktif" />
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" disabled={busyId === pkg.id || !gasEnabled} onClick={() => void save(pkg.id, true)}>Cabut promo</Button>
+                <Button size="sm" disabled={busyId === pkg.id || !gasEnabled} onClick={() => void save(pkg.id)}>{busyId === pkg.id ? 'Menyimpan…' : 'Simpan promo'}</Button>
+              </div>
+            </div>
+          </Card>
+        )
+      })}
+    </div>
+  )
+}
+
+// --- Daftar Manual ---------------------------------------------------------
+export function DaftarManualForm() {
+  const event = useActiveEvent()
+  const { state, gasEnabled, gasRefresh } = useStore()
+  const toast = useToast()
+  const [entryType, setEntryType] = useState<'REGULAR' | 'GOLDEN'>('REGULAR')
+  const [name, setName] = useState('')
+  const [isTwin, setIsTwin] = useState(false)
+  const [twinName, setTwinName] = useState('')
+  const [category, setCategory] = useState<Category>('BABY')
+  const [birth, setBirth] = useState('')
+  const [packageId, setPackageId] = useState<number>(0)
+  const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'UNPAID'>('UNPAID')
+  const [goldenCode, setGoldenCode] = useState('')
+  const [whatsapp, setWhatsapp] = useState('')
+  const [handle, setHandle] = useState('')
+  const [domicile, setDomicile] = useState('')
+  const [photos, setPhotos] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const cats = event ? enabledCategoriesOf(event) : []
+  useEffect(() => { if (cats.length && !cats.includes(category)) setCategory(cats[0]) }, [cats, category])
+  useEffect(() => {
+    if (event && !event.packages.some((p) => p.id === packageId && p.isActive)) {
+      setPackageId(event.packages.find((p) => p.isActive)?.id ?? 0)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event?.id])
+
+  if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
+  const pkg = event.packages.find((p) => p.id === packageId)
+  const quota = entryType === 'GOLDEN' ? 3 : (pkg?.photoQuota ?? 1)
+  const methods = state.paymentMethods.filter((m) => m.eventId === event.id && m.isActive)
+
+  const onFiles = async (e: ChangeEvent<HTMLInputElement>) => {
+    const urls: string[] = []
+    for (const f of Array.from(e.target.files ?? [])) {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) { toast(`Format ${f.name} tidak didukung.`, 'error'); continue }
+      if (f.size > 10 * 1024 * 1024) { toast(`Ukuran ${f.name} melebihi 10 MB.`, 'error'); continue }
+      urls.push(await readFileAsDataURL(f))
+    }
+    setPhotos((prev) => [...prev, ...urls].slice(0, quota))
+    e.target.value = ''
+  }
+
+  const submit = async () => {
+    if (!name.trim()) { toast('Nama anak wajib diisi.', 'error'); return }
+    if (isTwin && !twinName.trim()) { toast('Nama anak kembar kedua wajib diisi.', 'error'); return }
+    if (whatsapp.trim()) {
+      const wa = validateWaNumber(whatsapp)
+      if (!wa.ok) { toast(wa.message ?? 'Nomor WhatsApp tidak valid.', 'error'); return }
+    }
+    if (entryType === 'REGULAR' && !pkg) { toast('Pilih paket dulu.', 'error'); return }
+    setBusy(true); setResult('')
+    try {
+      const draftId = uid('reg')
+      const photoIds: string[] = []
+      for (let i = 0; i < photos.length; i++) {
+        const resized = await resizeImageToJpeg(photos[i])
+        const up = await uploadPhotoToGas(resized, { caption: `Foto peserta ${name.trim()}`, photoIndex: i + 1, draftId, childName: name.trim() })
+        photoIds.push(up.photoId)
+      }
+      const res = await gas<{ participantLabel: string; status: string; paymentStatus: string; message: string }>(
+        'createManualRegistration', {
+          eventId: event.id, entryType,
+          childFullName: name.trim(), isTwin, twinName: isTwin ? twinName.trim() : '',
+          category, ...(birth ? { birthDate: birth } : {}),
+          ...(entryType === 'REGULAR'
+            ? { packageId: pkg?.gasId ?? pkg?.id, paymentStatus, ...(methods[0] ? { paymentMethodLabel: methods[0].label } : {}) }
+            : (goldenCode.trim() ? { goldenTicketCode: goldenCode.trim().toUpperCase() } : {})),
+          photoIds, draftId,
+          whatsappNumber: whatsapp.trim(), instagramHandle: handle.trim(), domicile: domicile.trim(),
+        }, { withSession: true })
+      const label = res.participantLabel || (entryType === 'GOLDEN' ? 'FREE' : '')
+      setResult(`${name.trim()} terdaftar langsung terverifikasi${label ? ` · label ${label}` : ''} · ${res.paymentStatus === 'UNPAID' ? 'belum bayar (tandai lunas di Verifikasi)' : res.paymentStatus === 'FREE' ? 'gratis' : 'lunas'}${photos.length === 0 ? ' · foto menyusul' : ''}.`)
+      toast(res.message || 'Peserta manual terdaftar.', 'success')
+      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode('')
+      await gasRefresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal mendaftarkan peserta manual.', 'error')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-3">
+      <Card>
+        <SectionTitle title="Daftar Manual" subtitle={`Event Ke-${event.eventNumber} · langsung terverifikasi · foto/WA/IG/tanggal lahir boleh kosong menyusul`}
+          action={<Badge tone="amber">Reguler bernomor · Golden FREE</Badge>} />
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-alt)] p-1" role="tablist" aria-label="Jenis pendaftaran manual">
+          {(['REGULAR', 'GOLDEN'] as const).map((t) => (
+            <button key={t} type="button" role="tab" aria-selected={entryType === t} onClick={() => { setEntryType(t); setPhotos((p) => p.slice(0, t === 'GOLDEN' ? 3 : quota)) }}
+              className={`rounded-lg px-3 py-2 text-sm font-bold ${entryType === t ? 'bg-brand-700 text-white' : 'text-slate-500'}`}>
+              {t === 'REGULAR' ? 'Reguler' : 'Golden (FREE)'}
+            </button>
+          ))}
+        </div>
+        <label className="mb-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-gold-200 bg-gold-50/70 p-3">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c1d3e]" checked={isTwin} onChange={(e) => setIsTwin(e.target.checked)} />
+          <span className="text-sm"><strong className="text-slate-900">Anak kembar — satu entri</strong><span className="block text-xs text-slate-600">Satu paket, satu nomor/FREE, satu kuota foto.</span></span>
+        </label>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Input label="Nama lengkap anak *" value={name} onChange={(e) => setName(e.target.value)} />
+          {isTwin && <Input label="Nama kembar kedua *" value={twinName} onChange={(e) => setTwinName(e.target.value)} />}
+          <Select label="Kategori (langsung)" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+            {cats.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+          </Select>
+          <Input label="Tanggal lahir (boleh kosong)" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
+          {entryType === 'REGULAR' ? (
+            <>
+              <Select label="Paket" value={pkg?.id ?? ''} onChange={(e) => setPackageId(Number(e.target.value))}>
+                {event.packages.filter((p) => p.isActive).map((p) => {
+                  const v = packagePromoOf(p)
+                  return <option key={p.id} value={p.id}>{p.packageName} · {v.promoLive ? `PROMO ${rupiah(v.effectivePrice)} (normal ${rupiah(v.normalPrice)})` : rupiah(p.price)} · {p.photoQuota} foto</option>
+                })}
+              </Select>
+              <Select label="Pembayaran" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'PAID' | 'UNPAID')}>
+                <option value="UNPAID">Belum bayar</option>
+                <option value="PAID">Sudah lunas</option>
+              </Select>
+            </>
+          ) : (
+            <Input label="Kode Golden Ticket (boleh kosong = dibuat langsung Admin)" value={goldenCode} onChange={(e) => setGoldenCode(e.target.value.toUpperCase())} placeholder="GT-XXXX-XXXX" />
+          )}
+          <Input label="Nomor WhatsApp (boleh kosong)" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
+          <Input label="Instagram (boleh kosong)" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@username" />
+          <Input label="Domisili (boleh kosong)" value={domicile} onChange={(e) => setDomicile(e.target.value)} />
+        </div>
+        <div className="mt-4">
+          <p className="text-sm font-bold text-slate-800">Foto (boleh menyusul, maks {quota})</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {photos.map((url, i) => (
+              <span key={i} className="relative">
+                <img src={url} alt={`Foto ${i + 1}`} className="h-20 w-20 rounded-lg object-cover" />
+                <button type="button" aria-label={`Hapus foto ${i + 1}`} className="absolute -right-1.5 -top-1.5 rounded-full bg-rose-600 px-1.5 text-xs font-bold text-white"
+                  onClick={() => setPhotos((p) => p.filter((_, x) => x !== i))}>×</button>
+              </span>
+            ))}
+            {photos.length < quota && <Button variant="ghost" onClick={() => fileRef.current?.click()}><Plus size={14} /> Tambah foto</Button>}
+          </div>
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={onFiles} />
+        </div>
+        {result && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{result}</p>}
+        <div className="mt-4 flex justify-end">
+          <Button onClick={() => void submit()} disabled={busy || !gasEnabled} className="px-6">
+            <UserPlus size={15} /> {busy ? 'Mendaftarkan…' : entryType === 'GOLDEN' ? 'Daftarkan Golden (FREE)' : 'Daftarkan Reguler'}
+          </Button>
+        </div>
+        {!gasEnabled && <p className="mt-2 text-xs text-amber-700">Daftar manual memerlukan server (mode GAS).</p>}
+      </Card>
+    </div>
+  )
+}
+
+export { waLinkWithText }

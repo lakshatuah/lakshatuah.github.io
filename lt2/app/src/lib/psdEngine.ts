@@ -1170,11 +1170,14 @@ export const splitTextLines = (text: string): string[] => text.split(/\r\n|\r|\n
  */
 export const adaptNomorPesertaValue = (originalText: string, value: string, kategori?: string): string => {
   const v = String(value)
+  // Golden Ticket: label FREE tampil apa adanya, tidak jadi FREE-K/#FREE.
+  if (v.trim().toUpperCase() === 'FREE') return 'FREE'
   const original = originalText.trim()
   if (/-\s*[A-Za-z]\s*$/.test(original) && /\d/.test(original)) {
     const plain = v.replace(/^\s*#\s*/, '').replace(/\s*-\s*[A-Za-z]\s*$/, '').trim()
     if (!plain) return plain
-    const kat = String(kategori ?? '').trim().toUpperCase()
+    const katRaw = String(kategori ?? '').trim().toUpperCase()
+    const kat = katRaw.includes('BABY') ? 'BABY' : katRaw.includes('KIDS') ? 'KIDS' : katRaw.includes('OPEN') ? 'OPEN' : katRaw
     const code = kat === 'KIDS' ? 'K' : kat === 'BABY' ? 'B' : kat === 'OPEN' ? 'O'
       : kat && kat !== 'ALL' ? kat.replace(/[^A-Z]/g, '').charAt(0) : ''
     return code ? `${plain}-${code}` : plain

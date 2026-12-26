@@ -262,7 +262,23 @@ export const trophyTypeFromText = (text: string): TrophyType | undefined => {
 
 // --- GAS → lokal -----------------------------------------------------------
 
+const promoFieldsOf = (row: GasRow) => ({
+  normalPrice: row.normalPrice === undefined ? toNum(row.price) : toNum(row.normalPrice),
+  effectivePrice: row.effectivePrice === undefined ? toNum(row.price) : toNum(row.effectivePrice),
+  promoLive: toBool(row.promoLive),
+  promoConfigured: toBool(row.promoConfigured),
+  promoPrice: row.promoPrice === '' || row.promoPrice === null || row.promoPrice === undefined ? null : toNum(row.promoPrice),
+  promoDiscount: toNum(row.promoDiscount),
+  promoStartsAt: toStr(row.promoStartsAt),
+  promoEndsAt: toStr(row.promoEndsAt),
+  promoQuota: toNum(row.promoQuota),
+  promoClaimedCount: toNum(row.promoClaimedCount),
+  promoRemainingQuota: row.promoRemainingQuota === null || row.promoRemainingQuota === undefined ? null : toNum(row.promoRemainingQuota),
+  promoActive: row.promoActive === undefined ? true : toBool(row.promoActive, true),
+})
+
 export const mapGasPackageToCatalog = (row: GasRow): CatalogPackage => ({
+  ...promoFieldsOf(row),
   id: toStr(row.id),
   eventId: toNum(row.eventId),
   name: toStr(row.packageName),
@@ -296,6 +312,8 @@ export const mapGasPackageToLegacy = (row: GasRow, numericId: number): EventPack
     sortOrder: toNum(row.sortOrder, 1),
     isFeatured: toBool(row.featured),
     usageCount: toNum(row.usageCount),
+    gasId: toStr(row.id),
+    ...promoFieldsOf(row),
   }
 }
 
@@ -652,6 +670,15 @@ export const mapGasRegistrationToLocal = (
     : toBool((row.antiZonkShipping as GasRow).sent),
   isTwin: toBool(row.isTwin),
   twinName: optStr(row.twinName),
+  entryType: toStr(row.entryType) === 'GOLDEN' ? 'GOLDEN' : 'REGULAR',
+  participantLabel: optStr(row.participantLabel) ?? (toStr(row.entryType) === 'GOLDEN' ? 'FREE' : undefined),
+  categorySource: (['DOB','MANUAL','STAFF'].includes(toStr(row.categorySource)) ? toStr(row.categorySource) : (toStr(row.birthDate) ? 'DOB' : 'MANUAL')) as Registration['categorySource'],
+  categoryLabel: optStr(row.categoryLabel),
+  frameCategoryText: optStr(row.frameCategoryText),
+  paymentStatus: (['PAID','UNPAID','FREE','PENDING'].includes(toStr(row.paymentStatus)) ? toStr(row.paymentStatus) : (toStr(row.entryType) === 'GOLDEN' ? 'FREE' : 'PAID')) as Registration['paymentStatus'],
+  discountSource: optStr(row.discountSource),
+  packagePromoPrice: row.packagePromoPrice === '' || row.packagePromoPrice === null || row.packagePromoPrice === undefined ? null : toNum(row.packagePromoPrice),
+  packagePromoDiscountAmount: toNum(row.packagePromoDiscountAmount),
   likes: toNum(row.likes),
   comments: toNum(row.comments),
   approvedBy: optStr(row.approvedBy),
@@ -713,6 +740,11 @@ export const mapGasGalleryItemToLocal = (
   finalAmount: 0,
   intakeSource: 'SELF_SERVICE',
   status: 'PUBLISHED',
+  entryType: toStr(item.entryType) === 'GOLDEN' || toStr(item.participantLabel) === 'FREE' ? 'GOLDEN' : 'REGULAR',
+  participantLabel: optStr(item.participantLabel),
+  categorySource: (['DOB','MANUAL','STAFF'].includes(toStr(item.categorySource)) ? toStr(item.categorySource) : undefined) as Registration['categorySource'],
+  frameCategoryText: optStr(item.frameCategoryText),
+  paymentStatus: (['PAID','UNPAID','FREE','PENDING'].includes(toStr(item.paymentStatus)) ? toStr(item.paymentStatus) : undefined) as Registration['paymentStatus'],
   isPostedToIg: true,
   likes: 0,
   comments: 0,
@@ -738,6 +770,8 @@ export const mapGasWinnerToLocal = (row: GasRow, regs: Registration[] = []): Win
     registrationId: toStr(row.registrationId),
     childFullName: reg?.childFullName ?? '',
     participantNumber: reg?.participantNumber,
+    participantLabel: optStr(row.participantLabel) ?? reg?.participantLabel,
+    entryType: (toStr(row.entryType) === 'GOLDEN' ? 'GOLDEN' : reg?.entryType) as Winner['entryType'],
     category: reg?.category,
     instagramHandle: reg?.instagramHandle ?? '',
     ageDisplay: reg?.ageDisplay ?? '',
@@ -799,6 +833,8 @@ export const mapGasWinnerListItemToLocal = (
     participantNumber: item.participantNumber === '' || item.participantNumber === null || item.participantNumber === undefined
       ? reg?.participantNumber
       : toNum(item.participantNumber),
+    participantLabel: optStr(item.participantLabel) ?? reg?.participantLabel,
+    entryType: (toStr(item.entryType) === 'GOLDEN' || toStr(item.participantLabel) === 'FREE' ? 'GOLDEN' : reg?.entryType) as Winner['entryType'],
     category: castOr(item.category, ['BABY', 'KIDS', 'OPEN'] as const, reg?.category ?? 'KIDS'),
     // C10: id foto pemenang (dipakai PhotoImg via getPhoto; fallback =
     // foto pertama pendaftaran bila selectedPhotoId kosong).
@@ -1115,6 +1151,7 @@ interface GasEventDetail {
   totalPrizeValue?: unknown
   /** Special Offer live event ini (backend baru; lama: tidak ada). */
   specialOffers?: GasRow[]
+  texts?: Record<string, string>
 }
 
 /**
@@ -1224,6 +1261,7 @@ function buildHydration(source: HydrationSource, role?: 'OWNER' | 'ADMIN' | null
     if (detail.totalPrizeValue !== undefined) mappedEvent.totalPrizeValue = toNum(detail.totalPrizeValue)
     const detailClosed = (detail as unknown as Record<string, unknown>).registrationClosed
     if (detailClosed !== undefined) mappedEvent.registrationClosed = toBool(detailClosed)
+    if (detail.texts && typeof detail.texts === 'object') mappedEvent.texts = detail.texts
     events.push({ ...mappedEvent, packages: legacyPackages, templates: [] })
     catalogPackages.push(...(detail.packages ?? []).map(mapGasPackageToCatalog))
     prizes.push(...(detail.prizes ?? []).map(mapGasPrizeToLocal))
@@ -1868,7 +1906,7 @@ export const mirrorRegistrationToGas = async (
       })
       paymentProofPhotoId = uploaded.photoId
     }
-    const submitted = await gas<{ registrationId: string }>('submitRegistration', {
+    const submitted = await gas<{ registrationId: string; participantLabel?: string; entryType?: string; paymentStatus?: string; categorySource?: string }>('submitRegistration', {
       eventId: reg.eventId,
       packageId: opts.reversePkgMap.get(reg.packageId) ?? reg.packageId,
       childFullName: reg.childFullName,
@@ -1894,6 +1932,9 @@ export const mirrorRegistrationToGas = async (
       // draftId yang sama dengan unggahan foto → GAS mengaitkan topik
       // Telegram peserta ini ke baris pendaftaran GAS yang baru dibuat.
       draftId: reg.id,
+      ...(reg.goldenTicketCode ? { goldenTicketCode: reg.goldenTicketCode } : {}),
+      ...(reg.categorySource === 'MANUAL' && !reg.birthDate ? { category: reg.category } : {}),
+      ...(reg.expectedPackagePromoPrice != null ? { expectedPackagePromoPrice: reg.expectedPackagePromoPrice } : {}),
     })
     // Catat pemetaan id lokal → id GAS supaya mirror verifikasi/hapus
     // berikutnya menargetkan baris Sheet yang benar (tanpa menunggu

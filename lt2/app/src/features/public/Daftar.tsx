@@ -18,6 +18,9 @@ import type { CatalogPackage, ContestEvent, Coupon, EventCoupon, EventPackage, R
 import { activeSpecialOfferFor, resolvePromoCoupon, specialOfferDiscount } from '../../lib/specialOffer'
 import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
 import { formatDate } from '../../lib/utils'
+import { gas } from '../../lib/gas'
+import { packagePromoOf } from '../../lib/limaFitur'
+import type { Category } from '../../types'
 
 interface PickedPhoto { id: string; name: string; size: number; dataUrl: string }
 
@@ -314,6 +317,14 @@ export function Daftar() {
   const [eventCoupon, setEventCoupon] = useState<EventCoupon | null>(null)
   const [eventCouponError, setEventCouponError] = useState('')
   const [paymentMethodId, setPaymentMethodId] = useState<number>(0)
+  // Golden Ticket (backend v91): kode dari link claim ?golden= atau ketik manual.
+  const [goldenCode, setGoldenCode] = useState(() => (searchParams.get('golden') ?? '').toUpperCase())
+  const [goldenValid, setGoldenValid] = useState(false)
+  const [goldenMsg, setGoldenMsg] = useState('')
+  const [goldenChecking, setGoldenChecking] = useState(false)
+  // Kategori manual: tanpa tanggal lahir, pilih kategori terbuka.
+  const [manualCategory, setManualCategory] = useState(false)
+  const [manualCat, setManualCat] = useState<Category>('BABY')
   const [qrisUrl, setQrisUrl] = useState('')
   const [qrisOpen, setQrisOpen] = useState(false)
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
@@ -424,17 +435,27 @@ export function Daftar() {
   // Aturan tumpuk: promo dan kupon TIDAK dijumlah — potongan lebih
   // besar menang (seri → promo, kupon tetap bisa dipakai lain kali).
   // Server menerapkan aturan yang sama saat submit.
+  const pkgPromo = pkg ? packagePromoOf(pkg) : null
+  const packagePromoDiscount = pkgPromo?.promoLive && pkg ? pkg.price - pkgPromo.effectivePrice : 0
   const resolvedDiscount = resolvePromoCoupon(promoDiscount, couponDiscountTotal)
-  const discount = resolvedDiscount.discount
-  const discountSource = resolvedDiscount.source
+  // Promo paket vs Special Offer vs kupon: terbesar menang; seri promo
+  // paket > Special Offer > kupon (kontrak backend v91).
+  const discount = goldenValid ? (pkg?.price ?? 0) : Math.max(packagePromoDiscount, resolvedDiscount.discount)
+  const discountSource: 'PACKAGE_PROMO' | 'PROMO' | 'COUPON' | 'NONE' = goldenValid
+    ? 'NONE'
+    : packagePromoDiscount > 0 && packagePromoDiscount >= resolvedDiscount.discount
+      ? 'PACKAGE_PROMO'
+      : resolvedDiscount.source
+  const goldenPkg = wizardPackages.find((x) => x.packageCode === 'REG_3' && x.photoQuota === 3)
+    ?? wizardPackages.find((x) => x.photoQuota === 3)
   // Kupon yang diklaim tetapi tidak memberi potongan pada paket terpilih
   // (mis. paket diganti setelah klaim dan paket baru di luar cakupan
   // kupon) — ditandai jelas; server tetap penegak terakhir saat kirim.
   // m16: peringatan ini juga berlaku untuk kupon event, bukan hanya kupon
   // legacy (sebelumnya kupon event yang jadi 0 diam-diam lolos).
-  const couponNotice = pkg && couponDiscountTotal === 0 && (legacyCoupon || eventCoupon)
+  const couponNotice = !goldenValid && pkg && couponDiscountTotal === 0 && (legacyCoupon || eventCoupon)
     ? 'Kupon ini tidak memberi potongan untuk paket yang dipilih — paket ini di luar cakupan kupon. Ganti paket atau lepas kuponnya.' : ''
-  const finalAmount = Math.max(0, (pkg?.price ?? 0) - discount)
+  const finalAmount = goldenValid ? 0 : Math.max(0, (pkg?.price ?? 0) - discount)
   const needProof = finalAmount > 0
   // Metode pembayaran aktif milik Owner untuk event ini. Bila Owner sudah
   // mengaturnya, daftar inilah yang dipilih peserta (dan ditautkan ke
@@ -527,6 +548,14 @@ export function Daftar() {
     setHasDraft(true)
   }, [event, submitted, step, childName, isTwin, twinName, birthDate, domicile, handle, whatsapp, packageId, couponQuery, eventCouponCode, paymentMethodId, photos])
 
+  const goldenAutoRef = useRef(false)
+  useEffect(() => {
+    if (goldenAutoRef.current || !event || !goldenCode.trim() || gasStatus === 'loading') return
+    goldenAutoRef.current = true
+    void checkGolden(goldenCode)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event?.id, gasStatus])
+
   // ADAPTASI PORT (W3): guard hidrasi GAS dari Daftar lt2 (ccab4ea) —
   // live tidak punya ini karena datanya selalu dari server. Selama
   // hidrasi berjalan tampilkan loading; bila gagal tampilkan error +
@@ -617,9 +646,12 @@ export function Daftar() {
     // benar-benar ada di daftar yang ditampilkan wizard (bukan sekadar
     // packageId terisi) — dari Daftar lt2.
     if (target === 0 && !hasValidPackageSelection(packageId, wizardPackages)) errs.package = 'Pilih paket terlebih dahulu.'
+    if (target === 0 && goldenCode.trim() && !goldenValid) errs.golden = goldenMsg || 'Tekan Cek Golden Ticket dulu — kode harus valid sebelum lanjut.'
+    if (target === 0 && goldenValid && goldenPkg && packageId !== goldenPkg.id) errs.package = 'Golden Ticket terkunci ke paket 3 foto gratis.'
     if (target === 1) {
       if (!childName.trim()) errs.childName = openEnabled ? 'Nama peserta wajib diisi.' : 'Nama anak wajib diisi.'
-      if (!birthDate) errs.birthDate = 'Tanggal lahir wajib diisi.'
+      if (!manualCategory && !birthDate) errs.birthDate = 'Tanggal lahir wajib diisi.'
+      if (manualCategory && !enabledCategories.includes(manualCat)) errs.birthDate = 'Pilih kategori yang dibuka untuk event ini.'
       if (!domicile.trim()) errs.domicile = 'Domisili wajib diisi.'
       if (!normalizeHandle(handle)) errs.handle = 'Akun Instagram wajib diisi.'
       if (!whatsapp.trim()) errs.whatsapp = 'Nomor WhatsApp wajib diisi.'
@@ -628,7 +660,7 @@ export function Daftar() {
         const waCheck = validateWaNumber(whatsapp)
         if (!waCheck.ok) errs.whatsapp = waCheck.message ?? 'Nomor WhatsApp tidak valid.'
       }
-      const ageError = age ? registrationAgeError(age, enabledCategories) : null
+      const ageError = !manualCategory && age ? registrationAgeError(age, enabledCategories) : null
       if (ageError) errs.birthDate = ageError
       if (isTwin && !twinName.trim()) errs.twinName = 'Nama anak kembar kedua wajib diisi.'
       else if (isTwin && twinName.trim().toLowerCase() === childName.trim().toLowerCase()) errs.twinName = 'Nama anak kembar kedua harus berbeda dari nama pertama.'
@@ -636,10 +668,10 @@ export function Daftar() {
     }
     if (target === 2) { const qc = checkPhotoQuota(photos.length, pkg.photoQuota); if (!qc.ok) errs.photos = qc.message ?? `Unggah maksimal ${pkg.photoQuota} foto.` }
     if (target === 3) {
-      if (ownerMethods.length > 0 && !selectedMethod) errs.paymentMethod = 'Pilih metode pembayaran terlebih dahulu.'
-      if (needProof && !proofUrl) errs.proof = 'Bukti pembayaran wajib diunggah.'
-      if (couponNotice) errs.coupon = couponNotice
-      if (eventCouponError) errs.eventCoupon = eventCouponError
+      if (!goldenValid && ownerMethods.length > 0 && !selectedMethod) errs.paymentMethod = 'Pilih metode pembayaran terlebih dahulu.'
+      if (!goldenValid && needProof && !proofUrl) errs.proof = 'Bukti pembayaran wajib diunggah.'
+      if (!goldenValid && couponNotice) errs.coupon = couponNotice
+      if (!goldenValid && eventCouponError) errs.eventCoupon = eventCouponError
       if (!agreed) errs.agreed = 'Centang pernyataan untuk mengirim.'
     }
     setErrors(errs)
@@ -685,6 +717,30 @@ export function Daftar() {
   // ADAPTASI PORT (W3) — kolisi claimCoupon: live `await
   // claimCoupon(couponQuery, pkg.id)`; lt2 `claimCoupon(query)` sinkron
   // (argumen paket tidak ada — cakupan paket dicek di couponDiscount).
+  const checkGolden = async (codeRaw?: string) => {
+    const code = (codeRaw ?? goldenCode).trim().toUpperCase()
+    if (!code || !event) return
+    setGoldenChecking(true)
+    try {
+      const res = await gas<{ valid: boolean; status: string; message: string; packageId?: string }>(
+        'validateGoldenTicket', { eventId: event.id, code })
+      if (res.valid) {
+        setGoldenValid(true)
+        setGoldenMsg(res.message || 'Golden Ticket valid — paket 3 foto gratis, label FREE.')
+        const gp = wizardPackages.find((x) => x.gasId && String(x.gasId) === String(res.packageId))
+          ?? wizardPackages.find((x) => x.packageCode === 'REG_3' && x.photoQuota === 3)
+          ?? wizardPackages.find((x) => x.photoQuota === 3)
+        if (gp) { setPackageId(gp.id); setPhotos((prev) => prev.slice(0, 3)) }
+        toast('Golden Ticket valid — paket 3 foto gratis terkunci.')
+      } else {
+        setGoldenValid(false)
+        setGoldenMsg(res.message || (res.status === 'USED' ? 'tiket sudah dipakai' : res.status === 'EXPIRED' ? 'tiket sudah hangus' : 'Kode Golden Ticket tidak ditemukan.'))
+      }
+    } catch (e) {
+      setGoldenValid(false)
+      setGoldenMsg(e instanceof Error ? e.message : 'Gagal memeriksa Golden Ticket.')
+    } finally { setGoldenChecking(false) }
+  }
   const onClaim = () => {
     setClaiming(true)
     try {
@@ -782,27 +838,38 @@ export function Daftar() {
       // apa adanya. couponId hanya dikirim bila memberi diskon.
       const res = await submitRegistrationAsync({
         id: uid('reg'), eventId: event.id,
-        childFullName: displayChildName, birthDate,
-        ageDisplay: age?.ageDisplay ?? '', category: age?.category ?? 'BABY',
+        childFullName: displayChildName, birthDate: manualCategory ? '' : birthDate,
+        ageDisplay: manualCategory ? '' : (age?.ageDisplay ?? ''),
+        category: manualCategory ? manualCat : (age?.category ?? 'BABY'),
+        categorySource: manualCategory ? 'MANUAL' : 'DOB',
+        entryType: goldenValid ? 'GOLDEN' : 'REGULAR',
+        participantLabel: goldenValid ? 'FREE' : undefined,
+        paymentStatus: goldenValid ? 'FREE' : 'PENDING',
+        goldenTicketCode: goldenValid ? goldenCode.trim().toUpperCase() : undefined,
+        expectedPackagePromoPrice: !goldenValid && discountSource === 'PACKAGE_PROMO' && pkgPromo ? pkgPromo.effectivePrice : undefined,
         domicile: domicile.trim(), instagramHandle: `@${normalizeHandle(handle)}`,
         whatsappNumber: whatsapp.trim(), packageId,
         couponId: discountSource === 'COUPON' && couponKind === 'LEGACY' ? legacyCoupon?.id : undefined,
         eventCouponId: claimedEventCouponId ?? null,
         specialOfferId: discountSource === 'PROMO' ? offer?.id : undefined,
         specialOfferTitle: discountSource === 'PROMO' ? offer?.title : undefined,
-        promoDiscountAmount: discountSource === 'PROMO' ? promoDiscount : 0,
-        originalAmount: pkg.price, discountAmount: discount, finalAmount,
+        promoDiscountAmount: discountSource === 'PROMO' ? promoDiscount : discountSource === 'PACKAGE_PROMO' ? packagePromoDiscount : 0,
+        packagePromoPrice: discountSource === 'PACKAGE_PROMO' && pkgPromo ? pkgPromo.effectivePrice : null,
+        packagePromoDiscountAmount: discountSource === 'PACKAGE_PROMO' ? packagePromoDiscount : 0,
+        discountSource,
+        originalAmount: goldenValid ? 0 : pkg.price, discountAmount: goldenValid ? 0 : discount, finalAmount,
         paymentMethod: selectedMethod?.methodType,
         paymentMethodId: selectedMethod?.id,
         paymentMethodLabel: selectedMethod?.label,
-        paymentProofUrl: proofUrl || undefined,
+        paymentProofUrl: goldenValid ? undefined : (proofUrl || undefined),
         intakeSource: 'SELF_SERVICE', status: 'PENDING_VERIFY', isPostedToIg: false,
         isTwin: isTwin || undefined,
         twinName: isTwin ? twinName.trim() : undefined,
         createdAt: new Date().toISOString(), photos: regPhotos,
       }, discountSource === 'COUPON' && couponKind === 'EVENT' ? eventCoupon?.code : undefined)
       if (!res.ok) {
-        if (res.code === 'SPECIAL_OFFER_UNAVAILABLE') {
+        if (res.code === 'SPECIAL_OFFER_UNAVAILABLE' || res.code === 'PACKAGE_PROMO_UNAVAILABLE') {
+          if (res.code === 'PACKAGE_PROMO_UNAVAILABLE') void gasRefresh()
           // Promo berakhir/habis/berubah harga: jangan diam-diam lanjut
           // harga normal — minta persetujuan pendaftar dulu.
           setPromoGone(res.message)
@@ -840,7 +907,7 @@ export function Daftar() {
         <Card className="text-center p-5 sm:p-8">
           <div className="rounded-2xl mx-auto flex h-16 w-16 items-center justify-center bg-brand-700 text-white sm:h-20 sm:w-16"><CheckCircle2 size={30} /></div>
           <h2 className="mt-4 font-display text-xl font-bold text-slate-900 sm:mt-5 sm:text-2xl">Pendaftaran Berhasil Dikirim</h2>
-          <p className="mt-2 break-words text-sm leading-relaxed text-slate-600 sm:text-base">Terima kasih, {displayChildName}. Tunggu verifikasi admin; nomor peserta akan diterbitkan setelah disetujui{isTwin ? ' — satu nomor peserta untuk pasangan kembar ini' : ''}. E-Sertifikat peserta bisa diunduh di halaman Cek Status setelah foto diposting panitia.</p>
+          <p className="mt-2 break-words text-sm leading-relaxed text-slate-600 sm:text-base">Terima kasih, {displayChildName}. {goldenValid ? 'Golden Ticket FREE — tanpa nomor peserta, label FREE. Tunggu verifikasi admin.' : 'Tunggu verifikasi admin; nomor peserta akan diterbitkan setelah disetujui'}{isTwin ? ' — satu nomor peserta untuk pasangan kembar ini' : ''}. E-Sertifikat peserta bisa diunduh di halaman Cek Status setelah foto diposting panitia.</p>
           <div className="mt-4 space-y-2 rounded-2xl bg-slate-50 p-4 text-left text-sm leading-relaxed sm:mt-6 sm:p-5 sm:text-base">
             <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Nama</span><span className="break-words text-right font-semibold">{displayChildName}</span></p>
             <p className="flex justify-between"><span className="text-slate-500">Event</span><span className="font-semibold">Event Ke-{event.eventNumber}</span></p>
@@ -931,7 +998,7 @@ export function Daftar() {
                     : 'border-[var(--line)] hover:border-brand-200'}`}
                 >
                   {active && <span className={`animate-fade absolute inset-x-0 top-0 h-1 ${gold ? 'bg-gold-400' : 'bg-brand-700'}`} aria-hidden="true" />}
-                  <button onClick={() => setPackageId(p.id)} aria-pressed={active} className="block w-full px-3 pb-2 pt-2.5 text-left sm:px-4 sm:pb-3 sm:pt-4">
+                  <button onClick={() => { if (!goldenValid) setPackageId(p.id) }} disabled={goldenValid && !active} aria-pressed={active} className="block w-full px-3 pb-2 pt-2.5 text-left sm:px-4 sm:pb-3 sm:pt-4">
                     <span className="flex items-start gap-2.5">
                       <span className={`rounded-xl flex h-11 w-11 shrink-0 items-center justify-center sm:h-12 sm:w-12 ${style.color}`}><Icon size={18} /></span>
                       <span className="min-w-0 flex-1">
@@ -951,19 +1018,20 @@ export function Daftar() {
                     </span>
                     <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 sm:mt-3.5">
                       <span>
-                        {cardOffer && cardOffer.promoPrice < p.price ? (
+                        {(() => { const pp = packagePromoOf(p); const best = Math.min(pp.promoLive ? pp.effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price); return best < p.price ? (
                           <>
                             <span className="block text-[11px] font-semibold text-slate-400 line-through decoration-gold-500 decoration-2">{rupiah(p.price)}</span>
-                            <span className={`block font-display text-xl font-extrabold leading-none sm:text-[26px] ${gold ? 'text-gold-700' : 'text-brand-700'}`}>{rupiah(cardOffer.promoPrice)}</span>
-                            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-800 px-2 py-0.5 text-[10px] font-extrabold text-gold-300"><Sparkles size={10} /> {cardOffer.title}</span>
+                            <span className={`block font-display text-xl font-extrabold leading-none sm:text-[26px] ${gold ? 'text-gold-700' : 'text-brand-700'}`}>{rupiah(best)}</span>
+                            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-800 px-2 py-0.5 text-[10px] font-extrabold text-gold-300"><Sparkles size={10} /> {pp.promoLive && pp.effectivePrice <= best ? 'PROMO' : cardOffer?.title}</span>
+                            {pp.promoLive && pp.promoRemainingQuota != null && <span className="mt-1 block text-[10px] font-semibold text-slate-500">Sisa kuota promo {pp.promoRemainingQuota}</span>}
                           </>
-                        ) : (
+                        ) : null })() ?? (
                           <span className={`block font-display text-xl font-extrabold leading-none sm:text-[26px] ${gold ? 'text-gold-700' : 'text-brand-700'}`}>{rupiah(p.price)}</span>
                         )}
                         {/* Per foto dari harga yang dibayar: harga promo
                             bila promo aktif untuk paket ini (sama seperti
                             kartu Beranda), bukan harga normal. */}
-                        <span className="mt-0.5 block text-[10px] font-medium text-slate-500 sm:mt-1 sm:text-[11px]">≈ {rupiah(pricePerPhoto(p, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price))} per foto</span>
+                        <span className="mt-0.5 block text-[10px] font-medium text-slate-500 sm:mt-1 sm:text-[11px]">≈ {rupiah(pricePerPhoto(p, Math.min(packagePromoOf(p).promoLive ? packagePromoOf(p).effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price)))} per foto</span>
                       </span>
                       <span className="flex items-center gap-1.5 pb-0.5" aria-label={`${p.photoQuota} foto`}>
                         <span className="flex items-center gap-[3px]">
@@ -993,6 +1061,17 @@ export function Daftar() {
             return (
               <Card className="p-3 sm:p-5 [&_.mb-5]:mb-3">
                 <SectionTitle title="Pilih Paket Pendaftaran" subtitle="1 pendaftar = 1 nomor peserta untuk semua foto · sepasang anak kembar = 1 entri, harga tetap 1 paket" />
+                <div className="mb-3 rounded-2xl border border-gold-300 bg-gold-50/70 px-3.5 py-3">
+                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-brand-900"><Ticket size={14} /> Punya Golden Ticket?</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">Claim kode untuk paket 3 foto gratis (label FREE, tanpa nomor peserta, pembayaran dilewati).</p>
+                  <div className="mt-2 flex gap-2">
+                    <Input className="flex-1" value={goldenCode} onChange={(e) => { setGoldenCode(e.target.value.toUpperCase()); setGoldenValid(false); setGoldenMsg(''); clearError('golden') }} placeholder="GT-XXXX-XXXX" aria-label="Kode Golden Ticket" />
+                    <Button size="sm" variant="ghost" disabled={goldenChecking || !goldenCode.trim()} onClick={() => void checkGolden()}>{goldenChecking ? 'Mengecek…' : 'Cek Golden Ticket'}</Button>
+                  </div>
+                  {goldenValid && <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-emerald-700"><CheckCircle2 size={13} /> {goldenMsg} Paket 3 foto gratis terkunci — total Rp 0.</p>}
+                  {!goldenValid && goldenMsg && <p className="mt-2 text-[11px] font-semibold text-rose-600" role="alert">{goldenMsg}</p>}
+                  {errors.golden && <p className="mt-1 text-[11px] font-medium text-rose-600" role="alert">{errors.golden}</p>}
+                </div>
                 {packageId !== 0 && offer && pkg && promoDiscount > 0 && (
                   <div className="mb-3 rounded-2xl border border-gold-300 bg-brand-800 px-3.5 py-3 text-white">
                     <label className="flex cursor-pointer items-start gap-2.5">
@@ -1049,7 +1128,9 @@ export function Daftar() {
                 </div>
                 {packageId !== 0 && pkg ? (
                 <p className="mt-2.5 break-words rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-[11px] leading-relaxed text-slate-600 sm:text-xs sm:leading-relaxed">
-                  Paket terpilih: <strong className="text-slate-900">{pkg.packageName}</strong> — <strong className={pkg.includesTrophy ? 'text-gold-700' : 'text-brand-700'}>{rupiah(offer && promoDiscount > 0 ? offer.promoPrice : pkg.price)}</strong>{offer && promoDiscount > 0 ? <> (harga promo {offer.title}, normal <span className="line-through">{rupiah(pkg.price)}</span>)</> : ''} untuk {pkg.photoQuota} foto.
+                  Paket terpilih: <strong className="text-slate-900">{pkg.packageName}</strong> — {goldenValid
+                    ? <><strong className="text-emerald-700">GRATIS (Golden Ticket FREE)</strong> untuk 3 foto.</>
+                    : <><strong className={pkg.includesTrophy ? 'text-gold-700' : 'text-brand-700'}>{rupiah(finalAmount)}</strong>{discount > 0 ? <> (normal <span className="line-through">{rupiah(pkg.price)}</span>{discountSource === 'PACKAGE_PROMO' ? ' · PROMO paket' : discountSource === 'PROMO' ? ` · promo ${offer?.title}` : ''})</> : ''} untuk {pkg.photoQuota} foto.</>}
                 </p>
                 ) : (
                 <p className="mt-2.5 break-words rounded-xl border border-dashed border-[var(--line)] bg-white px-3 py-2 text-[11px] font-semibold leading-relaxed text-slate-500 sm:text-xs">
@@ -1098,15 +1179,38 @@ export function Daftar() {
                 {isTwin && (
                   <Input className="col-span-2" label={`Nama ${participantWord} Kembar Kedua *`} value={twinName} onChange={(e) => { setTwinName(e.target.value); clearError('twinName') }} placeholder="Contoh: Cahaya Aulia" error={errors.twinName} />
                 )}
-                <BirthDateInput label="Tanggal Lahir *" value={birthDate} min={minBirth} max={maxBirth}
-                  minError={`Usia terlalu tua untuk kategori yang dibuka di event ini (${activeCategoryText}).`}
-                  maxError={enabledCategories.includes('BABY') ? 'Tanggal lahir tidak boleh di masa depan.' : `Usia terlalu muda untuk kategori yang dibuka di event ini (${activeCategoryText}).`}
-                  onChange={(iso) => { setBirthDate(iso); clearError('birthDate') }} error={errors.birthDate} />
+                {!manualCategory ? (
+                  <div>
+                    <BirthDateInput label="Tanggal Lahir *" value={birthDate} min={minBirth} max={maxBirth}
+                      minError={`Usia terlalu tua untuk kategori yang dibuka di event ini (${activeCategoryText}).`}
+                      maxError={enabledCategories.includes('BABY') ? 'Tanggal lahir tidak boleh di masa depan.' : `Usia terlalu muda untuk kategori yang dibuka di event ini (${activeCategoryText}).`}
+                      onChange={(iso) => { setBirthDate(iso); clearError('birthDate') }} error={errors.birthDate} />
+                    <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline"
+                      onClick={() => { setManualCategory(true); setBirthDate(''); if (!enabledCategories.includes(manualCat)) setManualCat(enabledCategories[0] ?? 'BABY'); clearError('birthDate') }}>
+                      Tidak mau isi tanggal lahir?
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="label mb-1.5">Pilih kategori *</p>
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pilih kategori">
+                      {enabledCategories.map((c) => (
+                        <button key={c} type="button" role="radio" aria-checked={manualCat === c} onClick={() => { setManualCat(c); clearError('birthDate') }}
+                          className={`rounded-full px-3 py-1.5 text-xs font-bold ${manualCat === c ? 'bg-brand-700 text-white' : 'bg-[var(--surface-alt)] text-slate-600'}`}>
+                          {categoryLabel(c)}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Tanpa tanggal lahir — frame menampilkan Kategori: {categoryLabel(manualCat)}, cek status cukup nomor WhatsApp.</p>
+                    <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline" onClick={() => setManualCategory(false)}>Isi tanggal lahir saja</button>
+                    {errors.birthDate && <p className="mt-1 text-[11px] font-medium text-rose-600" role="alert">{errors.birthDate}</p>}
+                  </div>
+                )}
                 <Input label="Domisili *" value={domicile} onChange={(e) => { setDomicile(e.target.value); clearError('domicile') }} placeholder="Contoh: Surabaya" error={errors.domicile} />
                 <Input label="Instagram *" value={handle} onChange={(e) => { setHandle(e.target.value); clearError('handle') }} placeholder="@username" error={errors.handle} />
                 <Input label="WhatsApp *" value={whatsapp} onChange={(e) => { setWhatsapp(e.target.value); clearError('whatsapp') }} placeholder="08xxxxxxxxxx" inputMode="numeric" error={errors.whatsapp} />
               </div>
-              {age && (
+              {!manualCategory && age && (
                 <div className={`mt-2.5 flex flex-wrap items-center gap-2 rounded-lg px-2.5 py-2 text-[11px] ${age.eligible ? 'bg-brand-50 text-brand-900' : 'bg-rose-50 text-rose-800'}`}>
                   <Badge tone={age.eligible ? 'purple' : 'red'}>{!enabledCategories.includes(age.category) ? <s>{categoryLabel(age.category)}</s> : categoryLabel(age.category)}</Badge>
                   <span>Usia: <strong>{age.ageDisplay}</strong></span>
@@ -1169,12 +1273,12 @@ export function Daftar() {
                 <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[11px]">
                   <p className="col-span-2 flex justify-between gap-2"><span className="shrink-0 text-slate-500">Nama</span><strong className="break-words text-right leading-snug">{displayChildName}</strong></p>
                   {isTwin && <p className="col-span-2 flex justify-between gap-2"><span className="shrink-0 text-slate-500">Mode</span><strong className="text-right leading-snug">Anak kembar — 1 entri · 1 nomor peserta</strong></p>}
-                  <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Kategori</span><strong>{age?.category ?? '-'}</strong></p>
+                  <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Kategori</span><strong>{manualCategory ? `Kategori: ${categoryLabel(manualCat)}` : (age ? categoryLabel(age.category) : '-')}</strong></p>
                   <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Harga normal</span><strong>{rupiah(pkg.price)}</strong></p>
-                  {discount > 0 && (
+                  {(discount > 0 || goldenValid) && (
                     <p className="col-span-2 flex justify-between gap-2">
-                      <span className="shrink-0 text-slate-500">{discountSource === 'PROMO' ? `Promo ${offer?.title ?? ''}` : 'Potongan kupon'}</span>
-                      <strong className="text-emerald-600">−{rupiah(discount)}</strong>
+                      <span className="shrink-0 text-slate-500">{goldenValid ? 'Golden Ticket FREE' : discountSource === 'PACKAGE_PROMO' ? 'PROMO paket' : discountSource === 'PROMO' ? `Promo ${offer?.title ?? ''}` : 'Potongan kupon'}</span>
+                      <strong className="text-emerald-600">{goldenValid ? 'GRATIS' : `−${rupiah(discount)}`}</strong>
                     </p>
                   )}
                   <p className="flex justify-between gap-2"><span className="shrink-0 text-slate-500">Total bayar</span><strong className="text-brand-600">{rupiah(finalAmount)}</strong></p>
@@ -1182,6 +1286,12 @@ export function Daftar() {
                 </div>
               </Card>
 
+              {goldenValid ? (
+                <Card className="p-3.5">
+                  <p className="flex items-center gap-2 text-sm font-bold text-emerald-700"><Ticket size={16} /> Golden Ticket FREE — pembayaran dilewati</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">Paket 3 foto gratis, label FREE tanpa nomor peserta. Tidak perlu metode pembayaran atau bukti transfer.</p>
+                </Card>
+              ) : (<>
               <Card className="p-3.5">
                 <p className="label mb-1.5">Metode Pembayaran</p>
                 {ownerMethods.length > 0 ? (
@@ -1283,6 +1393,7 @@ export function Daftar() {
                 {errors.proof && <p className="mt-1.5 text-[11px] font-medium text-rose-600" role="alert">{errors.proof}</p>}
               </Card>
 
+              </>)}
               <label className="flex items-start gap-2 px-1 text-[11px] leading-relaxed text-slate-600">
                 <input type="checkbox" className="mt-0.5" checked={agreed} aria-invalid={!!errors.agreed} onChange={(e) => { setAgreed(e.target.checked); clearError('agreed') }} />
                 <span>Saya memastikan data dan foto sudah benar serta merupakan karya sendiri/original, dan saya menyetujui{' '}
@@ -1347,8 +1458,8 @@ export function Daftar() {
 
       <PackageDetailModal
         pkg={detailPkg}
-        promoPrice={detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice : undefined}
-        promoTitle={detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
+        promoPrice={detailPkg ? Math.min(packagePromoOf(detailPkg).promoLive ? packagePromoOf(detailPkg).effectivePrice : detailPkg.price, !(detailPkg.id === packageId && !promoOn) ? (activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.promoPrice ?? detailPkg.price) : detailPkg.price) : undefined}
+        promoTitle={detailPkg && packagePromoOf(detailPkg).promoLive ? 'PROMO' : detailPkg && !(detailPkg.id === packageId && !promoOn) ? activeSpecialOfferFor(state.specialOffers, event.id, detailPkg.id)?.title : undefined}
         open={!!detailPkg}
         onClose={() => setDetailPkg(null)}
         giveawayActive={event.isGiveawayActive}

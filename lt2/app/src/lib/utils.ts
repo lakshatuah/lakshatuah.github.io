@@ -501,8 +501,9 @@ export const validateWaNumber = (wa: string): WaValidation => {
  * 10 digit, jadi keduanya tidak bentrok. Server (Code.gs
  * parseParticipantNumber_) memakai aturan yang sama.
  */
-export const parseStatusQuery = (query: string): { participantNumber?: number; whatsappNumber?: string } => {
+export const parseStatusQuery = (query: string): { participantNumber?: number | string; whatsappNumber?: string } => {
   const q = query.trim()
+  if (/^free$/i.test(q)) return { participantNumber: 'FREE' }
   const digits = q.replace(/^[#\s]+/, '').replace(/\s+/g, '')
   if (/^\d{1,4}$/.test(digits)) return { participantNumber: Number(digits) }
   return { whatsappNumber: q }

@@ -17,6 +17,7 @@ import { readLastRegistration } from '../../lib/lastRegistration'
 import { track } from '../../lib/analytics'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
 import type { Registration } from '../../types'
+import { isGolden, isManualCategory, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
 
 /** Label pendek tiap tahap SOP untuk layar sempit (m26): label panjang
  *  ("Menunggu Verifikasi", "Selesai / Hadiah Terkirim") membungkus 2–3
@@ -407,7 +408,9 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
   const availability = frameShareAvailability({
     status: r.status, designId: res.frameDesignId, photoCount: r.photos.length,
   })
-  const shareText = frameShareText({ childName: r.childFullName, eventNumber: res.eventNumber })
+  const shareEvent = state.events.find((e) => e.id === r.eventId)
+  const shareText = (shareEvent && renderActiveText(shareEvent, 'bagikan_link', tokenValuesForRegistration(r, shareEvent)))
+    || frameShareText({ childName: r.childFullName, eventNumber: res.eventNumber, label: participantLabelOf(r) })
 
   const renderFramePng = async (): Promise<Blob> => {
     const photo = r.photos[Math.min(photoIdx, r.photos.length - 1)]
@@ -421,16 +424,16 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
     const handle = await createProtoFrame(document.createElement('canvas'), {
       photoDataUrl: resolved.rawPhotoUrl,
       name: r.childFullName,
-      sub: r.participantNumber ? `#${padNumber(r.participantNumber)}` : '',
-      nomor: r.participantNumber ? `#${padNumber(r.participantNumber)}` : '',
-      kategori: categoryLabel(r.category),
+      sub: participantLabelOf(r),
+      nomor: participantLabelOf(r),
+      kategori: isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : categoryLabel(r.category),
       eventLabel: `Event Ke-${res.eventNumber}`,
       info: makeFrameInfo(
         res.eventTheme,
         (state.prizes ?? []).filter((p) => p.eventId === r.eventId),
         formatBiayaRibu(res.packagePrice),
         event ? { ...event, igHandle: res.eventIgHandle || event.igHandle } : null,
-        r.ageDisplay ? `Usia : ${r.ageDisplay}` : '',
+        isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : r.ageDisplay ? `Usia : ${r.ageDisplay}` : '',
         r.domicile ? `Domisili : ${r.domicile}` : '',
       ),
     })
@@ -447,7 +450,7 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = frameShareFileName(r.childFullName, r.participantNumber)
+    a.download = frameShareFileName(r.childFullName, participantLabelOf(r) === 'FREE' ? 'FREE' : r.participantNumber)
     document.body.appendChild(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 4000)
   }
@@ -457,7 +460,7 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
     setBusy(true)
     try {
       const blob = await renderFramePng()
-      const file = new File([blob], frameShareFileName(r.childFullName, r.participantNumber), { type: 'image/png' })
+      const file = new File([blob], frameShareFileName(r.childFullName, participantLabelOf(r) === 'FREE' ? 'FREE' : r.participantNumber), { type: 'image/png' })
       const nav = navigator as Navigator & {
         canShare?: (data: { files?: File[] }) => boolean
         share?: (data: { files?: File[]; text?: string; title?: string }) => Promise<void>
@@ -642,7 +645,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
     if (!selected) { setError('Pilih paket tujuan dulu.'); return }
     if (!selectedMethod) { setError('Metode pembayaran untuk event ini belum diatur Owner. Hubungi Admin lewat WhatsApp untuk upgrade paket.'); return }
     if (!wa.trim()) { setError('Isi nomor WhatsApp yang dipakai saat mendaftar.'); return }
-    if (!childBirthDate) { setError('Isi tanggal lahir anak untuk verifikasi identitas.'); return }
+    if (!childBirthDate && r.birthDate) { setError('Isi tanggal lahir anak untuk verifikasi identitas.'); return }
     if (!proofFile) { setError('Unggah bukti transfer sisa pembayaran dulu.'); return }
     if (upgradePhotoFiles.length > maxAdditionalPhotos) {
       setError(`Foto tambahan maksimal ${maxAdditionalPhotos} foto untuk paket ${selected.name}. Kurangi pilihan fotomu.`)
@@ -693,7 +696,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
       const result = await submitPackageUpgrade({
         registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate,
         toPackageId: selected.id, proofPhotoId, draftId,
-        paymentMethodId: selectedMethod.id, photoIds, photoDraftId,
+        paymentMethodId: selectedMethod.id, photoIds, photoDraftId, expectedAmountDue: selected.amountDue,
       })
       setBusy(false)
       if (!result.ok) { setError(result.message); return }
@@ -711,7 +714,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
 
   const submitPhotos = async (confirmedBelow = false) => {
     if (!wa.trim()) { setError('Isi nomor WhatsApp yang dipakai saat mendaftar.'); return }
-    if (!childBirthDate) { setError('Isi tanggal lahir anak untuk verifikasi identitas.'); return }
+    if (!childBirthDate && r.birthDate) { setError('Isi tanggal lahir anak untuk verifikasi identitas.'); return }
     if (photoFiles.length === 0) { setError('Pilih foto yang mau ditambahkan dulu.'); return }
     if (photoFiles.length > remainingPhotos) {
       setError(`Kuota paketmu maksimal ${info.photoQuota} foto dan sudah terisi ${info.photoCount} foto — hanya bisa menambah ${remainingPhotos} foto lagi.`)
@@ -803,12 +806,12 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           >
             {info.options.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.name} — {rupiah(o.price)} ({o.photoQuota} foto{o.trophyText ? ` + ${o.trophyText}` : ''})
+                {o.name} — {o.promoLive && o.normalPrice ? `PROMO ${rupiah(o.price)} (normal ${rupiah(o.normalPrice)})` : rupiah(o.price)} ({o.photoQuota} foto{o.trophyText ? ` + ${o.trophyText}` : ''}) · sisa {rupiah(o.amountDue)}
               </option>
             ))}
           </Select>
           <div className="rounded-lg bg-white px-3 py-2.5 text-[12px] leading-relaxed text-slate-700 sm:text-[13px]">
-            <p className="flex justify-between gap-2"><span>Harga {selected.name}</span><strong>{rupiah(selected.price)}</strong></p>
+            <p className="flex justify-between gap-2"><span>Harga {selected.name}{selected.promoLive ? ' (PROMO)' : ''}</span><strong>{selected.promoLive && selected.normalPrice ? <><span className="font-medium text-slate-400 line-through">{rupiah(selected.normalPrice)}</span> {rupiah(selected.price)}</> : rupiah(selected.price)}</strong></p>
             <p className="flex justify-between gap-2"><span>Nilai paket awalmu ({info.currentPackageName})</span><span>− {rupiah(info.currentAmount)}</span></p>
             {info.discountKept > 0 && (
               <p className="text-[11px] text-slate-500">Sudah termasuk diskon {rupiah(info.discountKept)} yang kamu pakai saat daftar — diskonnya tetap berlaku, kupon tidak bisa dipakai ulang.</p>
@@ -817,7 +820,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
               <span className="font-bold">Sisa yang kamu transfer</span>
               <strong className="text-brand-800">{rupiah(selected.amountDue)}</strong>
             </p>
-            <p className="text-[11px] text-slate-500">Sesudah disetujui: kuota {selected.photoQuota} foto{selected.trophyText ? ` dan hadiah paket ${selected.trophyText}` : ''} berlaku, nomor peserta tetap.</p>
+            <p className="text-[11px] text-slate-500">Sesudah disetujui: kuota {selected.photoQuota} foto{selected.trophyText ? ` dan hadiah paket ${selected.trophyText}` : ''} berlaku, {isGolden(r) ? 'label FREE tetap.' : 'nomor peserta tetap.'}</p>
           </div>
           <div className="space-y-1.5">
             <p className="text-[12px] font-semibold text-slate-700">Pilih metode pembayaran sisa {rupiah(selected.amountDue)}</p>
@@ -841,7 +844,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           <div className="space-y-2 rounded-xl border border-brand-100 bg-white/70 px-3 py-2.5">
             <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-600">
               <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              <span><strong className="text-slate-800">Verifikasi identitas.</strong> Halaman status bisa dibuka siapa pun yang tahu nomor peserta, jadi untuk mengajukan upgrade kami perlu memastikan ini benar orang tua peserta. Isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.</span>
+              <span><strong className="text-slate-800">Verifikasi identitas.</strong> Halaman status bisa dibuka siapa pun yang tahu nomor peserta, jadi untuk mengajukan upgrade kami perlu memastikan ini benar orang tua peserta. {r.birthDate ? 'Isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.' : 'Kategori pilihan sendiri tanpa tanggal lahir — cukup nomor WhatsApp saat mendaftar.'}</span>
             </p>
             <Input
               label="Nomor WhatsApp saat mendaftar"
@@ -850,12 +853,14 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
               placeholder="Contoh: 081234567890"
               inputMode="tel"
             />
+{r.birthDate ? (
             <Input
               label="Tanggal lahir anak"
               type="date"
               value={childBirthDate}
               onChange={(e) => setChildBirthDate(e.target.value)}
             />
+            ) : null}
           </div>
           <div>
             <label className="mb-1 block text-[12px] font-semibold text-slate-700">Bukti transfer sisa {rupiah(selected.amountDue)}</label>
@@ -911,7 +916,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           <div className="mt-2 space-y-2">
             <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-600">
               <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              <span><strong className="text-slate-800">Verifikasi identitas dulu.</strong> Supaya orang lain tidak bisa menambah foto atas nama peserta ini, isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.</span>
+              <span><strong className="text-slate-800">Verifikasi identitas dulu.</strong> Supaya orang lain tidak bisa menambah foto atas nama peserta ini, {r.birthDate ? 'isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.' : 'cukup isi nomor WhatsApp saat mendaftar (tanpa tanggal lahir).'}</span>
             </p>
             <Input
               label="Nomor WhatsApp saat mendaftar"
@@ -920,12 +925,14 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
               placeholder="Contoh: 081234567890"
               inputMode="tel"
             />
+{r.birthDate ? (
             <Input
               label="Tanggal lahir anak"
               type="date"
               value={childBirthDate}
               onChange={(e) => setChildBirthDate(e.target.value)}
             />
+            ) : null}
             <input
               type="file"
               accept="image/*"
@@ -1051,11 +1058,11 @@ export function Status() {
   }, [])
 
   const copyNumber = async (r: Registration) => {
-    const text = padNumber(r.participantNumber ?? 0)
+    const text = participantLabelOf(r) || padNumber(r.participantNumber ?? 0)
     try {
       await navigator.clipboard.writeText(text)
       setCopiedId(r.id)
-      toast(`Nomor peserta ${text} tersalin.`)
+      toast(`Label peserta ${text} tersalin.`)
       setTimeout(() => setCopiedId(''), 2000)
     } catch {
       toast('Tidak bisa menyalin otomatis di perangkat ini.', 'error')
@@ -1123,13 +1130,13 @@ export function Status() {
         <Badge tone="amber"><Sparkles size={12} /> Lacak Pendaftaran</Badge>
         <h1 className="mt-1.5 font-display text-lg font-bold text-slate-900 sm:mt-2 sm:text-2xl">Cek Status Pendaftaran</h1>
         <p className="mt-0.5 max-w-xl text-[11px] leading-snug text-slate-500 sm:mt-1 sm:text-[13px] sm:leading-relaxed">
-          Nomor peserta atau WhatsApp menampilkan ringkasan saja. Detail lengkap dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak.
+          Nomor peserta, label FREE, atau WhatsApp menampilkan ringkasan saja. Detail lengkap dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak (peserta tanpa tanggal lahir cukup WhatsApp).
         </p>
       </div>
 
       <Card className="p-3 sm:p-4">
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Input label="Nomor WhatsApp atau nomor peserta" className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void onSearch()} placeholder="Contoh: 081234567890 atau #001" />
+          <Input label="Nomor WhatsApp atau nomor peserta" className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void onSearch()} placeholder="Contoh: 081234567890, #001, atau FREE" />
           <div className="flex items-end"><Button onClick={() => void onSearch()} disabled={searching} className="w-full sm:w-auto"><Search size={16} /> {searching ? 'Mencari…' : 'Cari Status'}</Button></div>
         </div>
         <p className="mt-2 text-[11px] leading-snug text-slate-400">Tekan Enter atau tombol Cari. Pencarian nama anak tidak tersedia demi privasi. Notifikasi push hanya tersedia di aplikasi APK Laksha Tuah — di web, pantau halaman ini dan WhatsApp panitia.</p>
@@ -1177,7 +1184,7 @@ export function Status() {
                   <div className="min-w-0">
                     <h3 className="break-words font-display text-base font-bold text-slate-900 sm:text-lg">{r.childFullName}</h3>
                     <p className="mt-0.5 break-words text-[11px] text-slate-500 sm:text-xs">
-                      {[res.eventTitle || `Event Ke-${res.eventNumber}`, categoryLabel(r.category), r.participantNumber ? `Nomor peserta #${padNumber(r.participantNumber)}` : 'Nomor peserta belum terbit'].join(' · ')}
+                      {[res.eventTitle || `Event Ke-${res.eventNumber}`, isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : categoryLabel(r.category), participantLabelOf(r) ? `Label peserta ${participantLabelOf(r)}` : 'Nomor peserta belum terbit'].join(' · ')}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
@@ -1210,14 +1217,14 @@ export function Status() {
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <h3 className="font-display text-base font-bold text-slate-900 sm:text-lg">{r.childFullName}</h3>
-                      <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{categoryLabel(r.category)}</Badge>
+                      <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : categoryLabel(r.category)}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}
                     </div>
                     {/* Segmen kosong disembunyikan (domisili/IG bisa kosong
                         bila pendaftaran lama tidak mengisinya). */}
-                    <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[`Event Ke-${res.eventNumber}`, r.ageDisplay, r.domicile, r.instagramHandle].filter(Boolean).join(' · ')}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[`Event Ke-${res.eventNumber}`, isManualCategory(r) ? '' : r.ageDisplay, r.domicile, r.instagramHandle].filter(Boolean).join(' · ')}</p>
                     {/* Paket + harga yang dibayar (dikirim server lookup). */}
-                    {(r.packageName || r.finalAmount > 0) && (
-                      <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[r.packageName, r.finalAmount > 0 ? rupiah(r.finalAmount) : ''].filter(Boolean).join(' · ')}</p>
+                    {(r.packageName || r.finalAmount > 0 || isGolden(r) || r.paymentStatus === 'UNPAID') && (
+                      <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[r.packageName, isGolden(r) ? 'GRATIS' : r.finalAmount > 0 ? rupiah(r.finalAmount) : '', paymentStatusLabel(r)].filter(Boolean).join(' · ')}</p>
                     )}
                   </div>
                 </div>
@@ -1232,10 +1239,10 @@ export function Status() {
 
               {isApprovedStatus(r.status) && (
                 <div className="mt-2.5 rounded-2xl border border-brand-100 bg-brand-50/60 px-3 py-2.5 sm:mt-3 sm:px-4 sm:py-3">
-                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-700"><Hash size={13} /> Nomor peserta</p>
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-700"><Hash size={13} /> {isGolden(r) ? 'Label peserta Golden' : 'Nomor peserta'}</p>
                   <div className="mt-0.5 flex items-center gap-2">
-                    <p className="font-display text-2xl font-bold leading-none text-slate-900 sm:text-3xl">#{padNumber(r.participantNumber ?? 0)}</p>
-                    <button onClick={() => void copyNumber(r)} aria-label={`Salin nomor peserta ${padNumber(r.participantNumber ?? 0)}`} className={`app-press flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${copiedId === r.id ? 'bg-emerald-500 text-white' : 'bg-white text-brand-700 ring-1 ring-brand-200 hover:bg-brand-100'}`}>
+                    <p className="font-display text-2xl font-bold leading-none text-slate-900 sm:text-3xl">{participantLabelOf(r) || `#${padNumber(r.participantNumber ?? 0)}`}</p>
+                    <button onClick={() => void copyNumber(r)} aria-label={`Salin label peserta ${participantLabelOf(r)}`} className={`app-press flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${copiedId === r.id ? 'bg-emerald-500 text-white' : 'bg-white text-brand-700 ring-1 ring-brand-200 hover:bg-brand-100'}`}>
                       {copiedId === r.id ? <Check size={12} /> : <Copy size={12} />} {copiedId === r.id ? 'Tersalin' : 'Salin'}
                     </button>
                   </div>

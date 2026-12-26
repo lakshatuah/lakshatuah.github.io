@@ -110,7 +110,9 @@ export function Dashboard() {
           <div className="grid grid-cols-3 gap-2 md:hidden">
             {[
               { to: '/admin/verifikasi', label: 'Verifikasi', icon: CheckCircle2 },
-              { to: '/admin/manual', label: 'Manual', icon: Users },
+              { to: '/admin/manual', label: 'Daftar Manual', icon: Users },
+              { to: '/admin/golden', label: 'Golden Ticket', icon: Users },
+              { to: '/admin/teks', label: 'Pusat Teks', icon: Users },
               { to: '/admin/publikasi', label: 'Publikasi', icon: Megaphone },
               { to: '/admin/aset-semua', label: 'Aset & Generate', icon: Package },
               { to: '/admin/pengiriman', label: 'Pengiriman', icon: Truck },
@@ -124,7 +126,9 @@ export function Dashboard() {
           <div className="hidden divide-y divide-[var(--line)] md:block">
             {[
               { to: '/admin/verifikasi', label: 'Verifikasi antrean pendaftar', desc: sliceReady ? `${pending} pendaftar menunggu` : 'Antrean pendaftar masuk' },
-              { to: '/admin/manual', label: 'Input manual via WA/DM', desc: 'Daftarkan peserta langsung' },
+              { to: '/admin/manual', label: 'Daftar Manual', desc: 'Reguler/Golden langsung terverifikasi' },
+              { to: '/admin/golden', label: 'Golden Ticket', desc: 'Buat tiket FREE + salin link claim' },
+              { to: '/admin/teks', label: 'Pusat Teks', desc: 'Caption, WA, DM per event' },
               { to: '/admin/publikasi', label: 'Publikasi SOP', desc: '7 poster + katalog caption 10 jenis' },
               { to: '/admin/aset-semua', label: 'Aset & Generate', desc: 'Tab Peserta, Pemenang, dan Semua Jenis aset' },
               { to: '/admin/pengiriman', label: 'Pengiriman Hadiah', desc: 'Alamat, resi, dan status kirim pemenang' },

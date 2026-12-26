@@ -27,10 +27,24 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122505
-export const WEBAPP_VERSION_LABEL = 'Webapp 25 Des 2026'
+export const WEBAPP_REVISION = 2026122601
+export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-lima-fitur",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Golden Ticket, promo paket, pusat teks, kategori manual, dan daftar manual Admin",
+    "items": [
+      "Golden Ticket kini tampil di webapp: Admin/Owner membuat tiket dan menyalin kode/link claim, peserta claim di form daftar untuk paket 3 foto gratis dengan label FREE tanpa nomor (termasuk di frame).",
+      "Promo per paket dari Owner tampil harga coret berlabel PROMO di Beranda, Paket, langkah daftar, dan upgrade membayar selisih harga promo; kuota/periode habis kembali harga normal.",
+      "Pusat Teks per event untuk Admin/Owner: 13 teks caption/WA/DM/pengumuman dengan variasi satu aktif, token, dan preview; caption Bagikan dan teks WA memakai teks aktif.",
+      "Kategori manual: peserta yang tidak mau isi tanggal lahir memilih kategori terbuka, frame menampilkan Kategori: X, cek status cukup WhatsApp, Admin bisa memindah kategori.",
+      "Daftar Manual Admin/Owner satu layar Reguler/Golden langsung terverifikasi: DOB/foto/WA/IG boleh kosong, Reguler boleh belum bayar lalu ditandai lunas, foto menyusul, Golden gratis berlabel FREE."
+    ]
+  },
   {
     "id": "webapp-2026-12-25-master-unggahan-event-baru",
     "date": "2026-12-25",

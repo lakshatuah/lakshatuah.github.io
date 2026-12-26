@@ -7,10 +7,12 @@ import { useToast } from '../../components/ui'
 import { PhotoImg } from '../../components/PhotoImg'
 import { fetchPhotoDataUrl, resolvePhotoUrls } from '../../lib/gasPhoto'
 import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
-import { formatDate, getEvent, isApprovedStatus, normalizeHandle, padNumber, participantWaLink, rupiah, SOP_STATUS_LABELS, totalEngagement } from '../../lib/utils'
+import { formatDate, getEvent, isApprovedStatus, normalizeHandle, participantWaLink, rupiah, SOP_STATUS_LABELS, totalEngagement } from '../../lib/utils'
 import { canWaPaymentReminder, waPackageUpgradeApproved, waPackageUpgradeRejected, waPaymentReminder } from '../../lib/waMessages'
 import { summarizeBatchVerify, type BatchVerifySummary } from '../../lib/batchVerify'
-import type { PackageUpgrade, Registration } from '../../types'
+import type { Category, PackageUpgrade, Registration } from '../../types'
+import { categoryOptionsLabel, categorySourceLabel, isGolden, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
+import { gas, resizeImageToJpeg, uploadPhotoToGas } from '../../lib/gas'
 
 const STATUS_TABS = [
   { id: 'PENDING_VERIFY', label: 'Menunggu' },
@@ -22,9 +24,14 @@ const STATUS_TABS = [
 ] as const
 
 /** Teks WhatsApp siap kirim mengikuti status terakhir peserta. */
-function waMessageFor(r: Registration): string {
+function waMessageFor(r: Registration, event?: import('../../types').ContestEvent | null): string {
   const nama = r.childFullName
-  const nomor = r.participantNumber ? ` Nomor peserta: #${padNumber(r.participantNumber)}.` : ''
+  const label = participantLabelOf(r)
+  const nomor = label ? ` ${isGolden(r) ? 'Label peserta' : 'Nomor peserta'}: ${label}.` : ''
+  if (event) {
+    const key = r.status === 'PUBLISHED' ? 'wa_frame_posting' : (r.status === 'REGISTERED' || r.status === 'PENDING_VERIFY') ? 'wa_diterima' : null
+    if (key) { const t = renderActiveText(event, key, tokenValuesForRegistration(r, event)); if (t) return t }
+  }
   switch (r.status) {
     case 'PENDING_VERIFY':
       return `Halo, kami dari Laksha Tuah Photo Contest. Pendaftaran ${nama} sudah kami terima dan sedang menunggu verifikasi admin. Mohon ditunggu ya — statusnya juga bisa dicek kapan saja di halaman Cek Status aplikasi kami. Terima kasih!`
@@ -120,7 +127,7 @@ function UpgradePanel({ eventId }: { eventId: number }) {
                   <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-slate-800">
                     <ArrowUpCircle size={15} className="text-brand-700" />
                     <span className="break-words">{r?.childFullName ?? 'Peserta'}</span>
-                    {r?.participantNumber ? <Badge tone="amber">#{padNumber(r.participantNumber)}</Badge> : null}
+                    {r && participantLabelOf(r) ? <Badge tone="amber">{participantLabelOf(r)}</Badge> : null}
                     <Badge tone="amber">Menunggu</Badge>
                   </p>
                   <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-600">
@@ -192,7 +199,7 @@ function UpgradePanel({ eventId }: { eventId: number }) {
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-slate-800">
                   <span className="break-words">{r?.childFullName ?? 'Peserta'}</span>
-                  {r?.participantNumber ? <Badge tone="amber">#{padNumber(r.participantNumber)}</Badge> : null}
+                  {r && participantLabelOf(r) ? <Badge tone="amber">{participantLabelOf(r)}</Badge> : null}
                   <Badge tone={u.status === 'APPROVED' ? 'green' : 'red'}>{u.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'}</Badge>
                 </p>
                 <p className="mt-0.5 break-words text-xs text-slate-500">
@@ -285,7 +292,7 @@ export function Verifikasi() {
         return r.childFullName.toLowerCase().includes(q)
           || r.instagramHandle.toLowerCase().includes(q)
           || r.domicile.toLowerCase().includes(q)
-          || (digits.length > 0 && (String(r.participantNumber ?? '') === String(Number(digits)) || r.whatsappNumber.replace(/\D/g, '').includes(digits)))
+          || (q.trim().toUpperCase() === 'FREE' && isGolden(r)) || participantLabelOf(r).toLowerCase().includes(q.trim().toLowerCase()) || (digits.length > 0 && (String(r.participantNumber ?? '') === String(Number(digits)) || r.whatsappNumber.replace(/\D/g, '').includes(digits)))
       })
     return [...filtered].sort((a, b) => (sortNewest
       ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -304,7 +311,49 @@ export function Verifikasi() {
     setBusyId(null)
     if (!res.ok) { toast(res.message, 'error'); return }
     setDetail(null)
-    toast(`${r.childFullName} disetujui dan mendapat nomor peserta. Frame dibuat otomatis — statusnya di menu Aset.`)
+    toast(isGolden(r) ? `${r.childFullName} disetujui dengan label FREE (tanpa nomor). Frame dibuat otomatis — statusnya di menu Aset.` : `${r.childFullName} disetujui dan mendapat nomor peserta. Frame dibuat otomatis — statusnya di menu Aset.`)
+  }
+
+  const setPayment = async (r: Registration, paymentStatus: 'PAID' | 'UNPAID') => {
+    if (busyId || isGolden(r)) return
+    setBusyId(r.id)
+    try {
+      const res = await gas<{ message?: string }>('setRegistrationPayment', { registrationId: r.id, paymentStatus }, { withSession: true })
+      toast(res.message ?? (paymentStatus === 'PAID' ? `${r.childFullName} ditandai lunas.` : `${r.childFullName} ditandai belum bayar.`))
+      await gasRefresh()
+    } catch (e) { toast(e instanceof Error ? e.message : 'Gagal mengubah status pembayaran.', 'error') } finally { setBusyId(null) }
+  }
+  const setCategory = async (r: Registration, category: Category) => {
+    if (busyId || category === r.category) return
+    setBusyId(r.id)
+    try {
+      const res = await gas<{ message?: string }>('setRegistrationCategory', { registrationId: r.id, category }, { withSession: true })
+      toast(res.message ?? `${r.childFullName} dipindah ke kategori ${category}.`)
+      setDetail(null)
+      await gasRefresh()
+    } catch (e) { toast(e instanceof Error ? e.message : 'Gagal memindah kategori.', 'error') } finally { setBusyId(null) }
+  }
+  const attachPhotos = async (r: Registration, files: FileList | null) => {
+    if (!files || files.length === 0 || busyId) return
+    const pkg = event?.packages.find((x) => x.id === r.packageId)
+    const quota = isGolden(r) ? 3 : (pkg?.photoQuota ?? 3)
+    const room = Math.max(0, quota - r.photos.length)
+    if (room === 0) { toast('Kuota foto peserta ini sudah penuh.', 'error'); return }
+    setBusyId(r.id)
+    try {
+      const photoIds: string[] = []
+      const chosen = Array.from(files).slice(0, room)
+      for (let i = 0; i < chosen.length; i++) {
+        const resized = await resizeImageToJpeg(chosen[i])
+        const up = await uploadPhotoToGas(resized, { caption: `Foto peserta ${r.childFullName}`, photoIndex: r.photos.length + i + 1, draftId: r.id, childName: r.childFullName })
+        if (!up.photoId) throw new Error('Upload foto gagal.')
+        photoIds.push(up.photoId)
+      }
+      const res = await gas<{ message?: string }>('attachRegistrationPhotos', { registrationId: r.id, photoIds }, { withSession: true })
+      toast(res.message ?? `Foto menyusul ${r.childFullName} terpasang.`)
+      setDetail(null)
+      await gasRefresh()
+    } catch (e) { toast(e instanceof Error ? e.message : 'Gagal memasang foto menyusul.', 'error') } finally { setBusyId(null) }
   }
 
   const openDetail = (r: Registration) => {
@@ -441,7 +490,8 @@ export function Verifikasi() {
         <Button size="sm" variant="ghost" disabled={busyId === r.id} onClick={() => void advance(r)}>Masuk Penjurian</Button>
       </>}
       {r.status === 'JUDGED' && <Button size="sm" variant="ghost" disabled={busyId === r.id} onClick={() => void advance(r)}>Tandai Selesai</Button>}
-      {isApprovedStatus(r.status) && <Badge tone="green">#{padNumber(r.participantNumber ?? 0)}</Badge>}
+      {isApprovedStatus(r.status) && participantLabelOf(r) && <Badge tone="green">{participantLabelOf(r)}</Badge>}
+      {r.paymentStatus === 'UNPAID' && <Button size="sm" onClick={() => void setPayment(r, 'PAID')}>Tandai lunas</Button>}
     </>
   )
 
@@ -472,7 +522,7 @@ export function Verifikasi() {
         <div className="mb-3 flex items-center gap-2">
           <div className="relative flex-1">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <Input className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama, nomor peserta, WhatsApp, Instagram, atau domisili…" aria-label="Cari pendaftar" />
+            <Input className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama, nomor/FREE, WhatsApp, Instagram, atau domisili…" aria-label="Cari pendaftar" />
           </div>
           <button
             type="button"
@@ -525,7 +575,7 @@ export function Verifikasi() {
                         <p className="truncate text-sm font-bold text-slate-900">{r.childFullName}</p>
                         <p className="truncate text-[11px] text-slate-500">{r.instagramHandle} · {r.domicile} · {formatDate(r.createdAt)}</p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}</Badge>
+                          <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}
                           {coupon && <Badge tone="amber">{coupon.couponCode}</Badge>}
                           <span className="text-[11px] font-semibold text-slate-600">{rupiah(r.finalAmount)}</span>
                           {frameBadge ? <span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span> : r.frameReady ? <Badge tone="green">Ber-frame siap (server)</Badge> : null}
@@ -565,7 +615,7 @@ export function Verifikasi() {
                             : <span className="flex h-12 w-10 items-center justify-center rounded-xl bg-brand-50 font-display text-base font-bold text-brand-700">{r.childFullName.charAt(0)}</span>}
                         </td>
                         <td className="py-2"><p className="font-semibold text-slate-800">{r.childFullName}</p><p className="text-xs text-slate-500">{r.instagramHandle} · {r.domicile}</p>{frameBadge ? <p className="mt-1"><span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span></p> : r.frameReady ? <p className="mt-1"><Badge tone="green">Ber-frame siap (server)</Badge></p> : null}</td>
-                        <td><Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}</Badge></td>
+                        <td><Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}</td>
                         <td className="text-xs text-slate-600">{pkg?.packageName ?? '-'}<br /><span className="text-slate-500">{r.photos.length} foto · {r.intakeSource === 'ADMIN_MANUAL' ? 'Manual' : 'Portal'}</span></td>
                         <td className="font-semibold text-slate-700">{rupiah(r.finalAmount)}</td>
                         <td>{coupon ? <Badge tone="amber">{coupon.couponCode}</Badge> : <span className="text-slate-300">-</span>}</td>
@@ -587,8 +637,8 @@ export function Verifikasi() {
         {detail && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs leading-snug sm:text-[13px]">
-              <p><span className="text-slate-500">Tanggal lahir:</span> {detail.birthDate} ({detail.ageDisplay})</p>
-              <p><span className="text-slate-500">Kategori:</span> {detail.category}</p>
+              <p><span className="text-slate-500">Tanggal lahir:</span> {detail.birthDate ? `${detail.birthDate} (${detail.ageDisplay})` : '— (kategori pilihan sendiri)'}</p>
+              <p><span className="text-slate-500">Kategori:</span> Kategori: {detail.category} · {categorySourceLabel(detail.categorySource)}{isGolden(detail) ? ' · FREE' : ''} · {paymentStatusLabel(detail)}</p>
               <p><span className="text-slate-500">Domisili:</span> {detail.domicile}</p>
               <p><span className="text-slate-500">Instagram:</span> {detail.instagramHandle}</p>
               <p><span className="text-slate-500">WhatsApp:</span> {detail.whatsappNumber}</p>
@@ -596,7 +646,7 @@ export function Verifikasi() {
               {/* MA-12: rincian pembayaran — paket, metode, dan jumlah. */}
               <p><span className="text-slate-500">Paket:</span> {event?.packages.find((p) => p.id === detail.packageId)?.packageName ?? '-'}</p>
               <p><span className="text-slate-500">Metode bayar:</span> {detail.paymentMethodLabel ?? detail.paymentMethod ?? '-'}</p>
-              <p><span className="text-slate-500">Tagihan:</span> {rupiah(detail.originalAmount)}{detail.discountAmount > 0 ? ` − diskon ${rupiah(detail.discountAmount)}` : ''} = <strong>{rupiah(detail.finalAmount)}</strong></p>
+              <p><span className="text-slate-500">Tagihan:</span> {isGolden(detail) ? <strong>GRATIS (Golden Ticket FREE)</strong> : <>{rupiah(detail.originalAmount)}{detail.discountAmount > 0 ? ` − diskon ${rupiah(detail.discountAmount)}` : ''} = <strong>{rupiah(detail.finalAmount)}</strong>{detail.discountSource === 'PACKAGE_PROMO' ? ' · PROMO paket' : ''}</>}</p>
               {detail.specialOfferId && (
                 <p className="col-span-2">
                   <span className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-brand-800 px-2.5 py-1 text-[11px] font-bold text-gold-300">
@@ -610,9 +660,23 @@ export function Verifikasi() {
             {/* MA-19: peringatan bila nama+IG sama sudah terdaftar di event ini. */}
             {detailDupes.length > 0 && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900 sm:text-xs">
-                <strong>Kemungkinan duplikat:</strong> {detailDupes.map((d) => `${d.childFullName} (#${padNumber(d.participantNumber ?? 0)} · ${SOP_STATUS_LABELS[d.status] ?? d.status})`).join(', ')} sudah terdaftar di event ini dengan nama dan Instagram yang sama. Periksa sebelum menyetujui.
+                <strong>Kemungkinan duplikat:</strong> {detailDupes.map((d) => `${d.childFullName} (${participantLabelOf(d) || 'belum bernomor'} · ${SOP_STATUS_LABELS[d.status] ?? d.status})`).join(', ')} sudah terdaftar di event ini dengan nama dan Instagram yang sama. Periksa sebelum menyetujui.
               </div>
             )}
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[var(--line)] p-2.5 sm:p-3">
+              <Select label="Pindah kategori (Admin)" value={detail.category} disabled={busyId === detail.id} onChange={(e) => void setCategory(detail, e.target.value as Category)} className="w-44" aria-label="Pindah kategori peserta">
+                {(event?.enabledCategories?.length ? event.enabledCategories : (['BABY','KIDS'] as Category[])).map((c) => <option key={c} value={c}>{c}</option>)}
+              </Select>
+              {!isGolden(detail) && (detail.paymentStatus === 'UNPAID'
+                ? <Button size="sm" disabled={busyId === detail.id} onClick={() => void setPayment(detail, 'PAID')}>Tandai lunas</Button>
+                : <Button size="sm" variant="ghost" disabled={busyId === detail.id} onClick={() => void setPayment(detail, 'UNPAID')}>Tandai belum bayar</Button>)}
+              {isGolden(detail) && <Badge tone="amber">FREE · gratis</Badge>}
+              <label className="btn cursor-pointer border border-brand-200 bg-white px-3 py-2 text-xs font-bold text-brand-700 hover:bg-brand-50">
+                Foto menyusul
+                <input type="file" accept="image/*" multiple className="hidden" disabled={busyId === detail.id} onChange={(e) => { void attachPhotos(detail, e.target.files); e.target.value = '' }} />
+              </label>
+              <span className="text-[11px] text-slate-500">{categoryOptionsLabel(event?.enabledCategories?.length ? event.enabledCategories : (['BABY','KIDS'] as Category[]))} · {detail.photos.length} foto terpasang</span>
+            </div>
             {/* Kabari peserta lewat WhatsApp: pesan sudah terisi sesuai
                 status terakhirnya — Admin tinggal ketuk & kirim. Tidak ada
                 pengiriman otomatis. */}
@@ -622,7 +686,7 @@ export function Verifikasi() {
               </p>
               <a
                 className="btn bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-[0_8px_18px_-10px_rgba(5,150,105,0.7)] transition hover:bg-emerald-700"
-                href={participantWaLink(detail.whatsappNumber, waMessageFor(detail))}
+                href={participantWaLink(detail.whatsappNumber, waMessageFor(detail, event))}
                 target="_blank"
                 rel="noreferrer"
                 aria-label={`Kirim WhatsApp ke ${detail.childFullName}`}
@@ -634,7 +698,7 @@ export function Verifikasi() {
               {canWaPaymentReminder(detail.status, detail.paymentProofPhotoId) && (
                 <a
                   className="btn border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
-                  href={participantWaLink(detail.whatsappNumber, waPaymentReminder({
+                  href={participantWaLink(detail.whatsappNumber, (event && renderActiveText(event, 'wa_pengingat_belum_bayar', tokenValuesForRegistration(detail, event))) || waPaymentReminder({
                     eventNumber: event?.eventNumber ?? 0,
                     childName: detail.childFullName,
                     packageName: event?.packages.find((p) => p.id === detail.packageId)?.packageName ?? detail.packageName ?? '',
@@ -682,7 +746,7 @@ export function Verifikasi() {
               /* MA-12: penanda jelas bila belum ada bukti bayar — Admin
                  tidak boleh menyetujui tanpa sadar buktinya kosong. */
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900 sm:text-xs">
-                <strong>Belum ada bukti bayar</strong> — pendaftaran ini belum melampirkan bukti transfer. Minta bukti bayar kepada pendaftar sebelum menyetujui.
+                {isGolden(detail) ? <><strong>Golden Ticket FREE</strong> — gratis 3 foto, tidak ada bukti bayar.</> : detail.paymentStatus === 'UNPAID' ? <><strong>Belum bayar</strong> — tandai lunas setelah pembayaran diterima.</> : <><strong>Belum ada bukti bayar</strong> — pendaftaran ini belum melampirkan bukti transfer. Minta bukti bayar kepada pendaftar sebelum menyetujui.</>}
               </div>
             )}
             {detail.status === 'PENDING_VERIFY' && detail.couponId && (
@@ -738,7 +802,7 @@ export function Verifikasi() {
       <ConfirmDialog
         open={deleteOpen && !!detail}
         title="Hapus pendaftaran ini?"
-        message={detail ? `${detail.childFullName}${detail.participantNumber ? ` (#${padNumber(detail.participantNumber)})` : ''} akan dihapus permanen dari event ini beserta seluruh foto, bukti bayar, dan notifikasinya. Tindakan ini tidak bisa dibatalkan.` : ''}
+        message={detail ? `${detail.childFullName}${participantLabelOf(detail) ? ` (${participantLabelOf(detail)})` : ''} akan dihapus permanen dari event ini beserta seluruh foto, bukti bayar, dan notifikasinya. Tindakan ini tidak bisa dibatalkan.` : ''}
         confirmLabel={deleting ? 'Menghapus…' : 'Ya, hapus permanen'}
         danger
         onClose={() => setDeleteOpen(false)}
@@ -757,7 +821,7 @@ export function Verifikasi() {
       <ConfirmDialog
         open={!!approveTarget}
         title="Setujui pendaftaran ini?"
-        message={approveTarget ? `${approveTarget.childFullName}${approveTarget.participantNumber ? ` (#${padNumber(approveTarget.participantNumber)})` : ''} · Paket ${event?.packages.find((p) => p.id === approveTarget.packageId)?.packageName ?? '-'} · WA ${approveTarget.whatsappNumber || '-'} · IG ${approveTarget.instagramHandle || '-'} · Tanggal lahir ${approveTarget.birthDate || '-'} akan disetujui dan mendapat nomor peserta. Pastikan foto, bukti bayar, dan klaim kupon sudah diperiksa.` : ''}
+        message={approveTarget ? `${approveTarget.childFullName}${participantLabelOf(approveTarget) ? ` (${participantLabelOf(approveTarget)})` : ''} · Paket ${event?.packages.find((p) => p.id === approveTarget.packageId)?.packageName ?? '-'} · WA ${approveTarget.whatsappNumber || '-'} · IG ${approveTarget.instagramHandle || '-'} · Tanggal lahir ${approveTarget.birthDate || '— (kategori pilihan sendiri)'} akan disetujui${isGolden(approveTarget) ? ' dengan label FREE (tanpa nomor)' : ' dan mendapat nomor peserta'}. Pastikan foto${isGolden(approveTarget) ? '' : ', bukti bayar,'} dan klaim kupon sudah diperiksa.` : ''}
         confirmLabel={approveTarget && busyId === approveTarget.id ? 'Memproses…' : 'Ya, setujui'}
         onClose={() => setApproveTarget(null)}
         onConfirm={() => { if (approveTarget) void approve(approveTarget) }}
@@ -769,7 +833,7 @@ export function Verifikasi() {
       <ConfirmDialog
         open={!!rejectTarget}
         title="Tolak pendaftaran ini?"
-        message={rejectTarget ? `${rejectTarget.childFullName}${rejectTarget.participantNumber ? ` (#${padNumber(rejectTarget.participantNumber)})` : ''} akan DITOLAK. Foto peserta dan topik Telegram-nya akan dihapus secara permanen dan tidak bisa dikembalikan — peserta harus mendaftar ulang bila ingin ikut lagi.` : ''}
+        message={rejectTarget ? `${rejectTarget.childFullName}${participantLabelOf(rejectTarget) ? ` (${participantLabelOf(rejectTarget)})` : ''} akan DITOLAK. Foto peserta dan topik Telegram-nya akan dihapus secara permanen dan tidak bisa dikembalikan — peserta harus mendaftar ulang bila ingin ikut lagi.` : ''}
         confirmLabel={rejectTarget && busyId === rejectTarget.id ? 'Memproses…' : 'Ya, tolak permanen'}
         danger
         confirmDisabled={!rejectReason.trim()}
@@ -785,7 +849,7 @@ export function Verifikasi() {
       <ConfirmDialog
         open={!!unpublishTarget}
         title="Batalkan posting ini?"
-        message={unpublishTarget ? `${unpublishTarget.childFullName}${unpublishTarget.participantNumber ? ` (#${padNumber(unpublishTarget.participantNumber)})` : ''} tidak lagi berstatus Diposting dan tidak tampil di galeri publik. Foto di Telegram tetap tersimpan, dan pendaftaran bisa ditandai diposting lagi bila perlu.` : ''}
+        message={unpublishTarget ? `${unpublishTarget.childFullName}${participantLabelOf(unpublishTarget) ? ` (${participantLabelOf(unpublishTarget)})` : ''} tidak lagi berstatus Diposting dan tidak tampil di galeri publik. Foto di Telegram tetap tersimpan, dan pendaftaran bisa ditandai diposting lagi bila perlu.` : ''}
         confirmLabel={unpublishTarget && busyId === unpublishTarget.id ? 'Memproses…' : 'Ya, batalkan posting'}
         onClose={() => setUnpublishTarget(null)}
         onConfirm={() => { if (unpublishTarget) void unpublish(unpublishTarget) }}
@@ -857,7 +921,7 @@ export function Verifikasi() {
                   {batchSummary.summary.success.map((s) => (
                     <li key={s.registrationId} className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900">
                       <span className="min-w-0 truncate font-semibold">{s.name}</span>
-                      {s.participantNumber ? <span className="shrink-0 font-bold">#{padNumber(s.participantNumber)}</span> : null}
+                      {participantLabelOf(s) ? <span className="shrink-0 font-bold">{participantLabelOf(s)}</span> : null}
                     </li>
                   ))}
                 </ul>

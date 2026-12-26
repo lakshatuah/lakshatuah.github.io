@@ -5,6 +5,7 @@ import {
   prizeDisplayTitle, prizeGiftLabel, prizeSlotCount, rupiah,
 } from './utils'
 import { activeSpecialOfferFor } from './specialOffer'
+import { isGolden, isManualCategory, packagePromoOf, participantLabelOf, renderActiveText, tokenValuesForRegistration } from './limaFitur'
 
 export type PosterKind = 'teaser' | 'main' | 'syarat' | 'kriteria' | 'anti-zonk' | 'giveaway' | 'close'
 
@@ -90,9 +91,12 @@ const packagePriceText = (
   event: ContestEvent, pkg: ContestEvent['packages'][number], offers: SpecialOffer[],
 ): string => {
   const offer = activeSpecialOfferFor(offers, event.id, pkg.id)
-  return offer && offer.promoPrice < pkg.price
-    ? `${rupiah(offer.promoPrice)} (promo ${offer.title}, dari ${rupiah(pkg.price)}, berakhir ${formatDateTimeWib(offer.endsAt)})`
-    : rupiah(pkg.price)
+  const pp = packagePromoOf(pkg)
+  const best = Math.min(pp.promoLive ? pp.effectivePrice : pkg.price, offer && offer.promoPrice < pkg.price ? offer.promoPrice : pkg.price)
+  if (best >= pkg.price) return rupiah(pkg.price)
+  return pp.promoLive && pp.effectivePrice <= best
+    ? `${rupiah(best)} (PROMO, dari ${rupiah(pkg.price)})`
+    : `${rupiah(best)} (promo ${offer?.title}, dari ${rupiah(pkg.price)}, berakhir ${formatDateTimeWib(offer?.endsAt ?? '')})`
 }
 
 const packageLines = (event: ContestEvent, offers: SpecialOffer[] = []): string[] =>
@@ -233,16 +237,19 @@ export const getSopPosters = (
  * Format caption baku SOP untuk postingan foto peserta (jenis ke-7).
  */
 export const buildParticipantCaption = (reg: Registration, event: ContestEvent): string => {
+  // Pusat Teks: caption aktif event menang; kosong = format baku SOP.
+  const aktif = renderActiveText(event, 'caption_peserta', tokenValuesForRegistration(reg, event))
+  if (aktif) return aktif
   const firstName = reg.childFullName.trim().split(/\s+/)[0] ?? reg.childFullName
   const catLabel = `${categoryLabel(reg.category)} (${categoryRangeText(event, reg.category)})`
   return [
     `✨ LOMBA FOTO LAKSHA TUAH — EVENT KE-${event.eventNumber} ✨`,
     `Tema: ${event.theme.toUpperCase()}`,
     '',
-    `📌 Nomor Peserta : ${padNumber(reg.participantNumber ?? 0)}`,
+    `📌 ${isGolden(reg) ? 'Label Peserta' : 'Nomor Peserta'} : ${participantLabelOf(reg).replace(/^#/, '') || padNumber(reg.participantNumber ?? 0)}`,
     `📛 Nama : ${reg.childFullName}`,
     `👶 Kategori : ${catLabel}`,
-    `🎂 Usia : ${reg.ageDisplay}`,
+    ...(isManualCategory(reg) ? [`👶 Kategori: ${categoryLabel(reg.category)}`] : [`🎂 Usia : ${reg.ageDisplay}`]),
     `📍 Domisili : ${reg.domicile}`,
     `📲 Akun IG : ${reg.instagramHandle}`,
     '',
