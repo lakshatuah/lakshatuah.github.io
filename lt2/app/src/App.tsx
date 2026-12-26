@@ -34,6 +34,7 @@ const PusatTeksAdmin = lazy(() => import('./components/LimaFiturStaff').then((m)
 const AsetGabungan = lazy(() => import('./features/admin/AsetGabungan').then((m) => ({ default: m.AsetGabungan })))
 const Publikasi = lazy(() => import('./features/admin/Publikasi').then((m) => ({ default: m.Publikasi })))
 const Pengiriman = lazy(() => import('./features/admin/Pengiriman').then((m) => ({ default: m.Pengiriman })))
+const Notifikasi = lazy(() => import('./features/admin/Notifikasi').then((m) => ({ default: m.Notifikasi })))
 const OwnerDashboard = lazy(() => import('./features/owner/Dashboard').then((m) => ({ default: m.Dashboard })))
 const Event = lazy(() => import('./features/owner/Event').then((m) => ({ default: m.Event })))
 const Hadiah = lazy(() => import('./features/owner/Hadiah').then((m) => ({ default: m.Hadiah })))
@@ -225,6 +226,7 @@ function RoleRoutes() {
         <Route path="aset-semua" element={<AsetGabungan />} />
         <Route path="publikasi" element={<Publikasi />} />
         <Route path="pengiriman" element={<Pengiriman />} />
+        <Route path="notifikasi" element={<Notifikasi />} />
         <Route path="*" element={<Navigate to="dashboard" replace />} />
       </Routes></Suspense></Layout></RequireStaff>} />
       <Route path="/owner/*" element={<RequireStaff role="OWNER"><Layout><Suspense fallback={<RouteLoading />}><Routes>
@@ -250,6 +252,7 @@ function RoleRoutes() {
         <Route path="ekspor" element={<Ekspor />} />
         <Route path="laporan-uji" element={<LaporanUji />} />
         <Route path="akun" element={<Akun />} />
+        <Route path="notifikasi" element={<Notifikasi />} />
         <Route path="setup" element={<Setup />} />
         <Route path="*" element={<Navigate to="dashboard" replace />} />
       </Routes></Suspense></Layout></RequireStaff>} />

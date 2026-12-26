@@ -8985,7 +8985,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v158'), 'CACHE sw.js belum naik ke v158')
+  assert.ok(sw.includes('laksha-tuah-v159'), 'CACHE sw.js belum naik ke v159')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9004,7 +9004,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v158')
+  assert.equal(APP_VERSION, 'v159')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11661,7 +11661,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v158'), 'CACHE sw.js belum naik ke v158')
+  assert.ok(sw.includes('laksha-tuah-v159'), 'CACHE sw.js belum naik ke v159')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12521,8 +12521,8 @@ test('rapikan: kode mati terhapus dan tidak ada import photopeaExport di src', (
   assert.equal(readSrc('src/lib/protoEngine/fonts.ts').includes('ensureProtoFonts'), false)
 })
 
-test('rapikan: grup menu Owner 23 menu tanpa menghapus menu (tambah Verifikasi+Pengiriman)', () => {
-  assert.equal(NAV.OWNER.length, 23)
+test('rapikan: grup menu Owner 24 menu tanpa menghapus menu (tambah Verifikasi+Pengiriman)', () => {
+  assert.equal(NAV.OWNER.length, 24)
   const layout = readSrc('src/components/Layout.tsx')
   for (const g of ['Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem']) {
     assert.ok(layout.includes(g), `grup Owner "${g}" tidak ada`)
@@ -12535,7 +12535,7 @@ test('rapikan: grup menu Owner 23 menu tanpa menghapus menu (tambah Verifikasi+P
     'Template Designer', 'Kelola Font',
     'Panel Penjurian',
     'Keuangan', 'Laporan Keuangan', 'Histori Event', 'Ekspor & Cadangan',
-    'Akun & Audit', 'Laporan Uji',
+    'Akun & Audit', 'Pengaturan Notifikasi', 'Laporan Uji',
   ])
   const groups = navGroups(NAV.OWNER)
   assert.deepEqual(groups.map((g) => g.label), [null, 'Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem'])
@@ -13358,9 +13358,9 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122701)
+  assert.equal(WEBAPP_REVISION, 2026122702)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
-  assert.ok(CHANGELOG[0].items.join(' ').includes('tersimpan di server'))
+  assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
   const ev = state.events[0]
   ev.texts = { caption_peserta: 'Caption aktif {nama} {nomor} {kategori}' }
@@ -13670,14 +13670,18 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const ownerRoutes = (NAV.OWNER ?? []).map((n: { to: string }) => n.to)
   assert.ok(ownerRoutes.includes('/owner/verifikasi'), 'menu Owner Verifikasi ada')
   assert.ok(ownerRoutes.includes('/owner/pengiriman'), 'menu Owner Pengiriman ada')
+  assert.ok(ownerRoutes.includes('/owner/notifikasi'), 'menu Owner Pengaturan Notifikasi ada')
+  assert.ok((NAV.ADMIN ?? []).map((n: { to: string }) => n.to).includes('/admin/notifikasi'), 'menu Admin Pengaturan Notifikasi ada')
+  assert.ok(readSrc('src/features/admin/Notifikasi.tsx').includes('Kirim notifikasi uji'), 'tombol Kirim notifikasi uji ada')
+  assert.ok(readSrc('src/features/admin/Notifikasi.tsx').includes('sendTestNotification'), 'aksi sendTestNotification dipanggil')
   const notFound = readFileSync('public/404.html', 'utf8')
   assert.ok(notFound.includes('/public/daftar') || notFound.includes("'daftar'"))
   assert.ok(notFound.includes('Mengalihkan'))
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v158'))
-  assert.equal(WEBAPP_REVISION, 2026122701)
+  assert.ok(sw.includes('laksha-tuah-v159'))
+  assert.equal(WEBAPP_REVISION, 2026122702)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
@@ -13768,7 +13772,7 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v158'))
-  assert.equal(WEBAPP_REVISION, 2026122701)
-  assert.ok(CHANGELOG[0].items.join(' ').includes('tersimpan di server'))
+  assert.ok(sw.includes('laksha-tuah-v159'))
+  assert.equal(WEBAPP_REVISION, 2026122702)
+  assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })

@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122701
+export const WEBAPP_REVISION = 2026122702
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-notifikasi-uji-v159",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Pengaturan Notifikasi + tombol Kirim notifikasi uji",
+    "items": [
+      "Admin dan Owner kini punya menu Pengaturan Notifikasi di webapp dengan tombol Kirim notifikasi uji: contoh notifikasi pendaftaran baru berlabel uji terkirim ke HP staf akun ini, tampilannya sama seperti sungguhan dan tombol Approve/Tolak-nya tidak mengubah data apa pun.",
+      "Notifikasi pendaftaran baru kini membawa nama anak, nomor/FREE, kategori, paket, jumlah foto, status bayar, dan event dari server. Bila saklar Pendaftaran baru atau izin HP mati, hasil kirim uji menyatakan alasannya dengan jujur."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-arsip-generate-lintas-device-v158",
     "date": "2026-12-27",

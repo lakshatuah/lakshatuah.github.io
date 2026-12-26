@@ -1,4 +1,4 @@
-import { Camera, Check, CreditCard, Crown, Home, Images, Instagram, LayoutDashboard, LayoutGrid, Megaphone, MessageCircle, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText, Info } from 'lucide-react'
+import { Camera, Check, CreditCard, Crown, Home, Images, Instagram, LayoutDashboard, LayoutGrid, Megaphone, MessageCircle, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText, Info, Bell } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
@@ -44,6 +44,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/admin/aset-semua', label: 'Aset & Generate', icon: <Package size={18} /> },
     { to: '/admin/publikasi', label: 'Publikasi SOP', icon: <Megaphone size={18} /> },
     { to: '/admin/pengiriman', label: 'Pengiriman Hadiah', icon: <Truck size={18} /> },
+    { to: '/admin/notifikasi', label: 'Pengaturan Notifikasi', icon: <Bell size={18} /> },
   ],
   // 21 menu Owner dikelompokkan (tanpa menghapus menu): Dashboard + Wizard
   // Setup tanpa grup, sisanya per grup kerja berurutan tanpa grup
@@ -72,6 +73,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/owner/histori', label: 'Histori Event', icon: <ChartNoAxesCombined size={18} />, group: 'Uang & Data' },
     { to: '/owner/ekspor', label: 'Ekspor & Cadangan', icon: <Download size={18} />, group: 'Uang & Data' },
     { to: '/owner/akun', label: 'Akun & Audit', icon: <Users size={18} />, group: 'Sistem' },
+    { to: '/owner/notifikasi', label: 'Pengaturan Notifikasi', icon: <Bell size={18} />, group: 'Sistem' },
     { to: '/owner/laporan-uji', label: 'Laporan Uji', icon: <FlaskConical size={18} />, group: 'Sistem' },
   ],
 }
