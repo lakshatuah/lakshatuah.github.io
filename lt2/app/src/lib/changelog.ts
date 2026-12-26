@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122608
+export const WEBAPP_REVISION = 2026122609
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-kupon-edit-hapus",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Tombol Edit dan Hapus kupon hidup lagi",
+    "items": [
+      "Kupon buatan Owner yang sudah pernah dipakai kini tetap bisa diedit (nilai potongan, paket berlaku, limit, kedaluwarsa), dinonaktifkan/diaktifkan, dan dihapus dengan konfirmasi — di aplikasi dan webapp.",
+      "Perubahan kupon berlaku untuk pemakaian berikutnya; potongan peserta yang sudah daftar tidak berubah.",
+      "Kupon undian/penjurian tetap hanya bisa dinonaktifkan, dengan alasan tertulis di kartunya."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-galeri-per-peserta",
     "date": "2026-12-26",
