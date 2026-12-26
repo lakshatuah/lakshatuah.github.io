@@ -7,7 +7,7 @@ import { resolveArtwork } from '../../lib/assetStore'
 import { PhotoImg } from '../../components/PhotoImg'
 import { resolvePhotoUrls, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { isGasEnabled, isInstagramPostUrl, normalizePostUrl, readFileAsDataUrl, resizeImageToJpeg, uploadPhotoToGas, uploadTestimonialMediaToGas, validateTestimonialMediaFile } from '../../lib/gas'
-import { belowPhotoQuotaMessage, categoryLabel, eventIg, eventIgLink, eventWa, eventWaLink, formatBiayaRibu, formatDate, isApprovedStatus, padNumber, REGISTRATION_STAGES, rupiah, SOP_STATUS_LABELS, stageIndex, totalEngagement, validateTestimonial, validateWaNumber } from '../../lib/utils'
+import { belowPhotoQuotaMessage, categoryLabel, eventIg, eventIgLink, eventWa, eventWaLink, FRAME_FEE_LABEL, formatDate, isApprovedStatus, padNumber, REGISTRATION_STAGES, rupiah, SOP_STATUS_LABELS, stageIndex, totalEngagement, validateTestimonial, validateWaNumber } from '../../lib/utils'
 import { frameShareAvailability, frameShareFileName, frameShareText } from '../../lib/shareFrame'
 import { participantCertificateAvailability, PARTICIPANT_CERTIFICATE_PREDICATE, participantCertificateFileName } from '../../lib/participantCertificate'
 import { OfflineBanner } from './OfflineBanner'
@@ -18,6 +18,31 @@ import { track } from '../../lib/analytics'
 import { PaymentMethodPicker } from '../../components/PaymentMethodPicker'
 import type { Registration } from '../../types'
 import { hasManualAge, isGolden, isManualCategory, manualAgeTextOf, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
+import { BirthDateInput } from './Daftar'
+
+/** Kredensial detail Cek Status: WA + salah satu tanggal lahir
+ *  (dd/mm/yyyy) / usia manual tahun+bulan / WA saja untuk FREE. */
+export interface IdentityCreds {
+  whatsappNumber: string
+  childBirthDate?: string
+  manualAgeYears?: number
+  manualAgeMonths?: number
+}
+type IdentityMode = 'dob' | 'manual' | 'free'
+const identityModeOf = (r: Registration): IdentityMode =>
+  isGolden(r) ? 'free' : hasManualAge(r) || isManualCategory(r) ? 'manual' : 'dob'
+
+function ManualAgeIdentityFields({ years, months, onYears, onMonths }: {
+  years: string; months: string
+  onYears: (v: string) => void; onMonths: (v: string) => void
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <Input label="Usia tahun saat mendaftar" value={years} onChange={(e) => onYears(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="Contoh: 1" inputMode="numeric" />
+      <Input label="Usia bulan (0–11)" value={months} onChange={(e) => onMonths(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="Contoh: 3" inputMode="numeric" />
+    </div>
+  )
+}
 
 /** Label pendek tiap tahap SOP untuk layar sempit (m26): label panjang
  *  ("Menunggu Verifikasi", "Selesai / Hadiah Terkirim") membungkus 2–3
@@ -51,7 +76,7 @@ function isValidIdPhone(v: string): boolean {
  * COMPLETED. Alamat tersimpan tidak pernah ditampilkan sebagai teks di
  * halaman — hanya terisi di dalam field formulir milik pemenang sendiri.
  */
-function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: StatusLookupResult; query: string; onRefresh: () => Promise<void>; credentials?: { whatsappNumber: string; childBirthDate: string } | null }) {
+function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: StatusLookupResult; query: string; onRefresh: () => Promise<void>; credentials?: IdentityCreds | null }) {
   // ADAPTASI PORT (W3) — kolisi submitWinnerAddress: live
   // `(query, registrationId, { streetAddress, ... })` async; lt2
   // `(winnerId, wa, { addressLine, ... })` sinkron. winnerId dicari dari
@@ -68,6 +93,9 @@ function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: St
   const [justSaved, setJustSaved] = useState(false)
   const [authWa, setAuthWa] = useState(credentials?.whatsappNumber ?? res.registration.whatsappNumber ?? '')
   const [authDob, setAuthDob] = useState(credentials?.childBirthDate ?? '')
+  const [authYears, setAuthYears] = useState(credentials?.manualAgeYears !== undefined ? String(credentials.manualAgeYears) : '')
+  const [authMonths, setAuthMonths] = useState(credentials?.manualAgeMonths !== undefined ? String(credentials.manualAgeMonths) : '')
+  const authMode = identityModeOf(res.registration)
   if (!info) return null
 
   const submit = async () => {
@@ -92,9 +120,13 @@ function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: St
     }
     setError('')
     setSaving(true)
-    if (!authWa.trim() || !authDob) {
+    if (!authWa.trim() || (authMode === 'dob' && !authDob) || (authMode === 'manual' && (authYears === '' || authMonths === ''))) {
       setSaving(false)
-      setError('Isi nomor WhatsApp dan tanggal lahir anak untuk verifikasi pemenang.')
+      setError(authMode === 'free'
+        ? 'Isi nomor WhatsApp saat mendaftar untuk verifikasi pemenang FREE.'
+        : authMode === 'manual'
+          ? 'Isi nomor WhatsApp dan usia tahun/bulan saat mendaftar untuk verifikasi pemenang.'
+          : 'Isi nomor WhatsApp dan tanggal lahir anak (dd/mm/yyyy) untuk verifikasi pemenang.')
       return
     }
     const winner = state.winners.find((w) => w.registrationId === res.registration.id)
@@ -104,7 +136,7 @@ function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: St
       districtCity: f.districtCity,
       postalCode: f.postalCode,
       recipientPhone: f.recipientPhone,
-    }, authDob)
+    }, authMode === 'dob' ? authDob : '', authMode === 'manual' ? { manualAgeYears: Number(authYears), manualAgeMonths: Number(authMonths) } : undefined)
     setSaving(false)
     if (!result.ok) {
       setError(result.message)
@@ -203,7 +235,9 @@ function WinnerSection({ res, query: _query, onRefresh, credentials }: { res: St
           </div>
           <div className="mt-2.5 grid grid-cols-1 gap-2 rounded-xl border border-brand-100 bg-white/70 px-3 py-2.5 sm:grid-cols-2">
             <Input label="Nomor WhatsApp saat mendaftar" value={authWa} onChange={(e) => setAuthWa(e.target.value)} placeholder="Contoh: 081234567890" inputMode="tel" />
-            <Input label="Tanggal lahir anak" type="date" value={authDob} onChange={(e) => setAuthDob(e.target.value)} />
+            {authMode === 'dob' && <BirthDateInput label="Tanggal lahir anak (dd/mm/yyyy)" value={authDob} onChange={setAuthDob} />}
+            {authMode === 'manual' && <ManualAgeIdentityFields years={authYears} months={authMonths} onYears={setAuthYears} onMonths={setAuthMonths} />}
+            {authMode === 'free' && <p className="self-center text-[12px] leading-relaxed text-slate-600">Peserta FREE cukup verifikasi nomor WhatsApp saat mendaftar.</p>}
           </div>
           {error && <p className="mt-2 text-[12px] font-medium text-rose-600" role="alert">{error}</p>}
           <div className="mt-2.5 flex flex-wrap gap-2">
@@ -272,7 +306,7 @@ export function WinnerTestimonialForm({ res, testimonialToken, onRefresh }: { re
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 sm:px-4">
         <p className="flex items-center gap-1.5 text-[13px] font-bold text-amber-800 sm:text-sm"><Clock3 size={15} /> Testimoni menunggu persetujuan</p>
-        <p className="mt-1 text-[12px] leading-relaxed text-amber-800/80 sm:text-[13px]">Terima kasih! Testimoni Anda sedang ditinjau Owner dan akan tampil di halaman Testimoni setelah disetujui.</p>
+        <p className="mt-1 text-[12px] leading-relaxed text-amber-800/80 sm:text-[13px]">Terima kasih! Testimoni Anda sedang ditinjau panitia dan akan tampil di halaman Testimoni setelah disetujui.</p>
       </div>
     )
   }
@@ -347,7 +381,7 @@ export function WinnerTestimonialForm({ res, testimonialToken, onRefresh }: { re
     <div className="rounded-xl border border-brand-200 bg-brand-50/60 px-3 py-3 sm:px-4">
       <p className="flex items-center gap-1.5 text-[13px] font-bold text-brand-800 sm:text-sm"><MessageCircle size={15} /> Kirim Testimoni</p>
       <p className="mt-1 text-[12px] leading-relaxed text-slate-600 sm:text-[13px]">
-        Hadiah sudah Anda terima — ceritakan pengalaman Anda! Testimoni bisa berupa tulisan, foto, atau video, dan akan tampil di halaman Testimoni setelah disetujui Owner.
+        Hadiah sudah Anda terima — ceritakan pengalaman Anda! Testimoni bisa berupa tulisan, foto, atau video, dan akan tampil di halaman Testimoni setelah disetujui panitia.
       </p>
       <div className="mt-2.5 space-y-2">
         <Input label="Nama Anda" value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Ibu Sari" />
@@ -431,7 +465,7 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
       info: makeFrameInfo(
         res.eventTheme,
         (state.prizes ?? []).filter((p) => p.eventId === r.eventId),
-        formatBiayaRibu(res.packagePrice),
+        FRAME_FEE_LABEL,
         event ? { ...event, igHandle: res.eventIgHandle || event.igHandle } : null,
         hasManualAge(r) ? manualAgeTextOf(r) : isManualCategory(r) ? `Kategori: ${categoryLabel(r.category)}` : r.ageDisplay ? `Usia : ${r.ageDisplay}` : '',
         r.domicile ? `Domisili : ${r.domicile}` : '',
@@ -622,6 +656,18 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
   const [toPackageId, setToPackageId] = useState('')
   const [wa, setWa] = useState(r.whatsappNumber ?? '')
   const [childBirthDate, setChildBirthDate] = useState('')
+  const [manualYears, setManualYears] = useState('')
+  const [manualMonths, setManualMonths] = useState('')
+  const identityMode = identityModeOf(r)
+  const manualAgeInput = identityMode === 'manual' && manualYears !== '' && manualMonths !== ''
+    ? { manualAgeYears: Number(manualYears), manualAgeMonths: Number(manualMonths) }
+    : undefined
+  const identityError = () => {
+    if (!wa.trim()) return 'Isi nomor WhatsApp yang dipakai saat mendaftar.'
+    if (identityMode === 'dob' && !childBirthDate) return 'Isi tanggal lahir anak (dd/mm/yyyy) untuk verifikasi identitas.'
+    if (identityMode === 'manual' && !manualAgeInput) return 'Isi usia tahun dan bulan saat mendaftar untuk verifikasi identitas.'
+    return ''
+  }
   const [methodId, setMethodId] = useState('')
   const [proofFile, setProofFile] = useState<File | null>(null)
   const [upgradePhotoFiles, setUpgradePhotoFiles] = useState<File[]>([])
@@ -643,9 +689,9 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
 
   const submitUpgrade = async (confirmedBelow = false) => {
     if (!selected) { setError('Pilih paket tujuan dulu.'); return }
-    if (!selectedMethod) { setError('Metode pembayaran untuk event ini belum diatur Owner. Hubungi Admin lewat WhatsApp untuk upgrade paket.'); return }
-    if (!wa.trim()) { setError('Isi nomor WhatsApp yang dipakai saat mendaftar.'); return }
-    if (!childBirthDate && r.birthDate) { setError('Isi tanggal lahir anak untuk verifikasi identitas.'); return }
+    if (!selectedMethod) { setError('Metode pembayaran untuk event ini belum diatur panitia. Hubungi Admin lewat WhatsApp untuk upgrade paket.'); return }
+    const idErr = identityError()
+    if (idErr) { setError(idErr); return }
     if (!proofFile) { setError('Unggah bukti transfer sisa pembayaran dulu.'); return }
     if (upgradePhotoFiles.length > maxAdditionalPhotos) {
       setError(`Foto tambahan maksimal ${maxAdditionalPhotos} foto untuk paket ${selected.name}. Kurangi pilihan fotomu.`)
@@ -666,7 +712,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
         const uploaded = await uploadPhotoToGas(dataUrl, {
           caption: `Bukti upgrade paket ${r.childFullName}`,
           draftId, childName: r.childFullName, isPaymentProof: true,
-          registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate,
+          registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate, ...manualAgeInput,
         })
         proofPhotoId = uploaded.photoId
       }
@@ -685,7 +731,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           for (let i = 0; i < dataUrls.length; i++) {
             const uploaded = await uploadPhotoToGas(dataUrls[i], {
               caption: `Foto tambahan menunggu verifikasi upgrade ${r.childFullName}`,
-              registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate,
+              registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate, ...manualAgeInput,
               draftId: photoDraftId, childName: r.childFullName,
               photoIndex: info.photoCount + i + 1,
             })
@@ -694,7 +740,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
         }
       }
       const result = await submitPackageUpgrade({
-        registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate,
+        registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate, ...manualAgeInput,
         toPackageId: selected.id, proofPhotoId, draftId,
         paymentMethodId: selectedMethod.id, photoIds, photoDraftId, expectedAmountDue: selected.amountDue,
       })
@@ -713,8 +759,8 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
   }
 
   const submitPhotos = async (confirmedBelow = false) => {
-    if (!wa.trim()) { setError('Isi nomor WhatsApp yang dipakai saat mendaftar.'); return }
-    if (!childBirthDate && r.birthDate) { setError('Isi tanggal lahir anak untuk verifikasi identitas.'); return }
+    const idErr = identityError()
+    if (idErr) { setError(idErr); return }
     if (photoFiles.length === 0) { setError('Pilih foto yang mau ditambahkan dulu.'); return }
     if (photoFiles.length > remainingPhotos) {
       setError(`Kuota paketmu maksimal ${info.photoQuota} foto dan sudah terisi ${info.photoCount} foto — hanya bisa menambah ${remainingPhotos} foto lagi.`)
@@ -736,14 +782,14 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
         for (let i = 0; i < dataUrls.length; i++) {
           const uploaded = await uploadPhotoToGas(dataUrls[i], {
             caption: `Foto tambahan ${r.childFullName}`,
-            registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate,
+            registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate, ...manualAgeInput,
             draftId, childName: r.childFullName, photoIndex: info.photoCount + i + 1,
           })
           photoIds.push(uploaded.photoId)
         }
       }
       const result = await addUpgradePhotos({
-        registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate, photoIds, draftId,
+        registrationId: r.id, whatsappNumber: wa.trim(), childBirthDate, ...manualAgeInput, photoIds, draftId,
       })
       setBusy(false)
       if (!result.ok) { setError(result.message); return }
@@ -826,7 +872,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
             <p className="text-[12px] font-semibold text-slate-700">Pilih metode pembayaran sisa {rupiah(selected.amountDue)}</p>
             {info.paymentMethods.length === 0 ? (
               <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-[12px] leading-relaxed text-amber-900">
-                Metode pembayaran untuk event ini belum diatur Owner, jadi upgrade belum bisa diajukan dari sini. Hubungi Admin lewat WhatsApp ya.
+                Metode pembayaran untuk event ini belum diatur panitia, jadi upgrade belum bisa diajukan dari sini. Hubungi Admin lewat WhatsApp ya.
               </p>
             ) : (
               <>
@@ -844,7 +890,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           <div className="space-y-2 rounded-xl border border-brand-100 bg-white/70 px-3 py-2.5">
             <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-600">
               <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              <span><strong className="text-slate-800">Verifikasi identitas.</strong> Halaman status bisa dibuka siapa pun yang tahu nomor peserta, jadi untuk mengajukan upgrade kami perlu memastikan ini benar orang tua peserta. {r.birthDate ? 'Isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.' : hasManualAge(r) ? 'Usia pilihan sendiri tanpa tanggal lahir — cukup nomor WhatsApp saat mendaftar.' : 'Kategori pilihan sendiri tanpa tanggal lahir — cukup nomor WhatsApp saat mendaftar.'}</span>
+              <span><strong className="text-slate-800">Verifikasi identitas.</strong> Halaman status bisa dibuka siapa pun yang tahu nomor peserta, jadi untuk mengajukan upgrade kami perlu memastikan ini benar orang tua peserta. {identityMode === 'free' ? 'Peserta FREE cukup nomor WhatsApp saat mendaftar.' : identityMode === 'manual' ? 'Isi nomor WhatsApp dan usia tahun/bulan persis seperti saat mendaftar (tanpa tanggal lahir).' : 'Isi nomor WhatsApp dan tanggal lahir anak (dd/mm/yyyy) persis seperti saat mendaftar.'}</span>
             </p>
             <Input
               label="Nomor WhatsApp saat mendaftar"
@@ -853,14 +899,12 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
               placeholder="Contoh: 081234567890"
               inputMode="tel"
             />
-{r.birthDate ? (
-            <Input
-              label="Tanggal lahir anak"
-              type="date"
-              value={childBirthDate}
-              onChange={(e) => setChildBirthDate(e.target.value)}
-            />
-            ) : null}
+{identityMode === 'dob' && (
+              <BirthDateInput label="Tanggal lahir anak (dd/mm/yyyy)" value={childBirthDate} onChange={setChildBirthDate} />
+            )}
+            {identityMode === 'manual' && (
+              <ManualAgeIdentityFields years={manualYears} months={manualMonths} onYears={setManualYears} onMonths={setManualMonths} />
+            )}
           </div>
           <div>
             <label className="mb-1 block text-[12px] font-semibold text-slate-700">Bukti transfer sisa {rupiah(selected.amountDue)}</label>
@@ -916,7 +960,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
           <div className="mt-2 space-y-2">
             <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-slate-600">
               <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand-700" />
-              <span><strong className="text-slate-800">Verifikasi identitas dulu.</strong> Supaya orang lain tidak bisa menambah foto atas nama peserta ini, {r.birthDate ? 'isi nomor WhatsApp dan tanggal lahir anak persis seperti saat mendaftar.' : 'cukup isi nomor WhatsApp saat mendaftar (tanpa tanggal lahir).'}</span>
+              <span><strong className="text-slate-800">Verifikasi identitas dulu.</strong> Supaya orang lain tidak bisa menambah foto atas nama peserta ini, {identityMode === 'free' ? 'cukup isi nomor WhatsApp saat mendaftar (peserta FREE).' : identityMode === 'manual' ? 'isi nomor WhatsApp dan usia tahun/bulan persis seperti saat mendaftar.' : 'isi nomor WhatsApp dan tanggal lahir anak (dd/mm/yyyy) persis seperti saat mendaftar.'}</span>
             </p>
             <Input
               label="Nomor WhatsApp saat mendaftar"
@@ -925,14 +969,12 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
               placeholder="Contoh: 081234567890"
               inputMode="tel"
             />
-{r.birthDate ? (
-            <Input
-              label="Tanggal lahir anak"
-              type="date"
-              value={childBirthDate}
-              onChange={(e) => setChildBirthDate(e.target.value)}
-            />
-            ) : null}
+{identityMode === 'dob' && (
+              <BirthDateInput label="Tanggal lahir anak (dd/mm/yyyy)" value={childBirthDate} onChange={setChildBirthDate} />
+            )}
+            {identityMode === 'manual' && (
+              <ManualAgeIdentityFields years={manualYears} months={manualMonths} onYears={setManualYears} onMonths={setManualMonths} />
+            )}
             <input
               type="file"
               accept="image/*"
@@ -965,21 +1007,35 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
   )
 }
 
-/** Buka detail hasil ringkas: wajib WA + tanggal lahir anak persis. */
+/** Buka detail hasil ringkas: FREE cukup WA; usia manual WA + tahun/
+ *  bulan; selain itu WA + tanggal lahir dd/mm/yyyy. Mode awal mengikuti
+ *  ringkasan (FREE/usia manual terbaca), peserta bisa beralih bila
+ *  ringkasannya tidak cocok dengan cara ia mendaftar. */
 function DetailUnlock({ res, initialWa, onUnlock }: {
   res: StatusLookupResult
   initialWa: string
-  onUnlock: (creds: { whatsappNumber: string; childBirthDate: string }) => Promise<void>
+  onUnlock: (creds: IdentityCreds) => Promise<void>
 }) {
   const [wa, setWa] = useState(initialWa)
   const [dob, setDob] = useState('')
+  const [years, setYears] = useState('')
+  const [months, setMonths] = useState('')
+  const [mode, setMode] = useState<IdentityMode>(() => identityModeOf(res.registration))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const submit = async () => {
-    if (!wa.trim() || !dob) { setError('Isi nomor WhatsApp dan tanggal lahir anak.'); return }
+    if (!wa.trim()) { setError('Isi nomor WhatsApp saat mendaftar.'); return }
+    if (mode === 'dob' && !dob) { setError('Isi tanggal lahir anak dengan format dd/mm/yyyy.'); return }
+    if (mode === 'manual' && (years === '' || months === '')) { setError('Isi usia tahun dan bulan saat mendaftar.'); return }
+    if (mode === 'manual' && Number(months) > 11) { setError('Bulan maksimal 11, tambahkan ke tahun.'); return }
     setError(''); setBusy(true)
-    try { await onUnlock({ whatsappNumber: wa.trim(), childBirthDate: dob }) }
-    catch (e) { setError(e instanceof Error ? e.message : 'Verifikasi gagal. Periksa kembali isianmu.') }
+    try {
+      await onUnlock(mode === 'free'
+        ? { whatsappNumber: wa.trim() }
+        : mode === 'manual'
+          ? { whatsappNumber: wa.trim(), manualAgeYears: Number(years), manualAgeMonths: Number(months) }
+          : { whatsappNumber: wa.trim(), childBirthDate: dob })
+    } catch (e) { setError(e instanceof Error ? e.message : 'Verifikasi gagal. Periksa kembali isianmu.') }
     finally { setBusy(false) }
   }
   return (
@@ -987,11 +1043,21 @@ function DetailUnlock({ res, initialWa, onUnlock }: {
       <p className="flex items-center gap-1.5 text-[13px] font-bold text-brand-800 sm:text-sm"><ShieldCheck size={15} /> Lihat detail pendaftaran</p>
       <p className="mt-1 text-[12px] leading-relaxed text-slate-600 sm:text-[13px]">
         Ini ringkasan saja. Foto, paket, pembayaran, frame, e-sertifikat, dan alamat pemenang
-        hanya dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak persis seperti saat mendaftar.
+        hanya dibuka setelah verifikasi {mode === 'free'
+          ? 'nomor WhatsApp saat mendaftar (peserta FREE).'
+          : mode === 'manual'
+            ? 'nomor WhatsApp + usia tahun/bulan persis seperti saat mendaftar.'
+            : 'nomor WhatsApp + tanggal lahir anak (dd/mm/yyyy) persis seperti saat mendaftar.'}
       </p>
       <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Input label="Nomor WhatsApp saat mendaftar" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="Contoh: 081234567890" inputMode="tel" />
-        <Input label="Tanggal lahir anak" type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
+        {mode === 'dob' && <BirthDateInput label="Tanggal lahir anak (dd/mm/yyyy)" value={dob} onChange={setDob} />}
+        {mode === 'manual' && <ManualAgeIdentityFields years={years} months={months} onYears={setYears} onMonths={setMonths} />}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold">
+        {mode !== 'dob' && <button type="button" className="text-brand-700 underline" onClick={() => setMode('dob')}>Saya mendaftar dengan tanggal lahir</button>}
+        {mode !== 'manual' && <button type="button" className="text-brand-700 underline" onClick={() => setMode('manual')}>Saya mendaftar dengan usia tahun/bulan</button>}
+        {mode !== 'free' && <button type="button" className="text-brand-700 underline" onClick={() => setMode('free')}>Saya peserta FREE (Golden Ticket)</button>}
       </div>
       {error && <p className="mt-2 text-[12px] font-medium text-rose-600" role="alert">{error}</p>}
       <Button size="sm" className="mt-2.5" onClick={() => void submit()} disabled={busy}>
@@ -1020,7 +1086,7 @@ export function Status() {
   // Magic link testimoni (?t=...): hasil resolve menggantikan pencarian
   // biasa — form testimoni hanya muncul dari jalur ini.
   const [tokenMode, setTokenMode] = useState(false)
-  const [credentials, setCredentials] = useState<{ whatsappNumber: string; childBirthDate: string } | null>(null)
+  const [credentials, setCredentials] = useState<IdentityCreds | null>(null)
   const [tokenState, setTokenState] = useState<{ token: string; status: 'idle' | 'loading' | 'error'; message: string }>({ token: '', status: 'idle', message: '' })
 
   // Resolve sekali saat halaman dibuka lewat magic link.
@@ -1197,7 +1263,7 @@ export function Status() {
                   initialWa={/^\+?\d[\d\s-]{7,}$/.test(submitted) && !/^#?\d{1,4}$/.test(submitted) ? submitted : ''}
                   onUnlock={async (creds) => {
                     const found = await lookupStatus(submitted, creds)
-                    if (found.length === 0) throw new Error('Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pendaftaran.')
+                    if (found.length === 0) throw new Error('Nomor WhatsApp atau tanggal lahir/usia tidak cocok dengan data pendaftaran.')
                     setCredentials(creds)
                     setResults(found)
                   }}

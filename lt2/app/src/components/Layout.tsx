@@ -6,7 +6,7 @@ import { APP_VERSION } from '../lib/appUpdate'
 import { Badge } from './ui'
 import { NavBadge, useAttentionItems } from './attention'
 import { attentionByRoute } from '../lib/attention'
-import { eventIg, eventIgLink, eventWa, eventWaLink, isTestEventTitle } from '../lib/utils'
+import { eventIg, eventIgLink, eventWa, eventWaLink, formatDate, isTestEventTitle, rupiah } from '../lib/utils'
 import { eventStatusTone, hasApprovedTestimonials, hasPublicWinners, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../lib/publicEvent'
 import {
   dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive,
@@ -56,6 +56,8 @@ export const NAV: Record<Role, NavItem[]> = {
     { to: '/owner/paket', label: 'Paket Pendaftaran', icon: <Package size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/hadiah', label: 'Daftar Hadiah', icon: <Trophy size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/kupon', label: 'Kupon & Voucher', icon: <Ticket size={18} />, group: 'Event & Penjualan' },
+    { to: '/owner/verifikasi', label: 'Verifikasi Pendaftar', icon: <ImagePlus size={18} />, group: 'Event & Penjualan' },
+    { to: '/owner/pengiriman', label: 'Pengiriman Hadiah', icon: <Truck size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/manual', label: 'Daftar Manual', icon: <Users size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/golden', label: 'Golden Ticket', icon: <Ticket size={18} />, group: 'Event & Penjualan' },
     { to: '/owner/pembayaran', label: 'Metode Pembayaran', icon: <CreditCard size={18} />, group: 'Event & Penjualan' },
@@ -248,6 +250,33 @@ export function Layout({ children }: { children: ReactNode }) {
   // bukan baru saat halaman Aset dibuka: parse editor + font selesai
   // di latar (idle, tidak berebut muat awal/foto Aset) sehingga ketuk
   // Edit pertama pun instan. Publik tidak memanaskan apa pun.
+  // Pratinjau tautan WA/IG: meta/OG statis di index.html membawa event
+  // berjalan; sesudah data event termuat, judul + deskripsi diperbarui
+  // dari data server (tema, tanggal tutup, hadiah Best of the Best)
+  // supaya salinan yang dibagikan dari dalam aplikasi ikut terbaru.
+  // Crawler WA/IG membaca HTML statis — karena itu index.html tetap
+  // diperbarui tiap event berganti.
+  useEffect(() => {
+    if (!openEvent || typeof document === 'undefined' || typeof document.querySelector !== 'function') return
+    const bob = state.prizes
+      .filter((x) => x.eventId === openEvent.id && /best of the best/i.test(x.title))
+      .sort((a, b) => b.cashAmount - a.cashAmount)[0]
+    const hadiah = bob
+      ? ` Hadiah Best of the Best ${bob.cashAmount > 0 ? rupiah(bob.cashAmount) : ''}${bob.trophyText ? ` + ${bob.trophyText}` : ''}${bob.certificate && bob.certificate !== 'NONE' ? ' + Piagam' : ''}.`.replace('  ', ' ')
+      : ''
+    const title = `Laksha Tuah Photo Contest Event Ke-${openEvent.eventNumber} — Tema ${openEvent.theme}`
+    const desc = `Lomba foto anak tema ${openEvent.theme}, pendaftaran tutup ${formatDate(openEvent.closeDate)}.${hadiah}`
+    document.title = title
+    const setMeta = (selector: string, value: string) => {
+      document.querySelector(selector)?.setAttribute('content', value)
+    }
+    setMeta('meta[name="description"]', desc)
+    setMeta('meta[property="og:title"]', title)
+    setMeta('meta[property="og:description"]', desc)
+    setMeta('meta[name="twitter:title"]', title)
+    setMeta('meta[name="twitter:description"]', desc)
+  }, [openEvent, state.prizes])
+
   const sessionRole = session?.role
   useEffect(() => {
     if (sessionRole === 'ADMIN' || sessionRole === 'OWNER') ensureCraftWarm()

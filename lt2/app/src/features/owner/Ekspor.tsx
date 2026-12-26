@@ -7,6 +7,8 @@ import { couponValueLabel, formatDate, formatWaDisplay, prizeGiftLabel, registra
 import { couponDisplayStatusLabel, couponViews } from '../../lib/couponView'
 import type { ContestEvent } from '../../types'
 import { TelegramArchivePanel } from '../../components/TelegramArchivePanel'
+import { spreadsheetIdOf, verifyBackupText, type BackupSummary } from '../../lib/restoreBackup'
+import { gas } from '../../lib/gas'
 
 const csvCell = (v: unknown): string => {
   const s = v === null || v === undefined ? '' : String(v)
@@ -57,6 +59,16 @@ export function Ekspor() {
   const [confirmText, setConfirmText] = useState('')
   const [resetOpen, setResetOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
+  // Restore aman: cadangan sesi ini -> pilih berkas -> verify lokal ->
+  // target spreadsheet kosong -> ketik RESTORE. Data live tidak diubah.
+  const [restoreSummary, setRestoreSummary] = useState<BackupSummary | null>(null)
+  const [restoreParsed, setRestoreParsed] = useState<unknown>(null)
+  const [restoreFileName, setRestoreFileName] = useState('')
+  const [restoreTarget, setRestoreTarget] = useState('')
+  const [restoreTargetEmpty, setRestoreTargetEmpty] = useState(false)
+  const [restoreConfirm, setRestoreConfirm] = useState('')
+  const [restoring, setRestoring] = useState(false)
+  const [restoreResult, setRestoreResult] = useState('')
 
   const regs = useMemo(
     () => (event ? state.registrations.filter((r) => r.eventId === event.id) : []),
@@ -231,6 +243,42 @@ export function Ekspor() {
   }
 
   const canReset = backupConfirmed && confirmText.trim().toUpperCase() === 'RESET'
+  const restoreTargetId = spreadsheetIdOf(restoreTarget)
+  const canRestore = backupConfirmed && !!restoreSummary?.ok && !!restoreTargetId
+    && restoreTargetEmpty && restoreConfirm.trim().toUpperCase() === 'RESTORE' && !restoring
+
+  const onRestoreFile = async (file: File | undefined) => {
+    setRestoreResult('')
+    if (!file) return
+    setRestoreFileName(file.name)
+    const text = await file.text()
+    const { summary, parsed } = verifyBackupText(text)
+    setRestoreSummary(summary)
+    setRestoreParsed(summary.ok ? parsed : null)
+    if (!summary.ok) toast(summary.message, 'error')
+  }
+
+  const doRestore = async () => {
+    if (!canRestore) return
+    setRestoring(true)
+    setRestoreResult('')
+    try {
+      // Restore hanya ke
+      // spreadsheet target; server menolak target tidak kosong.
+      const res = await gas<{ message?: string }>('restoreBackupToEmptySpreadsheet', {
+        targetSpreadsheetId: restoreTargetId,
+        backup: restoreParsed,
+        confirm: 'RESTORE_KE_SPREADSHEET_KOSONG',
+      }, { withSession: true })
+      const msg = res.message || 'Restore selesai ke spreadsheet target. Data live tidak diubah.'
+      setRestoreResult(msg)
+      toast(msg, 'success')
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Restore gagal.'
+      setRestoreResult(`Restore gagal: ${msg} Data live tidak diubah.`)
+      toast(`Restore gagal: ${msg}`, 'error')
+    } finally { setRestoring(false) }
+  }
 
   const doReset = async () => {
     setResetting(true)
@@ -280,6 +328,60 @@ export function Ekspor() {
       </Card>
 
       <TelegramArchivePanel />
+
+      <Card>
+        <SectionTitle title="Pulihkan Cadangan (Restore)" subtitle="Restore HANYA ke spreadsheet target kosong/baru — data live tidak diubah" />
+        <div className="space-y-2.5">
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900" role="note">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <span><strong>Peringatan:</strong> restore tidak menimpa data live. Isi cadangan ditulis ke spreadsheet target yang kamu tentukan di bawah. Buat spreadsheet Google baru yang benar-benar kosong, bagikan ke akun yang menjalankan backend, lalu tempel link/id-nya di sini.</span>
+          </div>
+          <div className={`flex items-start gap-2 rounded-xl p-3 text-xs leading-relaxed ${backupConfirmed ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`}>
+            {backupConfirmed ? <ShieldCheck size={15} className="mt-0.5 shrink-0" /> : <AlertTriangle size={15} className="mt-0.5 shrink-0" />}
+            <span><strong>Langkah 1 — Unduh cadangan dulu.</strong>{' '}
+              {backupConfirmed
+                ? 'Cadangan penuh sesi ini sudah diunduh. Lanjut pilih berkas cadangan yang mau dipulihkan.'
+                : 'Unduh cadangan penuh di bagian atas halaman ini terlebih dahulu (sesi ini). Langkah restore berikutnya hanya terbuka sesudah itu.'}
+            </span>
+          </div>
+          <div>
+            <p className="label mb-1">Langkah 2 — Pilih berkas cadangan (JSON) untuk diverifikasi</p>
+            <input
+              type="file" accept="application/json,.json" disabled={!backupConfirmed}
+              aria-label="Pilih berkas cadangan untuk restore"
+              className="w-full text-xs text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-brand-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-800 disabled:opacity-40"
+              onChange={(e) => void onRestoreFile(e.target.files?.[0])}
+            />
+            {restoreFileName && <p className="mt-1 text-[11px] text-slate-500">Berkas: {restoreFileName}</p>}
+            {restoreSummary && (
+              <p role={restoreSummary.ok ? 'status' : 'alert'} className={`mt-1.5 rounded-lg px-2.5 py-2 text-xs leading-relaxed ${restoreSummary.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-800'}`}>
+                {restoreSummary.ok ? '✓ ' : ''}{restoreSummary.message}
+                {restoreSummary.exportedAt ? ` Diekspor: ${formatDate(restoreSummary.exportedAt, true)}.` : ''}
+              </p>
+            )}
+          </div>
+          <Input
+            label="Langkah 3 — Link/id spreadsheet target (kosong/baru)"
+            value={restoreTarget} onChange={(e) => setRestoreTarget(e.target.value)}
+            placeholder="https://docs.google.com/spreadsheets/d/…"
+            disabled={!restoreSummary?.ok}
+            hint={restoreTarget.trim() ? (restoreTargetId ? `Id target terbaca: ${restoreTargetId}` : 'Link/id spreadsheet tidak terbaca — tempel link Google Sheets lengkap atau id-nya.') : undefined}
+          />
+          <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-slate-600">
+            <input type="checkbox" checked={restoreTargetEmpty} onChange={(e) => setRestoreTargetEmpty(e.target.checked)} disabled={!restoreSummary?.ok} className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c1d3e]" />
+            Saya memastikan spreadsheet target di atas <strong>benar-benar kosong/baru</strong> dan bukan spreadsheet data live.
+          </label>
+          <div className="max-w-xs">
+            <Input label="Langkah 4 — Ketik RESTORE untuk membuka tombol restore" value={restoreConfirm} onChange={(e) => setRestoreConfirm(e.target.value)} placeholder="RESTORE" disabled={!restoreSummary?.ok || !restoreTargetEmpty} />
+          </div>
+          <Button disabled={!canRestore} onClick={() => void doRestore()}>
+            <DatabaseBackup size={14} /> {restoring ? 'Memulihkan ke target…' : 'Restore ke spreadsheet target'}
+          </Button>
+          {!canRestore && <p className="text-[11px] text-slate-400">Tombol aktif setelah: cadangan sesi ini diunduh, berkas terverifikasi valid, target terbaca, pernyataan target kosong dicentang, dan kata RESTORE diketik persis.</p>}
+          {restoreResult && <p role="status" className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-800">{restoreResult}</p>}
+          {!gasEnabled && <p className="text-xs text-amber-700">Restore memerlukan server (mode GAS) — mode lokal hanya bisa memverifikasi berkas.</p>}
+        </div>
+      </Card>
 
       {/* OM-15: reset TIDAK tersedia di mode GAS (tidak ada aksi reset di
           server) — kartunya disembunyikan, bukan hanya dinonaktifkan. */}

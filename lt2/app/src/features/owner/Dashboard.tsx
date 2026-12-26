@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarCog, Award, Ticket, FileText, ChartNoAxesCombined, Users, Gavel, Palette, Wallet, Package, RefreshCw, Wand2, X } from 'lucide-react'
+import { ArrowRight, CalendarCog, Award, Ticket, FileText, ChartNoAxesCombined, Users, Gavel, Palette, Wallet, Package, RefreshCw, Wand2, X, ImagePlus, Truck } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, SectionTitle, StatCard } from '../../components/ui'
 import { RefreshingPill, StatCardSkeleton } from '../../components/StatSkeleton'
@@ -9,6 +9,7 @@ import { formatDate, isApprovedStatus, rupiah } from '../../lib/utils'
 import { eventStatusTone, publicEventStatusLabel } from '../../lib/publicEvent'
 import { couponViews } from '../../lib/couponView'
 import { ChangelogCard } from '../../components/ChangelogCard'
+import { NavBadge } from '../../components/attention'
 import type { AppState } from '../../types'
 
 /** Hitungan "sudah terverifikasi" SATU definisi untuk semua dashboard
@@ -120,6 +121,11 @@ export function Dashboard() {
   const activeCoupons = couponViews(state).filter((c) => c.displayStatus === 'AKTIF').length
   const openEvent = state.events.find((e) => e.status === 'OPEN')
   const pending = state.registrations.filter((r) => r.status === 'PENDING_VERIFY' && (openEvent ? r.eventId === openEvent.id : true)).length
+  // Badge Aksi Cepat Verifikasi/Pengiriman Owner: hitungan sama dengan
+  // badge menu (semua event nyata, upgrade menunggu ikut verifikasi).
+  const verifikasiMenunggu = state.registrations.filter((r) => r.status === 'PENDING_VERIFY').length
+    + (state.packageUpgrades ?? []).filter((u) => u.status === 'PENDING').length
+  const pengirimanMenunggu = state.winners.filter((w) => w.fulfillmentStatus !== 'COMPLETED').length
 
   // Wizard Setup Owner (2026-12-11): muat progres + status akun sekali saat
   // dashboard dibuka (guard di store membuat refresh lanjutan no-op kecuali
@@ -148,7 +154,7 @@ export function Dashboard() {
                   ? `${pending} pendaftar baru pada event berjalan`
                   : 'Pendaftar baru pada event berjalan — data diperbarui…'}
             </span>
-            <Link to={openEvent?.status === 'CLOSED_JUDGING' ? '/owner/penjurian' : '/admin/verifikasi?tab=PENDING_VERIFY'} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+            <Link to={openEvent?.status === 'CLOSED_JUDGING' ? '/owner/penjurian' : '/owner/verifikasi?tab=PENDING_VERIFY'} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
               {openEvent?.status === 'CLOSED_JUDGING' ? 'Kelola sekarang' : 'Buka Verifikasi'} <ArrowRight size={14} />
             </Link>
           </div>
@@ -239,6 +245,8 @@ export function Dashboard() {
           {/* HP: grid ubin ikon ringkas agar dashboard muat selayar; desktop: daftar baris. */}
           <div className="grid grid-cols-4 gap-2 md:hidden">
             {[
+              { to: '/owner/verifikasi', label: 'Verifikasi', icon: ImagePlus, badge: verifikasiMenunggu },
+              { to: '/owner/pengiriman', label: 'Pengiriman', icon: Truck, badge: pengirimanMenunggu },
               { to: '/owner/manual', label: 'Daftar Manual', icon: Users },
               { to: '/owner/golden', label: 'Golden Ticket', icon: Ticket },
               { to: '/owner/teks', label: 'Pusat Teks', icon: FileText },
@@ -250,7 +258,8 @@ export function Dashboard() {
               { to: '/owner/keuangan', label: 'Keuangan', icon: Wallet },
               { to: '/owner/akun', label: 'Akun', icon: Users },
             ].map((a) => (
-              <Link key={a.to} to={a.to} className="app-press flex flex-col items-center gap-1 rounded-xl border border-[var(--line)] bg-white px-1 py-2 text-center">
+              <Link key={a.to} to={a.to} className="app-press relative flex flex-col items-center gap-1 rounded-xl border border-[var(--line)] bg-white px-1 py-2 text-center">
+                <NavBadge count={'badge' in a ? (a.badge ?? 0) : 0} className="absolute right-1 top-1" />
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600"><a.icon size={15} /></span>
                 <span className="text-[10px] font-bold leading-tight text-slate-700">{a.label}</span>
               </Link>
@@ -258,8 +267,10 @@ export function Dashboard() {
           </div>
           <div className="hidden divide-y divide-[var(--line)] md:block">
             {[
+              { to: '/owner/verifikasi', label: 'Verifikasi Pendaftar', desc: 'Setujui/tolak pendaftaran + upgrade menunggu', icon: ImagePlus, badge: verifikasiMenunggu },
+              { to: '/owner/pengiriman', label: 'Pengiriman Hadiah', desc: 'Alamat, resi, dan status kirim pemenang', icon: Truck, badge: pengirimanMenunggu },
               { to: '/owner/manual', label: 'Daftar Manual', desc: 'Reguler/Golden langsung terverifikasi', icon: Users },
-              { to: '/owner/golden', label: 'Golden Ticket', desc: 'Buat tiket FREE + salin link claim', icon: Ticket },
+              { to: '/owner/golden', label: 'Golden Ticket', desc: 'Buat tiket FREE + salin link daftar, batalkan/ubah masa berlaku', icon: Ticket },
               { to: '/owner/teks', label: 'Pusat Teks', desc: 'Caption, WA, DM per event', icon: FileText },
               { to: '/owner/event', label: 'Manajemen seri event', desc: 'Buat, duplikat, ubah status', icon: CalendarCog },
               { to: '/owner/template', label: 'Visual template designer', desc: 'Upload master PSD & petakan layer', icon: Palette },
@@ -270,7 +281,7 @@ export function Dashboard() {
               { to: '/owner/akun', label: 'Akun & audit', desc: 'Akses, cadangan, aktivitas', icon: Users },
             ].map((a) => (
               <Link key={a.to} to={a.to} className="flex items-center justify-between gap-3 px-1 py-2.5 transition hover:text-brand-600">
-                <div className="flex items-center gap-3"><a.icon size={18} className="text-brand-500" /><div><p className="text-sm font-semibold text-slate-700">{a.label}</p><p className="text-xs text-slate-400">{a.desc}</p></div></div>
+                <div className="flex items-center gap-3"><a.icon size={18} className="text-brand-500" /><div><p className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">{a.label}<NavBadge count={'badge' in a ? (a.badge ?? 0) : 0} /></p><p className="text-xs text-slate-400">{a.desc}</p></div></div>
                 <ArrowRight size={16} className="text-brand-500" />
               </Link>
             ))}

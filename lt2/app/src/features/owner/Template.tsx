@@ -7,7 +7,7 @@ import { Badge, Button, Card, ConfirmDialog, Input, Modal, SectionTitle, Select,
 import { useToast } from '../../components/ui'
 import { saveArtwork } from '../../lib/assetStore'
 import { buildRowsDetailed, loadMasterBytes, lupakanMasterBytesCache, type AssetRow } from '../../lib/assetGenerator'
-import { bytesToDataUrl, formatBiayaRibu, isApprovedStatus, padNumber, uid } from '../../lib/utils'
+import { bytesToDataUrl, FRAME_FEE_LABEL, isApprovedStatus, padNumber, uid } from '../../lib/utils'
 import { readPsdLayers, renderPsdPng, type PsdLayer } from '../../lib/psdEngine'
 import { MASTER_PSD_DEFAULT_LAYERS, bundledAssetKeyForFile, bundledDesignByFile, defaultDesignForType, designById, designEngine, designForTemplate, designLabelFor, designsForType, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterVersionOfBytes, siteMasterUrl, visibleDesignsForType } from '../../assets/masterPsd'
 import { gasDeleteMaster, gasGetGithubPatStatus, gasSetGithubPat, gasUploadFont, gasUploadMaster } from '../../lib/gas'
@@ -174,17 +174,14 @@ export const buildPreviewData = (
   eventId: number,
   theme: string,
   selectedRegistrationId: string,
-  packages: EventPackage[] = [],
+  _packages: EventPackage[] = [],
 ): { data: Record<string, string>; orderedRegistrations: Registration[] } => {
   const approved = registrations
     .filter((r) => r.eventId === eventId && isApprovedStatus(r.status))
     .sort((a, b) => (a.participantNumber ?? 0) - (b.participantNumber ?? 0))
   const selected = selectedRegistrationId ? approved.find((r) => r.id === selectedRegistrationId) : undefined
   const ordered = selected ? [selected, ...approved.filter((r) => r.id !== selected.id)] : approved
-  // Biaya daftar peserta terpilih = harga paketnya (format master: "20rbu").
-  const selectedFee = selected
-    ? (packages.find((p) => p.id === selected.packageId)?.price ?? selected.finalAmount ?? selected.originalAmount ?? 0)
-    : (packages.length ? Math.min(...packages.map((p) => p.price)) : 20000)
+  // Biaya frame tetap 20rbu semua paket (FRAME_FEE_LABEL).
   const data: Record<string, string> = {
     nama_anak: selected?.childFullName ?? PREVIEW_SAMPLE.nama_anak,
     nomor_peserta: selected ? `#${padNumber(selected.participantNumber ?? 0)}` : PREVIEW_SAMPLE.nomor_peserta,
@@ -197,7 +194,7 @@ export const buildPreviewData = (
     // prefix contoh layer (participantFromRow), jadi tidak dobel.
     usia: selected?.ageDisplay ? `Usia: ${selected.ageDisplay}` : PREVIEW_SAMPLE.usia,
     domisili: selected?.domicile ? `Domisili: ${selected.domicile}` : PREVIEW_SAMPLE.domisili,
-    biaya_daftar: formatBiayaRibu(selectedFee),
+    biaya_daftar: FRAME_FEE_LABEL,
     tagline: PREVIEW_SAMPLE.tagline,
   }
   return { data, orderedRegistrations: ordered }
@@ -673,12 +670,11 @@ export function Template() {
     void (async () => {
       try {
         const ev = state.events.find((e2) => e2.id === eventId)
-        const fee = ev?.packages?.length ? Math.min(...ev.packages.map((p) => p.price)) : 20000
         const sample: Record<string, string> = {
           nama_anak: 'Nama Anak', nomor_peserta: '#001', kategori: 'KIDS',
           predikat_juara: 'Best of the Best', tema_event: ev?.theme ?? 'Tema Event',
           tagline: 'Abadikan momen terbaik si kecil!', usia: 'Usia: 5 tahun 6 bulan', domisili: 'Domisili: Kota Contoh',
-          biaya_daftar: formatBiayaRibu(fee),
+          biaya_daftar: FRAME_FEE_LABEL,
         }
         const values: Record<string, string> = {}
         for (const [token, layer] of Object.entries(easyMapping)) {

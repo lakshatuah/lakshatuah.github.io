@@ -1,4 +1,4 @@
-import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { HashRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { lazy, Suspense, useEffect } from 'react'
 import { Camera } from 'lucide-react'
@@ -9,7 +9,7 @@ import { ToastProvider } from './components/ui'
 import { RefreshingPill } from './components/StatSkeleton'
 import { Layout, roleHome } from './components/Layout'
 import { hasPublicWinners } from './lib/publicEvent'
-import { AttentionWatcher } from './components/attention'
+import { AttentionWatcher, PublicRefreshWatcher } from './components/attention'
 // Rute publik juga lazy: muat awal hanya shell + halaman yang dibuka,
 // bukan semua halaman publik sekaligus.
 const Login = lazy(() => import('./features/Login').then((m) => ({ default: m.Login })))
@@ -81,7 +81,26 @@ export function RequireStaff({ role, children }: { role: 'ADMIN' | 'OWNER'; chil
     if (gasEnabled && !gasSessionOk && hasSession) gasLogout()
   }, [gasEnabled, gasSessionOk, hasSession, gasLogout])
   if (!hasSession || !gasSessionOk) return <Navigate to="/login" replace />
-  if (role === 'OWNER' && user?.role !== 'OWNER') return <Navigate to="/admin/dashboard" replace />
+  if (role === 'OWNER' && user?.role !== 'OWNER') {
+    // Admin membuka layar Owner: jelaskan, jangan lempar diam-diam —
+    // Admin tahu kenapa halaman tidak terbuka dan jalan kembali yang
+    // benar (menu Admin untuk verifikasi/pengiriman/aset).
+    return (
+      <div className="mx-auto max-w-xl p-4 pt-8">
+        <div className="rounded-2xl border border-[var(--line)] bg-white p-5 text-center shadow-[var(--shadow-soft)]">
+          <p className="font-display text-lg font-bold text-slate-900">Halaman ini khusus Owner</p>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            Kamu masuk sebagai Admin, jadi menu Owner (event, paket, kupon, keuangan, akun)
+            tidak bisa dibuka dari akun ini. Pekerjaan Admin — verifikasi pendaftar,
+            daftar manual, Golden Ticket, Pusat Teks, aset, publikasi, dan pengiriman
+            hadiah — ada di Ruang Admin. Bila memang perlu akses Owner, minta Owner
+            mengubah peran akunmu di menu Akun &amp; Audit.
+          </p>
+          <Link to="/admin/dashboard" className="btn-primary mt-4 inline-block">Ke Ruang Admin</Link>
+        </div>
+      </div>
+    )
+  }
   return <>{children}</>
 }
 
@@ -215,6 +234,8 @@ function RoleRoutes() {
         <Route path="paket" element={<Paket />} />
         <Route path="pembayaran" element={<Pembayaran />} />
         <Route path="kupon" element={<Kupon />} />
+        <Route path="verifikasi" element={<Verifikasi />} />
+        <Route path="pengiriman" element={<Pengiriman />} />
         <Route path="manual" element={<Manual />} />
         <Route path="golden" element={<GoldenAdmin />} />
         <Route path="teks" element={<PusatTeksAdmin />} />
@@ -243,6 +264,7 @@ export default function App() {
       <ToastProvider>
         <HashRouter>
           <AttentionWatcher />
+          <PublicRefreshWatcher />
           <GasHydrationGate>
             <RoleRoutes />
           </GasHydrationGate>

@@ -15,8 +15,8 @@ import { isBannerType } from './protoEngine/bannerDesign'
 import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, PosterArtworkLoader } from './protoEngine/render'
 import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterBytesCacheKey } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
-import { formatBiayaRibu, getEvent, isApprovedStatus, padNumber } from './utils'
-import { frameCategoryTextOf, hasManualAge, isGolden, isManualCategory, manualAgeTextOf, participantLabelOf } from './limaFitur'
+import { FRAME_FEE_LABEL, getEvent, isApprovedStatus, padNumber } from './utils'
+import { frameCategoryTextOf, hasManualAge, isManualCategory, manualAgeTextOf, participantLabelOf } from './limaFitur'
 
 /**
  * true bila template bisa dipakai generate. Desain bawaan resmi
@@ -100,10 +100,8 @@ export const TEMPLATE_LABELS: Record<TemplateType, string> = {
 }
 
 export const valuesOf = (reg: Registration, state: AppState, title: string): Record<string, string> => {
-  // Biaya daftar = harga paket yang dibeli (format master: "20rbu");
-  // bila paket tidak ditemukan, pakai jumlah yang dibayar peserta.
-  const pkg = getEvent(state.events, reg.eventId)?.packages.find((p) => p.id === reg.packageId)
-  const fee = pkg?.price ?? reg.finalAmount ?? reg.originalAmount ?? 0
+  // Biaya frame TETAP 20rbu semua paket (keputusan user 2026-12-26);
+  // Golden FREE. Harga paket/promo tidak ikut tertulis di frame.
   return {
     nama_anak: reg.childFullName,
     // Golden: token nomor = FREE (tanpa nomor). Kategori manual lama/
@@ -120,7 +118,7 @@ export const valuesOf = (reg: Registration, state: AppState, title: string): Rec
     // "Domisili : Jember, Jawa Timur", "20rbu").
     usia: hasManualAge(reg) ? manualAgeTextOf(reg) : isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
     domisili: reg.domicile ? `Domisili : ${reg.domicile}` : '',
-    biaya_daftar: isGolden(reg) ? 'FREE' : formatBiayaRibu(fee),
+    biaya_daftar: FRAME_FEE_LABEL,
   }
 }
 

@@ -217,6 +217,22 @@ export function Kupon() {
                     {/* OM-32: info kunci (sejak kapan) untuk kupon LOCKED. */}
                     {c.displayStatus === 'LOCKED' && c.lockedAt ? ` · Dikunci sejak ${formatDate(c.lockedAt)}` : ''}
                   </p>
+                  {c.displayStatus === 'LOCKED' && (() => {
+                    const locker = c.lockedByRegistrationId
+                      ? state.registrations.find((r) => r.id === c.lockedByRegistrationId)
+                      : undefined
+                    return (
+                      <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900" role="note">
+                        <strong>Kenapa terkunci:</strong> kupon ini sedang dipakai pendaftaran
+                        {locker ? <> atas nama <strong>{locker.childFullName}</strong></> : ' peserta'}
+                        {' '}yang menunggu verifikasi{c.lockedAt ? <> sejak {formatDate(c.lockedAt, true)}</> : ''}.
+                        Selama terkunci, kupon tidak bisa diedit/dinonaktifkan dan tidak bisa dipakai peserta lain —
+                        supaya potongan peserta itu tidak berubah di tengah verifikasi.
+                        Kunci lepas sendiri bila pendaftaran disetujui/ditolak. Tombol <strong>Lepas kunci</strong> hanya
+                        untuk klaim basi — peserta itu bisa kehilangan potongannya dan kupon bisa dipakai orang lain.
+                      </p>
+                    )
+                  })()}
                   {c.kind === 'LEGACY' && (
                     <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">Kupon undian/penjurian: hanya bisa dinonaktifkan, tidak diedit/dihapus.</p>
                   )}
@@ -310,7 +326,7 @@ export function Kupon() {
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <Input label="Limit pemakaian" hint="Kosong = tanpa limit." type="number" inputMode="numeric" min={1} value={form.usageLimit} onChange={(e) => setForm({ ...form, usageLimit: e.target.value })} placeholder="Tanpa limit" />
-            <Input label="Kedaluwarsa (opsional)" type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
+            <Input label="Kedaluwarsa (opsional)" type="date" hint={form.expiresAt ? `Terbaca: ${formatDate(form.expiresAt)}` : undefined} value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
           </div>
           <div className="flex gap-2 pt-1">
             <Button variant="ghost" className="flex-1" onClick={() => setFormOpen(false)}>Batal</Button>

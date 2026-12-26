@@ -59,19 +59,27 @@ export interface UpgradePaymentMethod {
  * membocorkan data mana yang salah.
  */
 export const UPGRADE_IDENTITY_FAIL_MESSAGE =
-  'Verifikasi identitas gagal. Periksa nomor WhatsApp dan tanggal lahir anak yang dipakai saat mendaftar, lalu coba lagi.'
+  'Verifikasi identitas gagal. Periksa nomor WhatsApp dan tanggal lahir/usia anak yang dipakai saat mendaftar, lalu coba lagi.'
 
 export const verifyUpgradeIdentity = (
-  reg: Pick<Registration, 'whatsappNumber' | 'birthDate'>,
+  reg: Pick<Registration, 'whatsappNumber' | 'birthDate' | 'ageYears' | 'ageMonths' | 'entryType' | 'participantLabel'>,
   whatsappNumber: string,
   childBirthDate: string,
+  manualAge?: { manualAgeYears?: number; manualAgeMonths?: number },
 ): { ok: boolean; message: string } => {
   const waOk = !!whatsappNumber.trim()
     && normalizeWa(reg.whatsappNumber) === normalizeWa(whatsappNumber)
-  // Kategori manual tanpa tanggal lahir: identitas cukup WA (kontrak v91).
-  const dobOk = !String(reg.birthDate ?? '').trim()
-    || (!!childBirthDate.trim()
-      && childBirthDate.trim().slice(0, 10) === String(reg.birthDate ?? '').slice(0, 10))
+  const isFree = reg.entryType === 'GOLDEN' || reg.participantLabel === 'FREE'
+  // FREE/Golden cukup WA; usia manual WA + tahun/bulan persis;
+  // tanggal lahir WA + DOB persis (kontrak backend bersama).
+  const dobOk = isFree
+    ? true
+    : !String(reg.birthDate ?? '').trim()
+      ? manualAge?.manualAgeYears !== undefined
+        && (reg.ageYears ?? 0) === (manualAge.manualAgeYears ?? 0)
+        && (reg.ageMonths ?? 0) === (manualAge.manualAgeMonths ?? 0)
+      : (!!childBirthDate.trim()
+        && childBirthDate.trim().slice(0, 10) === String(reg.birthDate ?? '').slice(0, 10))
   return waOk && dobOk
     ? { ok: true, message: '' }
     : { ok: false, message: UPGRADE_IDENTITY_FAIL_MESSAGE }

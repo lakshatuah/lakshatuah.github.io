@@ -131,6 +131,20 @@ export function computeAttention(state: AppState, opts: AttentionOptions): Atten
   if (opts.sessionRole !== 'OWNER') return items
 
   // --- Ruang Owner ---
+  // Verifikasi + Pengiriman juga menu Owner (keputusan user
+  // 2026-12-26): badge yang sama dengan Ruang Admin supaya Owner tidak
+  // perlu pindah ruang untuk tahu ada yang menunggu.
+  push(
+    '/owner/verifikasi',
+    state.registrations.filter((r) => r.status === 'PENDING_VERIFY' && real(r.eventId)).length
+      + (state.packageUpgrades ?? []).filter((u) => u.status === 'PENDING' && real(u.eventId)).length,
+    'pendaftaran/upgrade menunggu verifikasi',
+  )
+  push(
+    '/owner/pengiriman',
+    state.winners.filter((w) => w.fulfillmentStatus !== 'COMPLETED' && real(w.eventId)).length,
+    'hadiah pemenang belum selesai dikirim',
+  )
   push('/owner/setup', opts.setupRemaining ?? 0, 'langkah setup belum selesai')
   push(
     '/owner/konten',
@@ -347,4 +361,36 @@ export interface AutoRefreshContext {
  *  Publik tidak refresh berkala (badge pengumuman mengikuti hidrasi biasa). */
 export function shouldAutoRefreshStaff(ctx: AutoRefreshContext): boolean {
   return ctx.sessionRole !== null && ctx.gasEnabled && ctx.visible && !ctx.saveData && !ctx.refreshing
+}
+
+/** Interval penyegaran publik berkala: 90 detik (lebih jarang dari staf
+ *  karena pengunjung jauh lebih banyak). */
+export const PUBLIC_AUTO_REFRESH_MS = 90_000
+
+export interface PublicRefreshContext {
+  /** Ada sesi staf? Publik = tanpa sesi (staf sudah 60 detik). */
+  hasSession: boolean
+  gasEnabled: boolean
+  visible: boolean
+  saveData: boolean
+  refreshing: boolean
+  /** Rute saat ini, mis. '/public/daftar'. */
+  pathname: string
+  /** Fokus sedang di input/textarea/select/contentEditable? */
+  editingField: boolean
+}
+
+/**
+ * Boleh menyegar data publik sekarang? Tanpa mengganggu isian:
+ * - hanya tamu publik di rute /public/*, tab terlihat, bukan hemat-data;
+ * - TIDAK di halaman Daftar (wizard + draft tidak boleh ditukar di
+ *   tengah jalan) dan tidak saat peserta sedang mengetik di kolom mana
+ *   pun (Cek Status, pencarian galeri, testimoni).
+ */
+export function shouldAutoRefreshPublic(ctx: PublicRefreshContext): boolean {
+  if (ctx.hasSession || !ctx.gasEnabled || !ctx.visible || ctx.saveData || ctx.refreshing) return false
+  if (!ctx.pathname.startsWith('/public/')) return false
+  if (ctx.pathname.startsWith('/public/daftar')) return false
+  if (ctx.editingField) return false
+  return true
 }

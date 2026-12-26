@@ -70,7 +70,7 @@ export function Pemenang() {
           ) : undefined
         } />
         {winners.length === 0 ? (
-          <EmptyState icon={<Award size={28} />} title="Belum ada pemenang diumumkan" description="Hasil penjurian akan tampil di sini setelah Owner menerbitkan pemenang." />
+          <EmptyState icon={<Award size={28} />} title="Belum ada pemenang diumumkan" description="Hasil penjurian akan tampil di sini setelah panitia menerbitkan pemenang." />
         ) : (
           <div className="grid gap-2 md:grid-cols-2">
             {winners.map((w) => {

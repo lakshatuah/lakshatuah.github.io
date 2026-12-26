@@ -93,7 +93,7 @@ export function Testimoni() {
           Cerita bahagia keluarga Laksha Tuah
         </h1>
         <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-slate-500 sm:mt-2 sm:text-sm">
-          Testimoni di halaman ini dikirim peserta lewat formulir di bawah, atau oleh pemenang lewat tautan khusus dari panitia — semuanya diterbitkan setelah disetujui Owner.
+          Testimoni di halaman ini dikirim peserta lewat formulir di bawah, atau oleh pemenang lewat tautan khusus dari panitia — semuanya diterbitkan setelah disetujui panitia.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2 sm:mt-4 sm:gap-2.5">
           <Link to={cta.to} className="btn-primary">{cta.label} <ArrowRight size={16} /></Link>
@@ -121,7 +121,7 @@ export function Testimoni() {
       <div>
         <div className="mb-2.5">
           <h2 className="font-display text-lg font-bold text-slate-900 sm:text-2xl">Testimoni Peserta</h2>
-          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">Dari peserta dan pemenang, sudah disetujui Owner.</p>
+          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">Dari peserta dan pemenang, sudah disetujui panitia.</p>
         </div>
         {approved.length === 0 ? (
           // Review 2026-12-10: daftar kosong tidak perlu kartu besar —
@@ -168,7 +168,7 @@ export function Testimoni() {
 
       <Card className="p-3.5 sm:p-4">
         <h2 className="flex items-center gap-2 font-display text-base font-bold text-slate-900 sm:text-lg"><PenLine size={17} className="text-brand-600" /> Bagikan pengalaman Anda</h2>
-        <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">Ceritakan pengalaman keluarga Anda mengikuti Laksha Tuah Photo Contest. Formulir ini hanya mengirim nama, peran, event, dan cerita Anda (tanpa foto/video/tautan) — tampil di halaman ini setelah disetujui Owner. Jangan tulis nomor WhatsApp atau alamat di cerita.</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">Ceritakan pengalaman keluarga Anda mengikuti Laksha Tuah Photo Contest. Formulir ini hanya mengirim nama, peran, event, dan cerita Anda (tanpa foto/video/tautan) — tampil di halaman ini setelah disetujui panitia. Jangan tulis nomor WhatsApp atau alamat di cerita.</p>
         <form onSubmit={(e) => void submit(e)} className="mt-3 grid gap-2.5 sm:grid-cols-2">
           <Input label="Nama Anda" value={name} onChange={(e) => setName(e.target.value)} placeholder="Contoh: Ibu Rina" />
           <Input label="Event yang diikuti" value={eventLabel} onChange={(e) => setEventLabel(e.target.value)} placeholder="Contoh: Event Ke-1" />

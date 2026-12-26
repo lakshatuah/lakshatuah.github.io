@@ -2,9 +2,10 @@
  *  Promo Paket (Owner), Daftar Manual. Dipakai Ruang Admin + Owner
  *  supaya setara APK; semua aksi lewat kontrak KONTRAK.md. */
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Copy, Link2, MessageCircle, Plus, Ticket, Trash2, UserPlus } from 'lucide-react'
+import { Ban, CalendarClock, Copy, Link2, MessageCircle, Plus, Ticket, Trash2, UserPlus } from 'lucide-react'
 import { useStore } from '../store/store'
-import { Badge, Button, Card, Input, SectionTitle, Select, Textarea, Toggle, useToast } from './ui'
+import { Badge, Button, Card, ConfirmDialog, Input, SectionTitle, Select, Textarea, Toggle, useToast } from './ui'
+import { BirthDateInput } from '../features/public/Daftar'
 import { gas, resizeImageToJpeg, uploadPhotoToGas } from '../lib/gas'
 import {
   EVENT_TEXT_KEYS, EVENT_TEXT_LABELS, EVENT_TEXT_TOKENS, goldenClaimLink,
@@ -26,6 +27,18 @@ const copyText = async (text: string): Promise<boolean> => {
   try { await navigator.clipboard.writeText(text); return true } catch { return false }
 }
 
+/** Hint "Terbaca: …" untuk picker tanggal/waktu staf supaya format
+ *  locale browser (mm/dd/yyyy) tidak ambigu — nilai terbaca Indonesia. */
+export const readableDateHint = (value: string): string => {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const hasTime = value.includes('T')
+  return `Terbaca: ${d.toLocaleString('id-ID', hasTime
+    ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+    : { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${hasTime ? ' WIB' : ''}`
+}
+
 const fmtDate = (iso: string): string => {
   if (!iso) return '-'
   const d = new Date(iso)
@@ -44,6 +57,9 @@ export function GoldenPanel() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [cancelTarget, setCancelTarget] = useState<GoldenTicket | null>(null)
+  const [expiryTarget, setExpiryTarget] = useState<GoldenTicket | null>(null)
+  const [expiryValue, setExpiryValue] = useState('')
 
   const load = useCallback(async () => {
     if (!event || !gasEnabled) return
@@ -80,21 +96,52 @@ export function GoldenPanel() {
     } finally { setBusy(false) }
   }
 
+  const cancelTicket = async () => {
+    if (!cancelTarget) return
+    setBusy(true)
+    try {
+      const res = await gas<{ message?: string }>('cancelGoldenTicket', { ticketId: cancelTarget.id }, { withSession: true })
+      toast(res.message || `Golden Ticket ${cancelTarget.code} dibatalkan — kode tidak bisa dipakai lagi.`, 'success')
+      setCancelTarget(null)
+      await load()
+      void gasRefresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal membatalkan Golden Ticket.', 'error')
+    } finally { setBusy(false) }
+  }
+
+  const saveExpiry = async () => {
+    if (!expiryTarget || !expiryValue) { toast('Pilih tanggal masa berlaku baru dulu.', 'error'); return }
+    setBusy(true)
+    try {
+      const res = await gas<{ message?: string }>('updateGoldenTicketExpiry', {
+        ticketId: expiryTarget.id,
+        expiresAt: new Date(expiryValue).toISOString(),
+      }, { withSession: true })
+      toast(res.message || `Masa berlaku ${expiryTarget.code} diubah.`, 'success')
+      setExpiryTarget(null)
+      await load()
+      void gasRefresh()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Gagal mengubah masa berlaku.', 'error')
+    } finally { setBusy(false) }
+  }
+
   const dmText = (t: GoldenTicket): string => {
     const body = (event.texts?.dm_kirim_golden ?? '').trim()
     const values = { ...sampleTokenValues(event), kode: t.code, link: goldenClaimLink(t.code), nama: '' }
     return body ? renderEventText(body, values)
-      : `Halo! Kamu dapat Golden Ticket Laksha Tuah Event Ke-${event.eventNumber} 🎟️ Kode: ${t.code}\nClaim paket 3 foto gratis di: ${goldenClaimLink(t.code)}\nKode sekali pakai, jangan diteruskan ke orang lain ya.`
+      : `Halo! Kamu dapat Golden Ticket Laksha Tuah Event Ke-${event.eventNumber} 🎟️ Kode: ${t.code}\nPaket 3 foto gratis di: ${goldenClaimLink(t.code)}\nKode sekali pakai, jangan diteruskan ke orang lain ya.`
   }
 
   return (
     <div className="mx-auto max-w-4xl space-y-3">
       <Card>
-        <SectionTitle title="Golden Ticket" subtitle={`Event Ke-${event.eventNumber} · tiket berkode unik sekali pakai, claim = paket 3 foto gratis label FREE tanpa nomor peserta`}
+        <SectionTitle title="Golden Ticket" subtitle={`Event Ke-${event.eventNumber} · tiket berkode unik sekali pakai = paket 3 foto gratis label FREE tanpa nomor peserta · tiket belum dipakai bisa dibatalkan/diubah masa berlakunya`}
           action={summary ? <Badge tone="amber">{summary.unused} belum dipakai · {summary.used} terpakai · {summary.expired} hangus</Badge> : undefined} />
         <div className="grid gap-3 sm:grid-cols-3">
           <Input label="Jumlah tiket (1–100)" type="number" min={1} max={100} value={count} onChange={(e) => setCount(e.target.value)} />
-          <Input label="Masa berlaku (kosong = sampai pendaftaran tutup)" type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+          <Input label="Masa berlaku (kosong = sampai pendaftaran tutup)" type="datetime-local" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} hint={readableDateHint(expiresAt)} />
           <Input label="Catatan (opsional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Mis. untuk pemenang event lalu" />
         </div>
         <div className="mt-3 flex justify-end">
@@ -104,7 +151,7 @@ export function GoldenPanel() {
       </Card>
       <Card>
         <SectionTitle title="Daftar Tiket" subtitle={loading ? 'Memuat…' : `${tickets.length} tiket untuk event ini`} />
-        {tickets.length === 0 && !loading && <p className="text-sm text-slate-500">Belum ada Golden Ticket. Buat tiket pertama di atas, lalu salin kode/link claim untuk dikirim ke peserta.</p>}
+        {tickets.length === 0 && !loading && <p className="text-sm text-slate-500">Belum ada Golden Ticket. Buat tiket pertama di atas, lalu salin kode/link untuk dikirim ke peserta.</p>}
         <div className="space-y-2">
           {tickets.map((t) => (
             <div key={t.id} className="rounded-xl border border-[var(--line)] p-3">
@@ -121,14 +168,40 @@ export function GoldenPanel() {
               {t.status === 'UNUSED' && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(t.code) ? 'Kode tiket disalin.' : 'Gagal menyalin kode.', 'success')}><Copy size={13} /> Salin kode</Button>
-                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(goldenClaimLink(t.code)) ? 'Link claim disalin.' : 'Gagal menyalin link.', 'success')}><Link2 size={13} /> Salin link claim</Button>
+                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(goldenClaimLink(t.code)) ? 'Link daftar Golden disalin.' : 'Gagal menyalin link.', 'success')}><Link2 size={13} /> Salin link daftar</Button>
                   <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(dmText(t)) ? 'Teks DM Golden Ticket disalin.' : 'Gagal menyalin teks.', 'success')}><MessageCircle size={13} /> Salin teks DM</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setExpiryTarget(t); setExpiryValue(t.effectiveExpiresAt ? t.effectiveExpiresAt.slice(0, 16) : '') }}><CalendarClock size={13} /> Ubah masa berlaku</Button>
+                  <Button size="sm" variant="danger" disabled={busy} onClick={() => setCancelTarget(t)}><Ban size={13} /> Batalkan tiket</Button>
                 </div>
+              )}
+              {t.status === 'USED' && (
+                <p className="mt-1.5 text-[11px] text-slate-500">Tiket sudah dipakai — tidak bisa dibatalkan atau diubah masa berlakunya.</p>
               )}
             </div>
           ))}
         </div>
       </Card>
+      <ConfirmDialog
+        open={!!cancelTarget}
+        title="Batalkan Golden Ticket?"
+        message={cancelTarget ? `Kode ${cancelTarget.code} akan hangus dan tidak bisa dipakai peserta lagi. Tindakan ini tidak bisa dibatalkan — tiket baru harus dibuat bila masih diperlukan.` : ''}
+        confirmLabel="Ya, batalkan tiket"
+        danger
+        confirmDisabled={busy}
+        onConfirm={() => void cancelTicket()}
+        onClose={() => setCancelTarget(null)}
+      />
+      <ConfirmDialog
+        open={!!expiryTarget}
+        title="Ubah masa berlaku Golden Ticket"
+        message={expiryTarget ? `Kode ${expiryTarget.code} saat ini hangus ${expiryTarget.effectiveExpiresAt ? fmtDate(expiryTarget.effectiveExpiresAt) : 'saat pendaftaran tutup'}. Pilih tanggal dan jam hangus yang baru:` : ''}
+        confirmLabel="Simpan masa berlaku"
+        confirmDisabled={busy || !expiryValue}
+        onConfirm={() => void saveExpiry()}
+        onClose={() => setExpiryTarget(null)}
+      >
+        <Input label="Hangus pada" type="datetime-local" value={expiryValue} onChange={(e) => setExpiryValue(e.target.value)} hint={readableDateHint(expiryValue)} />
+      </ConfirmDialog>
     </div>
   )
 }
@@ -200,6 +273,23 @@ export function PusatTeksPanel() {
             </button>
           ))}
         </div>
+        <p className="mt-3 rounded-xl bg-[var(--surface-alt)] px-3 py-2 text-xs leading-relaxed text-slate-600">
+          {({
+            caption_peserta: 'Dipakai: caption Bagikan frame peserta (Cek Status) dan publikasi peserta.',
+            caption_pemenang: 'Dipakai: caption publikasi pemenang.',
+            caption_promo: 'Dipakai: caption promo event.',
+            wa_diterima: 'Dipakai: tombol WA pendaftaran diterima di Verifikasi.',
+            wa_pengingat_belum_bayar: 'Dipakai: tombol WA pengingat di Verifikasi untuk peserta belum bayar.',
+            wa_frame_posting: 'Dipakai: tombol WA frame sudah diposting di Verifikasi.',
+            wa_pemenang: 'Dipakai: tombol WA Selamat di Pengiriman — hanya untuk pemenang, hanya selama hadiah belum selesai dikirim.',
+            wa_pengiriman_hadiah: 'Dipakai: tombol WA pengiriman hadiah di Pengiriman pemenang.',
+            dm_rekrut: 'DM rekrut peserta: tidak ada permukaan otomatis — salin teks aktif di bawah lalu tempel ke DM Instagram saat merekrut peserta. Token {nama}/{ig} diganti manual per penerima.',
+            dm_kirim_golden: 'Dipakai: tombol Salin teks DM di Golden Ticket.',
+            pengumuman: 'Dipakai: tampil di Beranda publik sebagai pengumuman panitia.',
+            syarat_singkat: 'Dipakai: tampil di langkah Paket halaman Daftar.',
+            bagikan_link: 'Dipakai: teks Bagikan Frame di Cek Status.',
+          } as Record<string, string>)[openKey] ?? ''}
+        </p>
         {row && (
           <p className="mt-3 text-xs text-slate-500">
             {row.activeSource === 'SAVED' ? 'Memakai variasi tersimpan yang aktif.' : 'Belum ada variasi aktif — teks bawaan server yang berlaku.'}
@@ -224,6 +314,11 @@ export function PusatTeksPanel() {
             <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-slate-800">{preview || '(kosong)'}</p>
           </div>
           <div className="flex flex-wrap justify-end gap-2">
+            {openKey === 'dm_rekrut' && (
+              <Button variant="ghost" onClick={async () => toast(await copyText(preview) ? 'Teks DM rekrut aktif disalin — tempel ke DM Instagram.' : 'Gagal menyalin teks DM rekrut.', 'success')}>
+                <Copy size={14} /> Salin teks DM rekrut aktif
+              </Button>
+            )}
             <Button variant="ghost" disabled={busy || !gasEnabled} onClick={() => void save(false)}>Simpan variasi</Button>
             <Button disabled={busy || !gasEnabled} onClick={() => void save(true)}>{editingId ? 'Simpan & aktifkan' : 'Simpan & jadikan aktif'}</Button>
           </div>
@@ -327,8 +422,8 @@ export function PromoPaketPanel() {
             </div>
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Input label="Harga promo (Rp)" type="number" min={0} value={f.price} onChange={(e) => set({ price: e.target.value })} placeholder="Kosong = tanpa promo" />
-              <Input label="Mulai (opsional)" type="datetime-local" value={f.starts} onChange={(e) => set({ starts: e.target.value })} />
-              <Input label="Berakhir (opsional)" type="datetime-local" value={f.ends} onChange={(e) => set({ ends: e.target.value })} />
+              <Input label="Mulai (opsional)" type="datetime-local" value={f.starts} onChange={(e) => set({ starts: e.target.value })} hint={readableDateHint(f.starts)} />
+              <Input label="Berakhir (opsional)" type="datetime-local" value={f.ends} onChange={(e) => set({ ends: e.target.value })} hint={readableDateHint(f.ends)} />
               <Input label="Kuota (kosong = tanpa kuota)" type="number" min={0} value={f.quota} onChange={(e) => set({ quota: e.target.value })} />
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -490,7 +585,7 @@ export function DaftarManualForm() {
           )}
           {!manualAge ? (
             <div>
-              <Input label="Tanggal lahir (boleh kosong)" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} />
+              <BirthDateInput label="Tanggal lahir dd/mm/yyyy (boleh kosong)" value={birth} onChange={setBirth} />
               <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline"
                 onClick={() => { if (birthCategory && cats.includes(birthCategory)) setCategory(birthCategory); setManualAge(true); setBirth('') }}>
                 Tidak mau isi tanggal lahir?

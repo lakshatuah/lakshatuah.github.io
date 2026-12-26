@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#7C1D3E" />
+    <title>Laksha Tuah Photo Contest — Mengalihkan…</title>
+    <meta name="description" content="Laksha Tuah Photo Contest Event Ke-5 tema CANDID — pendaftaran tutup 20 Januari 2027. Hadiah Best of the Best Rp200.000 + Piala 4 Kaki + Piagam." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Laksha Tuah Photo Contest" />
+    <meta property="og:title" content="Laksha Tuah Photo Contest Event Ke-5 — Tema CANDID" />
+    <meta property="og:description" content="Lomba foto anak tema CANDID, pendaftaran tutup 20 Januari 2027. Hadiah Best of the Best Rp200.000 + Piala 4 Kaki + Piagam." />
+    <meta property="og:url" content="https://lakshatuah.web.id/" />
+    <meta property="og:image" content="https://lakshatuah.web.id/slides/hero-lomba.webp" />
+    <script>
+      // Pengalihan path publik umum ke route hash yang benar.
+      // Situs ini SPA HashRouter di GitHub Pages: tautan lama/ketikan
+      // seperti /public/daftar, /daftar, /galeri tidak punya berkas
+      // fisik sehingga Pages menyajikan 404.html ini. Petakan path-nya
+      // ke #/public/... (query dipertahankan, mis. ?golden=GT-...),
+      // bahasa Indonesia, tanpa halaman 404 Inggris.
+      (function () {
+        var path = window.location.pathname.replace(/\/+$/, '') || '/'
+        var search = window.location.search || ''
+        var hash = window.location.hash || ''
+        var publik = ['beranda', 'daftar', 'status', 'galeri', 'pemenang', 'testimoni', 'privasi', 'syarat', 'tentang']
+        var tujuan = null
+        var m = path.match(/^\/(public|admin|owner)\/([a-z0-9-]+)$/i)
+        if (m) {
+          tujuan = '/' + m[1].toLowerCase() + '/' + m[2].toLowerCase()
+        } else if (/^\/login$/i.test(path)) {
+          tujuan = '/login'
+        } else {
+          var seg = path.replace(/^\//, '').toLowerCase()
+          if (publik.indexOf(seg) !== -1) tujuan = '/public/' + seg
+          else if (seg === 'cek-status') tujuan = '/public/status'
+          else if (seg === 'gallery') tujuan = '/public/galeri'
+          else if (seg === 'winners') tujuan = '/public/pemenang'
+        }
+        if (!tujuan) tujuan = '/public/beranda'
+        // Hash yang sudah benar tidak ditimpa; selain itu hash tujuan
+        // membawa query lama supaya kode Golden/paket tidak hilang.
+        var target = window.location.origin + '/#' + tujuan + search
+        if (hash && hash.indexOf('#/') === 0) target = window.location.origin + '/' + hash
+        window.location.replace(target)
+      })()
+    </script>
+    <style>
+      body { margin: 0; background: #faf6ef; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }
+      main { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; box-sizing: border-box; }
+      h1 { margin: 0; font-size: 18px; color: #0f172a; }
+      p { margin: 0; font-size: 14px; color: #64748b; max-width: 420px; line-height: 1.6; }
+      a { color: #7c1d3e; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Laksha Tuah Photo Contest</h1>
+      <p>Mengalihkan ke halaman yang benar… Bila tidak berpindah otomatis, ketuk <a href="/#/public/beranda">Beranda Laksha Tuah</a> atau <a href="/#/public/daftar">Daftar</a>.</p>
+    </main>
+  </body>
+</html>

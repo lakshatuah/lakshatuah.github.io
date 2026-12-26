@@ -27,10 +27,25 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122609
+export const WEBAPP_REVISION = 2026122610
 export const WEBAPP_VERSION_LABEL = 'Webapp 26 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-26-audit-fix-v157",
+    "date": "2026-12-26",
+    "scope": "webapp",
+    "version": "Webapp 26 Des 2026",
+    "title": "Perbaikan audit: promo habis, kupon, cek status, galeri ringan, dan menu Owner",
+    "items": [
+      "Promo yang habis/berakhir di tengah pendaftaran kini bisa dilanjutkan dengan harga normal yang benar di total dan saat kirim, tanpa mengulang dari awal. Daftar Lagi mengosongkan paket, Golden Ticket, kupon, metode bayar, dan promo sebelumnya.",
+      "Kupon potongan kini diisi sebelum memilih metode pembayaran/QRIS, dan jelas bedanya dengan Golden Ticket FREE: kupon lama yang gratis penuh disebut kupon gratis penuh, bukan Golden Ticket.",
+      "Cek Status: peserta usia manual membuka detail dengan WhatsApp + usia tahun/bulan, peserta FREE cukup WhatsApp, dan tanggal lahir diisi dd/mm/yyyy. Frame Bagikan selalu tertulis 20rbu untuk semua paket termasuk Golden.",
+      "Kirim pendaftaran menampilkan progres per tahap dan per foto; bila gagal, foto yang sudah terkirim tidak diunggah ulang. Halaman publik menyegar berkala dan saat kembali fokus tanpa mengganggu isian.",
+      "Pusat Teks: pengumuman aktif tampil di Beranda, syarat singkat tampil di Daftar, dan DM rekrut bisa disalin dari Pusat Teks. Golden Ticket bisa dibatalkan dan masa berlakunya diubah Admin/Owner dengan konfirmasi.",
+      "Owner kini punya menu dan Aksi Cepat Verifikasi serta Pengiriman dengan badge jumlah menunggu. Galeri memakai thumbnail kecil sampul frame supaya lebih ringan, dan tautan lama seperti /public/daftar diarahkan ke halaman yang benar."
+    ]
+  },
   {
     "id": "webapp-2026-12-26-kupon-edit-hapus",
     "date": "2026-12-26",

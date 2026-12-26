@@ -3,7 +3,7 @@ import { Award, Baby, Banknote, CalendarDays, Camera, CheckCircle2, ChevronLeft,
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../../store/store'
 import { Accordion, Badge, Card, SectionTitle } from '../../components/ui'
-import { PackageDetailModal, cheapestPackageId, groupPackages, isAntiZonkPackage, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
+import { PackageDetailModal, cheapestPackageId, groupPackages, isAntiZonkPackage, mostChosenPackageId, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
 import { ALL_CATEGORIES, categoryLabel, categoryRangeLabel, enabledCategoriesOf, adjustAgeText, ctaForStatus, eventCriteria, eventIg, eventIgLink, eventPrizes, eventTerms, eventWa, eventWaLink, formatDate, formatDateTimeWib, isTestEventTitle, mainPrizes, prizeCategories, prizeDetailLine, prizeDisplayTitle, prizeGiftLabel, prizePublicLabel, prizeSlotCount, rupiah, totalPrizeCash } from '../../lib/utils'
 import { homeHeroParagraph, resolveHomeConfig } from '../../lib/homeConfig'
 import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
@@ -13,7 +13,7 @@ import { OfflineBanner } from './OfflineBanner'
 import { SpecialOfferCard } from '../../components/SpecialOfferCard'
 import { activeSpecialOfferFor, isSpecialOfferLive, offerHasDisplayType } from '../../lib/specialOffer'
 import { packageIconFor } from '../../lib/packageIcons'
-import { packagePromoOf } from '../../lib/limaFitur'
+import { packagePromoOf, renderActiveText } from '../../lib/limaFitur'
 import type { Prize } from '../../types'
 import type { EventPackage } from '../../types'
 /**
@@ -256,7 +256,7 @@ export function Beranda() {
       <p className="text-sm text-slate-500">Pantau Instagram @lakshaphotocontest untuk pengumuman pembukaannya.</p>
     </div>
   )
-  // Tampilan Beranda yang diatur Owner (menu Konten Beranda); tanpa
+  // Tampilan Beranda yang diatur panitia (menu Konten Beranda); tanpa
   // pengaturan, nilai bakunya persis tampilan yang selama ini tampil.
   const home = resolveHomeConfig(event.homeConfig, enabledCategoriesOf(event))
   // Hitungan pendaftar dari ringkasan event di server (tersedia untuk
@@ -405,6 +405,18 @@ export function Beranda() {
           <p className={`mt-0.5 break-words text-[11px] leading-relaxed md:text-sm ${bannerAnnouncement.kind === 'URGENT' ? 'text-brand-100' : 'text-gold-800'}`}>{bannerAnnouncement.body}</p>
         </section>
       )}
+      {(() => {
+        const pengumumanTeks = renderActiveText(event, 'pengumuman', {
+          tema: event.theme, event: `Event Ke-${event.eventNumber}`,
+          link: 'https://lakshatuah.web.id/',
+        })
+        return pengumumanTeks ? (
+          <section aria-label="Pengumuman panitia" className="animate-in mb-2.5 shrink-0 rounded-2xl border border-brand-100 bg-brand-50/70 px-3.5 py-2.5 md:px-5 md:py-3.5">
+            <p className="flex items-center gap-1.5 text-[10px] font-bold text-brand-700 md:text-[11px]"><Megaphone size={13} /> Pengumuman</p>
+            <p className="mt-0.5 whitespace-pre-line break-words text-[11px] leading-relaxed text-slate-700 md:text-sm">{pengumumanTeks}</p>
+          </section>
+        ) : null
+      })()}
       {/* ===== PROMO — promo terbatas Owner, tampil langsung di
           Beranda di atas hero; hilang otomatis saat berakhir/habis/
           nonaktif. Hanya event yang sedang dibuka & bukan event TEST. ===== */}
@@ -707,23 +719,23 @@ export function Beranda() {
               <Accordion items={[
                 {
                   title: 'Bagaimana cara mendaftar?',
-                  content: <>Pilih paket di tab <button type="button" onClick={() => setTab('paket')} className="font-bold text-brand-700 underline">Paket</button>, lalu buka halaman Daftar: isi data anak, unggah foto sesuai kuota paket, pilih metode pembayaran (QRIS, transfer, atau e-wallet), dan unggah bukti bayar. Setelah admin memverifikasi, anak mendapat 1 nomor peserta resmi.</>,
+                  content: <>Pilih paket di tab <button type="button" onClick={() => setTab('paket')} className="font-bold text-brand-700 underline">Paket</button>, lalu buka halaman Daftar: isi data anak, unggah foto sesuai kuota paket, isi kupon potongan bila punya, pilih metode pembayaran (QRIS, transfer, atau e-wallet), dan unggah bukti bayar. Setelah admin memverifikasi, anak mendapat 1 nomor peserta resmi.</>,
                 },
                 {
                   title: 'Satu pendaftaran bisa untuk berapa anak?',
                   content: 'Satu pendaftaran berlaku untuk satu anak dan menghasilkan satu nomor peserta, yang dipakai untuk semua foto di dalam paketnya. Pengecualian untuk anak kembar: sepasang kembar boleh jadi satu — satu paket, satu nomor peserta untuk berdua, harga tetap dihitung satu paket (bukan per anak), dan keduanya boleh berfoto berdua dalam satu frame. Tandai opsi anak kembar pada langkah Data Anak saat mendaftar. Untuk anak lain yang bukan kembar, buat pendaftaran terpisah.',
                 },
                 {
-                  title: 'Apa itu Golden Ticket dan Voucher?',
-                  content: 'Kupon apresiasi dari event sebelumnya. Nilai potongan dan paket yang berlaku mengikuti ketentuan kupon yang kamu terima — tidak ada nominal tetap. Masukkan kodenya pada langkah Pembayaran saat mendaftar; potongannya dihitung otomatis.',
+                  title: 'Apa beda Golden Ticket FREE dan kupon potongan?',
+                  content: 'Golden Ticket FREE adalah kode khusus (GT-…) untuk paket 3 foto gratis berlabel FREE, tanpa nomor peserta, dan pembayaran dilewati — masukkan di langkah Paket saat mendaftar. Kupon potongan (termasuk kupon apresiasi event sebelumnya) hanya mengurangi total bayar paket reguler yang tetap bernomor peserta; masukkan di langkah Pembayaran sebelum memilih metode bayar. Kupon lama yang menutup total penuh disebut kupon gratis penuh, bukan Golden Ticket.',
                 },
                 {
                   title: 'Apa bedanya paket Anti Zonk?',
-                  content: 'Paket Promo Anti Zonk sudah termasuk piala sesuai paketnya, jadi peserta pasti membawa pulang piala apa pun hasil penilaian juri. Semua paket Anti Zonk (1 Kaki maupun 2 Kaki) termasuk gratis ongkos kirim untuk wilayah Pulau Jawa.',
+                  content: 'Paket Promo Anti Zonk sudah termasuk piala sesuai paketnya, jadi peserta pasti membawa pulang piala apa pun hasil penilaian juri. Gratis ongkos kirim piala berlaku untuk wilayah Pulau Jawa sesuai keterangan paket. Di luar Pulau Jawa, selisih ongkos kirim dikonfirmasikan panitia lewat WhatsApp sebelum piala dikirim — besarnya mengikuti tujuan pengiriman, bukan nominal tetap.',
                 },
                 {
                   title: 'Kapan e-sertifikat bisa diunduh?',
-                  content: 'E-sertifikat peserta tersedia di halaman Cek Status setelah foto peserta diposting panitia. Nomor peserta/WA menampilkan ringkasan; detail dan unduhan dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak.',
+                  content: 'E-sertifikat peserta tersedia di halaman Cek Status setelah foto peserta diposting panitia. Nomor peserta/WA menampilkan ringkasan; detail dan unduhan dibuka setelah verifikasi nomor WhatsApp + tanggal lahir anak (peserta usia manual: WhatsApp + usia tahun/bulan; peserta FREE: cukup WhatsApp).',
                 },
                 ...trustFaqItems,
               ]} />
@@ -742,24 +754,15 @@ export function Beranda() {
             } />
             {(() => {
               const visiblePkgs = event.packages.filter((p) => p.isActive)
-              const cheapestId = cheapestPackageId(visiblePkgs)
-              // Badge "Paling dipilih" hanya dari penjualan NYATA:
-              // paket dengan pendaftar belum ditolak terbanyak dan
-              // jumlahnya > 0. isFeatured (tanda manual) tidak cukup —
-              // saat 0 terjual badge itu klaim palsu. Data publik tamu
-              // tanpa daftar pendaftaran = tidak ada badge.
-              const salesByPackage = new Map<number, number>()
-              for (const r of state.registrations) {
-                if (r.eventId === event.id && r.status !== 'REJECTED') {
-                  salesByPackage.set(r.packageId, (salesByPackage.get(r.packageId) ?? 0) + 1)
-                }
+              const offerPrices = new Map<number, number>()
+              for (const p of visiblePkgs) {
+                const o = isOpen ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
+                if (o && o.promoPrice < p.price) offerPrices.set(p.id, o.promoPrice)
               }
-              const salesRanked = [...salesByPackage.entries()]
-                .filter(([id, count]) => count > 0 && visiblePkgs.some((p) => p.id === id))
-                .sort((a, b) => b[1] - a[1])
-              // Seri di puncak = tidak ada satu yang paling dipilih.
-              const bestSellerId = salesRanked.length && salesRanked[0][1] > (salesRanked[1]?.[1] ?? 0)
-                ? salesRanked[0][0] : undefined
+              const cheapestId = cheapestPackageId(visiblePkgs, offerPrices)
+              // Badge "Paling dipilih" hanya pembeli nyata (usageCount
+              // server / pendaftaran belum ditolak), unik di puncak.
+              const bestSellerId = mostChosenPackageId(visiblePkgs, state.registrations, event.id) ?? undefined
               return (
                 <div className="space-y-3">
                   {groupPackages(visiblePkgs).map((g) => (

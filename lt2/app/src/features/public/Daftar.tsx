@@ -9,7 +9,7 @@ import { ManualAgeFields } from '../../components/ManualAgeFields'
 import { saveLastRegistration } from '../../lib/lastRegistration'
 import { track } from '../../lib/analytics'
 import { normalizePaymentMethodType } from '../../lib/paymentMethod'
-import { PackageDetailModal, cheapestPackageId, groupPackages, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
+import { PackageDetailModal, cheapestPackageId, groupPackages, mostChosenPackageId, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
 import { qrisImageSrc } from '../../lib/assetStore'
 import { handleImgError } from './imgFallback'
 import { catalogPackageCode } from '../../lib/gasMap'
@@ -20,7 +20,8 @@ import { activeSpecialOfferFor, resolvePromoCoupon, specialOfferDiscount } from 
 import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
 import { formatDate } from '../../lib/utils'
 import { gas } from '../../lib/gas'
-import { packagePromoOf } from '../../lib/limaFitur'
+import { packagePromoOf, renderActiveText } from '../../lib/limaFitur'
+import type { MirrorProgress } from '../../lib/gasMap'
 
 interface PickedPhoto { id: string; name: string; size: number; dataUrl: string }
 
@@ -315,6 +316,14 @@ export function Daftar() {
   // normal — tidak pernah naik diam-diam).
   const [promoOn, setPromoOn] = useState(true)
   const [promoGone, setPromoGone] = useState('')
+  // Promo yang dilepas sesudah server menolak (habis/berakhir/berubah):
+  // kunci `${packageId}` — total, kartu, dan submit tidak lagi memakai
+  // promo paket/Special Offer paket itu sampai peserta memilih ulang.
+  const [promoDropped, setPromoDropped] = useState<ReadonlySet<number>>(new Set())
+  // Progres kirim per tahap/per foto + id percobaan stabil: retry
+  // sesudah gagal melanjutkan unggahan yang sudah sukses (draft sama).
+  const [submitProgress, setSubmitProgress] = useState<MirrorProgress | null>(null)
+  const attemptIdRef = useRef<string>('')
   const [detailPkg, setDetailPkg] = useState<EventPackage | null>(null)
   const [couponQuery, setCouponQuery] = useState('')
   const [coupon, setCoupon] = useState<Coupon | null>(null)
@@ -442,7 +451,8 @@ export function Daftar() {
   const couponKind = legacyDiscount > 0 && legacyDiscount >= eventDiscount
     ? 'LEGACY' as const
     : eventDiscount > 0 ? 'EVENT' as const : null
-  const offer = event && pkg && promoOn
+  const promoDroppedForPkg = pkg ? promoDropped.has(pkg.id) : false
+  const offer = event && pkg && promoOn && !promoDroppedForPkg
     ? activeSpecialOfferFor(state.specialOffers, event.id, pkg.id)
     : undefined
   const promoDiscount = offer && pkg ? specialOfferDiscount(offer, pkg.price) : 0
@@ -450,7 +460,7 @@ export function Daftar() {
   // besar menang (seri → promo, kupon tetap bisa dipakai lain kali).
   // Server menerapkan aturan yang sama saat submit.
   const pkgPromo = pkg ? packagePromoOf(pkg) : null
-  const packagePromoDiscount = pkgPromo?.promoLive && pkg ? pkg.price - pkgPromo.effectivePrice : 0
+  const packagePromoDiscount = pkgPromo?.promoLive && pkg && !promoDroppedForPkg ? pkg.price - pkgPromo.effectivePrice : 0
   const resolvedDiscount = resolvePromoCoupon(promoDiscount, couponDiscountTotal)
   // Promo paket vs Special Offer vs kupon: terbesar menang; seri promo
   // paket > Special Offer > kupon (kontrak backend v91).
@@ -783,14 +793,16 @@ export function Daftar() {
     if (gasEnabled && event) {
       const res = await gasValidateCoupon(code, catalogPkgId)
       if (!res.ok) { setEventCoupon(null); setEventCouponError(res.message); return }
-      // Jenis disimpulkan dari hasil server (server tidak mengembalikan
-      // kind): diskon = harga paket penuh → Golden Ticket ('full'),
-      // selain itu Voucher ('fixed').
+      // Jenis disimpulkan dari hasil server: diskon = harga paket
+      // penuh → kupon gratis penuh ('full') — BUKAN Golden Ticket.
+      // Golden Ticket FREE hanya kode GT- di langkah Paket (paket 3
+      // foto gratis, label FREE, tanpa nomor). Kupon lama yang
+      // menutup penuh tetap pendaftaran reguler bernomor.
       const isFull = (pkg?.price ?? 0) > 0 && res.discount >= (pkg?.price ?? 0)
       setEventCoupon({
         id: res.couponId ?? `gas-${code.toUpperCase()}`,
         eventId: event.id,
-        kind: isFull ? 'Golden Ticket' : 'Voucher',
+        kind: isFull ? 'Kupon gratis penuh' : 'Kupon potongan',
         code: code.toUpperCase(),
         discountType: isFull ? 'full' : 'fixed',
         discountValue: isFull ? 0 : res.discount,
@@ -800,7 +812,7 @@ export function Daftar() {
         status: 'ACTIVE',
       })
       setEventCouponError('')
-      toast('Kupon event valid — diskon akan diterapkan saat pendaftaran dikirim.')
+      toast('Kupon potongan valid — potongan akan diterapkan saat pendaftaran dikirim.')
       return
     }
     const found = (state.eventCoupons ?? []).find((c) => c.code.trim().toLowerCase() === code.toLowerCase())
@@ -808,7 +820,7 @@ export function Daftar() {
     if (err) { setEventCoupon(null); setEventCouponError(err); return }
     setEventCoupon(found ?? null)
     setEventCouponError('')
-    toast('Kupon event valid — diskon akan diterapkan saat pendaftaran dikirim.')
+    toast('Kupon potongan valid — potongan akan diterapkan saat pendaftaran dikirim.')
   }
 
   /** M18: hapus draft tersimpan (dipakai setelah sukses terkirim, tombol
@@ -836,6 +848,8 @@ export function Daftar() {
     if (submitted || submittingRef.current) return
     submittingRef.current = true
     setSubmitting(true)
+    if (!attemptIdRef.current) attemptIdRef.current = uid('reg')
+    setSubmitProgress({ stage: 'photo', index: 0, total: photos.length, uploadedPhotoIds: [], proofUploaded: false })
     try {
       for (let s = 0; s < STEPS.length; s++) if (!validate(s)) { setStep(s); return }
       // C6/C7: validasi sudah lolos di atas SEBELUM foto diunggah; klaim
@@ -860,7 +874,7 @@ export function Daftar() {
       // menunggu unggah foto + submitRegistration; pesan server dipakai
       // apa adanya. couponId hanya dikirim bila memberi diskon.
       const res = await submitRegistrationAsync({
-        id: uid('reg'), eventId: event.id,
+        id: attemptIdRef.current, eventId: event.id,
         childFullName: displayChildName, birthDate: manualAge ? '' : birthDate,
         ageDisplay: manualAge ? (manualAgeResult?.ageDisplay ?? '') : (age?.ageDisplay ?? ''),
         category: manualAge ? (manualAgeResult?.category ?? 'BABY') : (age?.category ?? 'BABY'),
@@ -890,7 +904,7 @@ export function Daftar() {
         isTwin: isTwin || undefined,
         twinName: isTwin ? twinName.trim() : undefined,
         createdAt: new Date().toISOString(), photos: regPhotos,
-      }, discountSource === 'COUPON' && couponKind === 'EVENT' ? eventCoupon?.code : undefined)
+      }, discountSource === 'COUPON' && couponKind === 'EVENT' ? eventCoupon?.code : undefined, (progress) => setSubmitProgress(progress))
       if (!res.ok) {
         if (res.code === 'SPECIAL_OFFER_UNAVAILABLE' || res.code === 'PACKAGE_PROMO_UNAVAILABLE') {
           if (res.code === 'PACKAGE_PROMO_UNAVAILABLE') void gasRefresh()
@@ -907,6 +921,8 @@ export function Daftar() {
         return
       }
       clearDraft()
+      attemptIdRef.current = ''
+      setSubmitProgress(null)
       // Langsung buka Cek Status pendaftaran ini (penanda lokal WA yang
       // baru dipakai) — peserta tidak perlu mengetik nomor lagi.
       saveLastRegistration({ whatsapp: whatsapp.trim(), eventId: event.id, at: new Date().toISOString() })
@@ -920,9 +936,18 @@ export function Daftar() {
   }
 
   const resetForm = () => {
+    // Daftar Lagi / Hapus draft: SEMUA pilihan kembali kosong —
+    // paket belum dipilih, Golden/kupon kosong, metode bayar kosong,
+    // promo kembali menyala bawaan, progres/attempt bersih. Draft
+    // lama tidak memulihkan pilihan sebelumnya.
     clearDraft()
+    attemptIdRef.current = ''
+    setSubmitProgress(null)
     setSubmitted(false); setStep(0); setChildName(''); setIsTwin(false); setTwinName(''); setBirthDate(''); setManualAge(false); setAgeYears(''); setAgeMonths(''); setDomicile(''); setHandle('')
     setWhatsapp(''); setPhotos([]); setProofUrl(''); setCoupon(null); setCouponQuery(''); setEventCoupon(null); setEventCouponCode(''); setEventCouponError(''); setAgreed(false)
+    setPackageId(0); setGoldenCode(''); setGoldenValid(false); setGoldenMsg(''); setGoldenChecking(false)
+    setPromoOn(true); setPromoGone(''); setPromoDropped(new Set()); setPaymentMethodId(0)
+    setErrors({}); setConfirmBelowQuota(false); setDetailPkg(null)
   }
 
   if (submitted) {
@@ -937,7 +962,9 @@ export function Daftar() {
             <p className="flex justify-between"><span className="text-slate-500">Event</span><span className="font-semibold">Event Ke-{event.eventNumber}</span></p>
             <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Paket</span><span className="break-words text-right font-semibold">{pkg.packageName}</span></p>
             <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">Pembayaran</span><span className="break-words text-right font-semibold">{selectedMethod ? selectedMethod.label : 'Belum diatur — panitia akan menghubungi via WhatsApp'}</span></p>
+            <p className="flex justify-between gap-3"><span className="shrink-0 text-slate-500">WhatsApp</span><span className="break-words text-right font-semibold">{whatsapp.trim()}</span></p>
             <p className="flex justify-between"><span className="text-slate-500">Total</span><span className="font-semibold text-brand-600">{rupiah(finalAmount)}</span></p>
+            <p className="text-xs leading-relaxed text-slate-500">Periksa nomor WhatsApp di atas — nomor itulah yang dipakai untuk membuka detail di Cek Status{goldenValid ? ' (peserta FREE cukup WhatsApp)' : manualAge ? ' bersama usia tahun/bulan yang kamu isi' : ' bersama tanggal lahir anak'}.</p>
           </div>
           <div className="mt-4 flex flex-col gap-2 sm:mt-6 sm:flex-row sm:justify-center">
             <Link to="/public/status" className="btn-primary text-center">Cek Status Pendaftaran</Link>
@@ -1005,15 +1032,24 @@ export function Daftar() {
             // ADAPTASI PORT (W3): daftar tampil = wizardPackages (cermin
             // katalog lewat kode), bukan event.packages — §3.
             const visible = wizardPackages
-            const cheapestId = cheapestPackageId(visible)
+            const offerPrices = new Map<number, number>()
+            for (const p of visible) {
+              if (promoDropped.has(p.id)) continue
+              if (p.id === packageId && !promoOn) continue
+              const o = event ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
+              if (o && o.promoPrice < p.price) offerPrices.set(p.id, o.promoPrice)
+            }
+            const cheapestId = cheapestPackageId(visible, offerPrices)
+            const mostChosenId = mostChosenPackageId(visible, state.registrations, event.id)
             const groups = groupPackages(visible)
             const renderCard = (p: EventPackage, gold?: boolean) => {
               const style = PACKAGE_STYLE[p.packageCode] ?? { icon: p.isFeatured ? Sparkles : p.includesTrophy ? Gift : Camera, color: gold ? 'bg-gold-100 text-gold-700 ring-1 ring-gold-200' : 'bg-brand-50 text-brand-600 ring-1 ring-brand-100' }
               // Ikon pilihan Owner (bila diatur) mengalahkan gaya bawaan per kode paket.
               const Icon = p.icon ? packageIconFor(p) : style.icon
               const active = packageId === p.id
-              const cardOffer = event ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
-              const badge = p.isFeatured ? 'Paling dipilih' : p.id === cheapestId ? 'Paling hemat per foto' : undefined
+              const cardPromoOff = promoDropped.has(p.id) || (active && !promoOn)
+              const cardOffer = event && !cardPromoOff ? activeSpecialOfferFor(state.specialOffers, event.id, p.id) : undefined
+              const badge = p.id === mostChosenId ? 'Paling dipilih' : p.id === cheapestId ? 'Paling hemat per foto' : undefined
               return (
                 <div
                   key={p.id}
@@ -1042,12 +1078,12 @@ export function Daftar() {
                     </span>
                     <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 sm:mt-3.5">
                       <span>
-                        {(() => { const pp = packagePromoOf(p); const best = Math.min(pp.promoLive ? pp.effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price); return best < p.price ? (
+                        {(() => { const pp = packagePromoOf(p); const ppLive = pp.promoLive && !promoDropped.has(p.id); const best = Math.min(ppLive ? pp.effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price); return best < p.price ? (
                           <>
                             <span className="block text-[11px] font-semibold text-slate-400 line-through decoration-gold-500 decoration-2">{rupiah(p.price)}</span>
                             <span className={`block font-display text-xl font-extrabold leading-none sm:text-[26px] ${gold ? 'text-gold-700' : 'text-brand-700'}`}>{rupiah(best)}</span>
-                            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-800 px-2 py-0.5 text-[10px] font-extrabold text-gold-300"><Sparkles size={10} /> {pp.promoLive && pp.effectivePrice <= best ? 'PROMO' : cardOffer?.title}</span>
-                            {pp.promoLive && pp.promoRemainingQuota != null && <span className="mt-1 block text-[10px] font-semibold text-slate-500">Sisa kuota promo {pp.promoRemainingQuota}</span>}
+                            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-800 px-2 py-0.5 text-[10px] font-extrabold text-gold-300"><Sparkles size={10} /> {ppLive && pp.effectivePrice <= best ? 'PROMO' : cardOffer?.title}</span>
+                            {ppLive && pp.promoRemainingQuota != null && <span className="mt-1 block text-[10px] font-semibold text-slate-500">Sisa kuota promo {pp.promoRemainingQuota}</span>}
                           </>
                         ) : null })() ?? (
                           <span className={`block font-display text-xl font-extrabold leading-none sm:text-[26px] ${gold ? 'text-gold-700' : 'text-brand-700'}`}>{rupiah(p.price)}</span>
@@ -1055,7 +1091,7 @@ export function Daftar() {
                         {/* Per foto dari harga yang dibayar: harga promo
                             bila promo aktif untuk paket ini (sama seperti
                             kartu Beranda), bukan harga normal. */}
-                        <span className="mt-0.5 block text-[10px] font-medium text-slate-500 sm:mt-1 sm:text-[11px]">≈ {rupiah(pricePerPhoto(p, Math.min(packagePromoOf(p).promoLive ? packagePromoOf(p).effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price)))} per foto</span>
+                        <span className="mt-0.5 block text-[10px] font-medium text-slate-500 sm:mt-1 sm:text-[11px]">≈ {rupiah(pricePerPhoto(p, Math.min(packagePromoOf(p).promoLive && !promoDropped.has(p.id) ? packagePromoOf(p).effectivePrice : p.price, cardOffer && cardOffer.promoPrice < p.price ? cardOffer.promoPrice : p.price)))} per foto</span>
                       </span>
                       <span className="flex items-center gap-1.5 pb-0.5" aria-label={`${p.photoQuota} foto`}>
                         <span className="flex items-center gap-[3px]">
@@ -1087,7 +1123,7 @@ export function Daftar() {
                 <SectionTitle title="Pilih Paket Pendaftaran" subtitle="1 pendaftar = 1 nomor peserta untuk semua foto · sepasang anak kembar = 1 entri, harga tetap 1 paket" />
                 <div className="mb-3 rounded-2xl border border-gold-300 bg-gold-50/70 px-3.5 py-3">
                   <p className="flex items-center gap-1.5 text-xs font-extrabold text-brand-900"><Ticket size={14} /> Punya Golden Ticket?</p>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">Claim kode untuk paket 3 foto gratis (label FREE, tanpa nomor peserta, pembayaran dilewati).</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">Masukkan kode untuk paket 3 foto gratis (label FREE, tanpa nomor peserta, pembayaran dilewati). Ini berbeda dari kupon potongan di langkah Pembayaran — kupon hanya mengurangi total bayar paket reguler.</p>
                   <div className="mt-2 flex gap-2">
                     <Input className="flex-1" value={goldenCode} onChange={(e) => { setGoldenCode(e.target.value.toUpperCase()); setGoldenValid(false); setGoldenMsg(''); clearError('golden') }} placeholder="GT-XXXX-XXXX" aria-label="Kode Golden Ticket" />
                     <Button size="sm" variant="ghost" disabled={goldenChecking || !goldenCode.trim()} onClick={() => void checkGolden()}>{goldenChecking ? 'Mengecek…' : 'Cek Golden Ticket'}</Button>
@@ -1162,6 +1198,15 @@ export function Daftar() {
                 </p>
                 )}
                 {errors.package && <p className="mt-1.5 text-[11px] font-medium text-rose-600" role="alert">{errors.package}</p>}
+                {(() => {
+                  const syarat = renderActiveText(event, 'syarat_singkat', { tema: event.theme, event: `Event Ke-${event.eventNumber}`, link: 'https://lakshatuah.web.id/' })
+                  return syarat ? (
+                    <div className="mt-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2">
+                      <p className="text-[11px] font-extrabold text-slate-800">Syarat singkat</p>
+                      <p className="mt-0.5 whitespace-pre-line break-words text-[11px] leading-relaxed text-slate-600">{syarat}</p>
+                    </div>
+                  ) : null
+                })()}
                 <p className="mt-2 break-words rounded-xl bg-brand-50 px-3 py-2 text-[11px] leading-relaxed text-brand-900 sm:text-xs">
                   Anak kembar? Sepasang kembar cukup pilih satu paket di sini — nanti tandai opsi <strong>anak kembar</strong> di langkah Data {participantWord}. Tidak perlu daftar dua kali dan tidak dihitung per anak.
                 </p>
@@ -1322,6 +1367,52 @@ export function Daftar() {
                 </Card>
               ) : (<>
               <Card className="p-3.5">
+                {/* Kupon legacy hanya mode lokal/demo; di mode GAS kolom
+                    ini mati (state.coupons selalu kosong) — satu kolom
+                    kupon event di bawah yang dipakai. */}
+                {!gasEnabled && (
+                  <>
+                    <div className="flex gap-2">
+                      <Input className="flex-1" value={couponQuery} onChange={(e) => { setCouponQuery(e.target.value); clearError('coupon') }} placeholder="Kode kupon / @IG (opsional)" />
+                      <Button size="sm" onClick={onClaim} disabled={claiming}><Ticket size={14} /> {claiming ? 'Cek...' : 'Pakai'}</Button>
+                    </div>
+                    {coupon && (
+                      <p className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] text-emerald-700">
+                        <CheckCircle2 size={13} /> <strong>{coupon.couponCode}</strong> aktif
+                        <button onClick={() => setCoupon(null)} className="ml-auto text-emerald-500"><X size={12} /></button>
+                      </p>
+                    )}
+                  </>
+                )}
+                {couponNotice && <p className="mt-1.5 flex items-center gap-1.5 text-[10px] font-medium text-amber-700" role="alert"><AlertTriangle size={12} /> {couponNotice}</p>}
+                <p className={`label mb-1 ${gasEnabled ? '' : 'mt-3'}`}>Kupon potongan (opsional)</p>
+                <p className="mb-1.5 text-[11px] leading-relaxed text-slate-500">Isi kupon dulu sebelum memilih metode pembayaran — total di bawah langsung berkurang. Kupon potongan mengurangi total paket reguler (tetap bernomor peserta); ini berbeda dari Golden Ticket FREE di langkah Paket yang membuat paket 3 foto gratis berlabel FREE tanpa nomor. Kupon lama yang menutup penuh disebut kupon gratis penuh, bukan Golden Ticket.</p>
+                <div className="flex gap-2">
+                  <Input className="flex-1" value={eventCouponCode} onChange={(e) => { setEventCouponCode(e.target.value); setEventCouponError(''); clearError('eventCoupon') }} placeholder="Kode kupon potongan (opsional)" />
+                  <Button size="sm" variant="ghost" onClick={onCheckEventCoupon}><Ticket size={14} /> Cek kupon</Button>
+                </div>
+                {eventCouponCode.trim() && !eventCoupon && !eventCouponError && (
+                  <p className="mt-1.5 text-[10px] font-medium text-slate-500">Kode kuponmu tersimpan di draft — tekan Cek kupon untuk memvalidasi ulang sebelum kirim.</p>
+                )}
+                {eventCoupon && (
+                  <p className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] text-emerald-700">
+                    {/* C5: Golden Ticket ('full') menutup harga paket penuh — tampilkan "Gratis penuh", bukan Rp 0. */}
+                    <CheckCircle2 size={13} /> <strong>{eventCoupon.code}</strong> · {eventCoupon.discountType === 'full' ? 'Kupon gratis penuh' : 'Kupon potongan'} · potongan {eventCoupon.discountType === 'full' ? 'menutup total penuh' : eventCoupon.discountType === 'percent' ? `${eventCoupon.discountValue}%` : rupiah(eventCoupon.discountValue)}
+                    <button onClick={() => { setEventCoupon(null); setEventCouponCode('') }} className="ml-auto text-emerald-500"><X size={12} /></button>
+                  </p>
+                )}
+                {eventCouponError && <p className="mt-1.5 text-[10px] font-medium text-rose-600" role="alert">{eventCouponError}</p>}
+                {offer && promoDiscount > 0 && (legacyCoupon || eventCoupon) && (
+                  <p className="mt-2 rounded-lg bg-gold-50 px-2.5 py-2 text-[11px] leading-relaxed text-gold-900" role="note">
+                    {discountSource === 'PROMO'
+                      ? <>Promo <strong>{offer.title}</strong> (hemat {rupiah(promoDiscount)}) lebih besar dari kuponmu ({rupiah(couponDiscountTotal)}) — promo yang dipakai, kuponmu tetap bisa dipakai lain kali. Promo dan kupon tidak dapat digabung.</>
+                      : <>Kuponmu (hemat {rupiah(couponDiscountTotal)}) lebih besar dari promo <strong>{offer.title}</strong> ({rupiah(promoDiscount)}) — kupon yang dipakai. Promo dan kupon tidak dapat digabung.</>}
+                  </p>
+                )}
+                {errors.eventCoupon && <p className="mt-1.5 text-[11px] font-medium text-rose-600" role="alert">{errors.eventCoupon}</p>}
+              </Card>
+
+              <Card className="p-3.5">
                 <p className="label mb-1.5">Metode Pembayaran</p>
                 {ownerMethods.length > 0 ? (
                   <>
@@ -1337,11 +1428,11 @@ export function Daftar() {
                   </>
                 ) : (
                   <>
-                    {/* Belum ada metode pembayaran yang diatur Owner: tampilkan
+                    {/* Belum ada metode pembayaran yang diatur panitia: tampilkan
                         keadaan itu apa adanya — BUKAN pemilih bank/e-wallet
                         generik tanpa nomor tujuan yang nyata. */}
                     <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900" role="note">
-                      <p className="font-bold">Metode pembayaran belum diatur Owner</p>
+                      <p className="font-bold">Metode pembayaran belum diatur panitia</p>
                       <p className="mt-0.5">Panitia belum menambahkan metode pembayaran (QRIS / transfer / e-wallet) untuk event ini, jadi belum ada nomor tujuan atau QRIS resmi yang bisa ditampilkan di sini. Pendaftaran tetap bisa dikirim — panitia akan menghubungimu lewat WhatsApp dengan instruksi pembayaran resmi. Jangan transfer ke nomor mana pun yang tidak dikonfirmasi panitia.</p>
                     </div>
                     {/* M4: instruksi placeholder "Transfer BCA 1234567890…"
@@ -1368,49 +1459,8 @@ export function Daftar() {
               </Card>
 
               <Card className="p-3.5">
-                {/* Kupon legacy hanya mode lokal/demo; di mode GAS kolom
-                    ini mati (state.coupons selalu kosong) — satu kolom
-                    kupon event di bawah yang dipakai. */}
-                {!gasEnabled && (
-                  <>
-                    <div className="flex gap-2">
-                      <Input className="flex-1" value={couponQuery} onChange={(e) => { setCouponQuery(e.target.value); clearError('coupon') }} placeholder="Kode kupon / @IG (opsional)" />
-                      <Button size="sm" onClick={onClaim} disabled={claiming}><Ticket size={14} /> {claiming ? 'Cek...' : 'Pakai'}</Button>
-                    </div>
-                    {coupon && (
-                      <p className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] text-emerald-700">
-                        <CheckCircle2 size={13} /> <strong>{coupon.couponCode}</strong> aktif
-                        <button onClick={() => setCoupon(null)} className="ml-auto text-emerald-500"><X size={12} /></button>
-                      </p>
-                    )}
-                  </>
-                )}
-                {couponNotice && <p className="mt-1.5 flex items-center gap-1.5 text-[10px] font-medium text-amber-700" role="alert"><AlertTriangle size={12} /> {couponNotice}</p>}
-                <p className={`label mb-1.5 ${gasEnabled ? '' : 'mt-3'}`}>Kupon event (Golden Ticket / Voucher)</p>
-                <div className="flex gap-2">
-                  <Input className="flex-1" value={eventCouponCode} onChange={(e) => { setEventCouponCode(e.target.value); setEventCouponError(''); clearError('eventCoupon') }} placeholder="Kode kupon event (opsional)" />
-                  <Button size="sm" variant="ghost" onClick={onCheckEventCoupon}><Ticket size={14} /> Cek kupon</Button>
-                </div>
-                {eventCouponCode.trim() && !eventCoupon && !eventCouponError && (
-                  <p className="mt-1.5 text-[10px] font-medium text-slate-500">Kode kuponmu tersimpan di draft — tekan Cek kupon untuk memvalidasi ulang sebelum kirim.</p>
-                )}
-                {eventCoupon && (
-                  <p className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[10px] text-emerald-700">
-                    {/* C5: Golden Ticket ('full') menutup harga paket penuh — tampilkan "Gratis penuh", bukan Rp 0. */}
-                    <CheckCircle2 size={13} /> <strong>{eventCoupon.code}</strong> · {eventCoupon.kind} · diskon {eventCoupon.discountType === 'full' ? 'Gratis penuh' : eventCoupon.discountType === 'percent' ? `${eventCoupon.discountValue}%` : rupiah(eventCoupon.discountValue)}
-                    <button onClick={() => { setEventCoupon(null); setEventCouponCode('') }} className="ml-auto text-emerald-500"><X size={12} /></button>
-                  </p>
-                )}
-                {eventCouponError && <p className="mt-1.5 text-[10px] font-medium text-rose-600" role="alert">{eventCouponError}</p>}
-                {offer && promoDiscount > 0 && (legacyCoupon || eventCoupon) && (
-                  <p className="mt-2 rounded-lg bg-gold-50 px-2.5 py-2 text-[11px] leading-relaxed text-gold-900" role="note">
-                    {discountSource === 'PROMO'
-                      ? <>Promo <strong>{offer.title}</strong> (hemat {rupiah(promoDiscount)}) lebih besar dari kuponmu ({rupiah(couponDiscountTotal)}) — promo yang dipakai, kuponmu tetap bisa dipakai lain kali. Promo dan kupon tidak dapat digabung.</>
-                      : <>Kuponmu (hemat {rupiah(couponDiscountTotal)}) lebih besar dari promo <strong>{offer.title}</strong> ({rupiah(promoDiscount)}) — kupon yang dipakai. Promo dan kupon tidak dapat digabung.</>}
-                  </p>
-                )}
-                {errors.eventCoupon && <p className="mt-1.5 text-[11px] font-medium text-rose-600" role="alert">{errors.eventCoupon}</p>}
-                <div className="mt-2 flex items-center gap-2">
+                <p className="label mb-1.5">Bukti Pembayaran</p>
+                <div className="flex items-center gap-2">
                   {needProof ? (
                     <>
                       <Button size="sm" variant="ghost" onClick={() => proofInput.current?.click()}><UploadCloud size={14} /> {proofUrl ? 'Ganti Bukti' : 'Unggah Bukti Bayar'}</Button>
@@ -1423,6 +1473,39 @@ export function Daftar() {
               </Card>
 
               </>)}
+              {(submitting || submitProgress) && (
+                <div role="status" aria-live="polite" className="rounded-2xl border border-brand-100 bg-brand-50/70 px-3.5 py-3">
+                  <p className="flex items-center gap-2 text-xs font-extrabold text-brand-900">
+                    {submitting ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                    {submitProgress?.stage === 'done'
+                      ? 'Pendaftaran terkirim.'
+                      : submitProgress?.stage === 'submit'
+                        ? 'Semua foto terkirim — mengirim pendaftaran…'
+                        : submitProgress?.stage === 'proof'
+                          ? (submitProgress.proofUploaded ? 'Bukti pembayaran terkirim.' : 'Mengunggah bukti pembayaran…')
+                          : `Mengunggah foto ${Math.min((submitProgress?.index ?? 0) + (submitProgress && submitProgress.uploadedPhotoIds.filter(Boolean).length >= submitProgress.index ? 0 : 0), submitProgress?.total ?? photos.length)} dari ${submitProgress?.total ?? photos.length}…`}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {photos.map((_, i) => {
+                      const done = !!submitProgress?.uploadedPhotoIds[i]
+                      const current = submitting && submitProgress?.stage === 'photo' && submitProgress.index === i + 1 && !done
+                      return (
+                        <span key={i} className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${done ? 'bg-emerald-100 text-emerald-800' : current ? 'bg-brand-700 text-white' : 'bg-white text-slate-500 ring-1 ring-[var(--line)]'}`}>
+                          Foto {i + 1}{done ? ' ✓' : current ? ' …' : ''}
+                        </span>
+                      )
+                    })}
+                    {needProof && (
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${submitProgress?.proofUploaded ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 ring-1 ring-[var(--line)]'}`}>
+                        Bukti bayar{submitProgress?.proofUploaded ? ' ✓' : ''}
+                      </span>
+                    )}
+                  </div>
+                  {!submitting && submitProgress && submitProgress.stage !== 'done' && (
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">Kirim belum selesai — foto bertanda ✓ sudah terkirim dan tidak akan diunggah ulang. Tekan Kirim lagi untuk melanjutkan.</p>
+                  )}
+                </div>
+              )}
               <label className="flex items-start gap-2 px-1 text-[11px] leading-relaxed text-slate-600">
                 <input type="checkbox" className="mt-0.5" checked={agreed} aria-invalid={!!errors.agreed} onChange={(e) => { setAgreed(e.target.checked); clearError('agreed') }} />
                 <span>Saya memastikan data dan foto sudah benar serta merupakan karya sendiri/original, dan saya menyetujui{' '}
@@ -1479,7 +1562,16 @@ export function Daftar() {
         </p>
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
           <Button variant="ghost" onClick={() => setPromoGone('')}>Periksa lagi</Button>
-          <Button onClick={() => { setPromoOn(false); setPromoGone(''); toast('Promo dilepas — periksa total bayar sebelum mengirim lagi.', 'info') }}>
+          <Button onClick={() => {
+            // Lepas promo paket ini (Special Offer + promo paket):
+            // total, kartu, dan kirim berikutnya memakai harga normal
+            // (kupon yang masih sah tetap berlaku) — tidak ditolak lagi.
+            if (pkg) setPromoDropped((prev) => new Set(prev).add(pkg.id))
+            setPromoOn(false)
+            setPromoGone('')
+            void gasRefresh()
+            toast('Promo dilepas — total sekarang harga normal. Periksa total bayar sebelum mengirim lagi.', 'info')
+          }}>
             Lanjut harga normal
           </Button>
         </div>

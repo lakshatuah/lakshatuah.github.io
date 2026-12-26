@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, LayoutTemplate, Loader2, X } from 'lucide-react'
+import { Check, Copy, LayoutTemplate, Loader2, X } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Button, useToast } from './ui'
 import {
@@ -25,6 +25,8 @@ import { resolveRegistrationPhotos } from '../lib/gasPhoto'
 import { isGridType } from '../lib/protoEngine/gridDesign'
 import { isBannerType } from '../lib/protoEngine/bannerDesign'
 import { getEvent, uid } from '../lib/utils'
+import { APP_VERSION } from '../lib/appUpdate'
+import { WEBAPP_REVISION } from '../lib/changelog'
 import type { AppState, GeneratedDesign } from '../types'
 
 export interface CraftDesignEditorProps {
@@ -107,6 +109,30 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
   latestRef.current = { state, design, onClose, onSaved, saveGeneratedDesign, toast }
 
   const designId = design?.id
+
+  // Log diagnostik untuk dilaporkan saat edit gagal di HP: versi,
+  // desain, fase, pesan error, perangkat — TANPA token/data peserta/foto.
+  const copyDiagnosticLog = async () => {
+    const lines = [
+      'Log diagnostik editor Craft Laksha Tuah',
+      `Waktu: ${new Date().toISOString()}`,
+      `Versi webapp: ${APP_VERSION} (revision ${WEBAPP_REVISION})`,
+      `Desain: ${design?.title ?? '-'} (${design?.id ?? '-'})`,
+      `Jenis template: ${design?.templateType ?? '-'}`,
+      `Event: ${design?.eventId ?? '-'}`,
+      `Fase editor: ${phase}`,
+      `Pesan error: ${error ?? '(tidak ada)'}`,
+      `Online: ${typeof navigator !== 'undefined' ? String(navigator.onLine) : '-'}`,
+      `Layar: ${typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : '-'}`,
+      `Perangkat: ${typeof navigator !== 'undefined' ? navigator.userAgent : '-'}`,
+    ]
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      toast('Log diagnostik disalin — tempel ke chat untuk dilaporkan.', 'success')
+    } catch {
+      toast('Gagal menyalin log diagnostik.', 'error')
+    }
+  }
 
   // Komponen ini selalu terpasang di halaman Aset (design null saat
   // tertutup) — panaskan editor begitu halaman dibuka.
@@ -685,12 +711,19 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
               Tutup
             </Button>
           </div>
+          <Button size="sm" variant="ghost" type="button" onClick={() => void copyDiagnosticLog()} className="min-h-11 px-4">
+            <Copy size={14} /> Salin log diagnostik
+          </Button>
+          <p className="max-w-md text-xs leading-relaxed text-slate-500">Bila edit tetap gagal, salin log ini lalu kirim ke pengembang — isinya hanya versi, nama desain, dan pesan error (tanpa foto/data peserta).</p>
         </div>
       ) : (
         error && phase !== 'loading' && (
-          <p className="absolute inset-x-2 top-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 shadow">
-            {error}
-          </p>
+          <div className="absolute inset-x-2 top-2 flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 shadow">
+            <p className="min-w-0 flex-1 text-sm font-medium text-rose-700">{error}</p>
+            <button type="button" onClick={() => void copyDiagnosticLog()} className="app-press shrink-0 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
+              Salin log diagnostik
+            </button>
+          </div>
         )
       )}
     </div>,

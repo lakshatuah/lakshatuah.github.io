@@ -286,7 +286,7 @@ export const resizeImageToJpeg = async (source: Blob | string): Promise<string> 
  */
 export const uploadPhotoToGas = async (
   dataUrlOrBase64: string,
-  opts: { caption?: string; registrationId?: string; whatsappNumber?: string; childBirthDate?: string; photoIndex?: number; draftId?: string; childName?: string; isPaymentProof?: boolean } = {},
+  opts: { caption?: string; registrationId?: string; whatsappNumber?: string; childBirthDate?: string; manualAgeYears?: number; manualAgeMonths?: number; photoIndex?: number; draftId?: string; childName?: string; isPaymentProof?: boolean } = {},
 ): Promise<{ photoId: string; url?: string; topicId?: number | null; messageId?: number; chatId?: number | string }> => {
   const base64 = dataUrlToBase64(dataUrlOrBase64)
   if (!base64) throw new GasError('Data foto tidak ditemukan.')
@@ -296,6 +296,9 @@ export const uploadPhotoToGas = async (
     registrationId: opts.registrationId ?? '',
     whatsappNumber: opts.whatsappNumber ?? '',
     childBirthDate: opts.childBirthDate ?? '',
+    ...(opts.manualAgeYears !== undefined || opts.manualAgeMonths !== undefined
+      ? { manualAgeYears: opts.manualAgeYears ?? 0, manualAgeMonths: opts.manualAgeMonths ?? 0 }
+      : {}),
     photoIndex: opts.photoIndex ?? 0,
     draftId: opts.draftId ?? '',
     childName: opts.childName ?? '',

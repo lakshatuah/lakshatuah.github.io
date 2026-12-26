@@ -147,8 +147,8 @@ export function Pengumuman() {
             <option value="URGENT">Urgent — tampil sebagai banner utama marun</option>
           </Select>
           <div className="grid grid-cols-2 gap-2.5">
-            <Input label="Mulai tampil" type="date" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />
-            <Input label="Selesai tampil (opsional)" type="date" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} />
+            <Input label="Mulai tampil" type="date" hint={form.startsAt ? `Terbaca: ${formatDate(form.startsAt)}` : undefined} value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />
+            <Input label="Selesai tampil (opsional)" type="date" hint={form.endsAt ? `Terbaca: ${formatDate(form.endsAt)}` : undefined} value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} />
           </div>
           <Toggle checked={form.isActive} onChange={(v) => setForm({ ...form, isActive: v })} label="Aktif (tampil di Beranda selama jendela tanggalnya)" />
           <Select label="Event" value={form.eventId} onChange={(e) => setForm({ ...form, eventId: Number(e.target.value) })}>

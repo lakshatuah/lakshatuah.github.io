@@ -521,14 +521,24 @@ export const mapGasAnnouncementToLocal = (row: GasRow): Announcement => {
   }
 }
 
-export const mapGasFaqItemToLocal = (row: GasRow): FaqItem => ({
-  id: toStr(row.id),
-  eventId: toNum(row.eventId),
-  question: toStr(row.question),
-  answer: toStr(row.answer),
-  sortOrder: toNum(row.sortOrder, 1),
-  isActive: toBool(row.isActive, true),
-})
+export const mapGasFaqItemToLocal = (row: GasRow): FaqItem => {
+  // FAQ preset backend: eventId kosong/null/0/'preset' atau penanda
+  // isPreset/preset — dulu toNum mengubah kosong menjadi 0 sehingga
+  // preset tidak pernah lolos filter event Beranda dan tidak tampil.
+  const rawEvent = row.eventId
+  const isPreset = toBool(row.isPreset) || toBool(row.preset)
+    || rawEvent === '' || rawEvent === null || rawEvent === undefined
+    || toStr(rawEvent).toLowerCase() === 'preset' || toNum(rawEvent) === 0
+  return {
+    id: toStr(row.id),
+    eventId: isPreset ? undefined : toNum(rawEvent),
+    isPreset: isPreset || undefined,
+    question: toStr(row.question),
+    answer: toStr(row.answer),
+    sortOrder: toNum(row.sortOrder, 1),
+    isActive: toBool(row.isActive, true),
+  }
+}
 
 /**
  * Akar triplikasi FAQ (review 2026-12-10): FAQ disimpan PER EVENT —
@@ -569,7 +579,7 @@ export const publicFaqItemsForEvent = (
   const testIds = new Set(events.filter((e) => isTestEventTitle(e.title)).map((e) => e.id))
   const seen = new Set<string>()
   return items
-    .filter((f) => f.isActive && !testIds.has(f.eventId ?? -1) && (f.eventId == null || f.eventId === eventId))
+    .filter((f) => f.isActive && (f.isPreset || f.eventId == null || f.eventId === 0 || (f.eventId === eventId && !testIds.has(f.eventId))))
     .filter((f) => {
       const key = normalizeFaqKey(f)
       if (seen.has(key)) return false
@@ -786,6 +796,8 @@ export const mapGasGalleryItemToLocal = (
   // coverFrameArchiveId untuk sampul ber-frame resmi.
   createdAt: toStr(item.createdAt),
   coverFrameArchiveId: optStr(item.coverFrameArchiveId),
+  coverThumbPhotoId: optStr(item.coverThumbPhotoId),
+  coverPhotoId: optStr(item.coverPhotoId),
   photos: ((item.photos as GasRow[] | undefined) ?? []).map(mapGasPhotoToLocal),
 })
 
@@ -1855,7 +1867,23 @@ export const applyGasHydration = (current: AppState, hydrated: GasHydration): Ap
 
 // --- Mirror: kirim pendaftaran lokal ke GAS (async, best-effort) -------------
 
+/** Progres kirim pendaftaran per tahap/per foto (audit 2026-12-26). */
+export interface MirrorProgress {
+  stage: 'photo' | 'proof' | 'submit' | 'done'
+  /** Foto ke-berapa (1-based) untuk stage photo/proof. */
+  index: number
+  /** Total foto peserta. */
+  total: number
+  /** Id foto server yang sudah sukses sejauh ini (sejajar urut foto). */
+  uploadedPhotoIds: (string | undefined)[]
+  proofUploaded: boolean
+  /** True bila foto ini diambil dari unggahan sukses percobaan lalu
+   *  (tidak diunggah ulang). */
+  resumed?: boolean
+}
+
 export interface MirrorRegistrationOptions {
+  onProgress?: (progress: MirrorProgress) => void
   /** Id paket GAS (string) untuk tiap id paket legacy (number). */
   reversePkgMap: Map<number, string>
   /** Kode kupon event yang diklaim (bila ada). */
@@ -1899,6 +1927,94 @@ export const applyServerPhotoIds = (
   }
 }
 
+
+// --- Lanjutkan unggahan yang sudah sukses (resume) ---------------------
+// Percobaan kirim yang gagal di tengah (jaringan putus sesudah foto 2
+// dari 3 terunggah) tidak mengunggah ulang foto yang sudah sukses:
+// id server disimpan per draftId + posisi + sidik isi foto. Draft yang
+// sama dipakai ulang oleh form sampai sukses/reset, jadi retry benar-
+// benar melanjutkan. Foto yang diganti peserta sidiknya beda -> unggah
+// baru. Cache hanya di memori tab ini.
+const uploadResumeCache = new Map<string, string>()
+
+const dataUrlFingerprint = (dataUrl: string): string => {
+  let h = 2166136261
+  for (let i = 0; i < dataUrl.length; i++) {
+    h ^= dataUrl.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return `${dataUrl.length}:${(h >>> 0).toString(36)}`
+}
+
+export const resumeCacheKey = (draftId: string, slot: string, dataUrl: string): string =>
+  `${draftId}|${slot}|${dataUrlFingerprint(dataUrl)}`
+
+/** Untuk tes: kosongkan cache resume unggahan. */
+export const clearUploadResumeCache = (): void => { uploadResumeCache.clear() }
+/** Untuk tes: isi cache resume seolah unggahan slot ini sudah sukses. */
+export const seedUploadResumeCache = (draftId: string, slot: string, dataUrl: string, photoId: string): void => {
+  uploadResumeCache.set(resumeCacheKey(draftId, slot, dataUrl), photoId)
+}
+export const uploadResumeCacheSize = (): number => uploadResumeCache.size
+
+const uploadRegistrationPhotos = async (
+  reg: Registration,
+  opts: MirrorRegistrationOptions,
+): Promise<{ photoIds: string[]; serverPhotoIds: (string | undefined)[]; paymentProofPhotoId?: string }> => {
+  const photoIds: string[] = []
+  const serverPhotoIds: (string | undefined)[] = []
+  const total = reg.photos.length
+  for (let i = 0; i < reg.photos.length; i++) {
+    const photo = reg.photos[i]
+    if (typeof photo.rawPhotoUrl === 'string' && photo.rawPhotoUrl.indexOf('data:') === 0) {
+      const key = resumeCacheKey(reg.id, `photo-${i}`, photo.rawPhotoUrl)
+      const cached = uploadResumeCache.get(key)
+      if (cached) {
+        photoIds.push(cached)
+        serverPhotoIds.push(cached)
+        opts.onProgress?.({ stage: 'photo', index: i + 1, total, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: false, resumed: true })
+        continue
+      }
+      opts.onProgress?.({ stage: 'photo', index: i + 1, total, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: false })
+      const resized = await resizeImageToJpeg(photo.rawPhotoUrl)
+      const uploaded = await uploadPhotoToGas(resized, {
+        caption: `Foto peserta ${reg.childFullName}`,
+        photoIndex: photo.photoIndex,
+        draftId: reg.id,
+        childName: reg.childFullName,
+      })
+      uploadResumeCache.set(key, uploaded.photoId)
+      photoIds.push(uploaded.photoId)
+      serverPhotoIds.push(uploaded.photoId)
+      opts.onProgress?.({ stage: 'photo', index: i + 1, total, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: false })
+    } else {
+      serverPhotoIds.push(undefined)
+    }
+  }
+  let paymentProofPhotoId: string | undefined
+  if (typeof reg.paymentProofUrl === 'string' && reg.paymentProofUrl.indexOf('data:') === 0) {
+    const key = resumeCacheKey(reg.id, 'proof', reg.paymentProofUrl)
+    const cached = uploadResumeCache.get(key)
+    if (cached) {
+      paymentProofPhotoId = cached
+      opts.onProgress?.({ stage: 'proof', index: total, total, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: true, resumed: true })
+    } else {
+      opts.onProgress?.({ stage: 'proof', index: total, total, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: false })
+      const resized = await resizeImageToJpeg(reg.paymentProofUrl)
+      const uploaded = await uploadPhotoToGas(resized, {
+        caption: `Bukti bayar ${reg.childFullName}`,
+        draftId: reg.id,
+        childName: reg.childFullName,
+        isPaymentProof: true,
+      })
+      uploadResumeCache.set(key, uploaded.photoId)
+      paymentProofPhotoId = uploaded.photoId
+      opts.onProgress?.({ stage: 'proof', index: total, total, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: true })
+    }
+  }
+  return { photoIds, serverPhotoIds, paymentProofPhotoId }
+}
+
 /**
  * Unggah foto-foto pendaftaran lokal (data URL) ke Telegram via GAS, lalu
  * kirim `submitRegistration`. Tidak melakukan apa-apa bila mode GAS mati.
@@ -1915,39 +2031,11 @@ export const mirrorRegistrationToGas = async (
 ): Promise<MirrorRegistrationResult> => {
   if (!isGasEnabled()) return { ok: true }
   try {
-    const photoIds: string[] = []
-    // BUG-4/5: id foto server sejajar urut foto (undefined bila tidak
-    // diunggah) — pemanggil memakainya untuk menyamakan id foto lokal.
-    const serverPhotoIds: (string | undefined)[] = []
-    for (const photo of reg.photos) {
-      if (typeof photo.rawPhotoUrl === 'string' && photo.rawPhotoUrl.indexOf('data:') === 0) {
-        const resized = await resizeImageToJpeg(photo.rawPhotoUrl)
-        const uploaded = await uploadPhotoToGas(resized, {
-          caption: `Foto peserta ${reg.childFullName}`,
-          photoIndex: photo.photoIndex,
-          // draftId yang sama untuk semua foto satu pendaftaran → GAS
-          // membuat/memakai SATU topik Telegram per peserta.
-          draftId: reg.id,
-          childName: reg.childFullName,
-        })
-        photoIds.push(uploaded.photoId)
-        serverPhotoIds.push(uploaded.photoId)
-      } else {
-        serverPhotoIds.push(undefined)
-      }
-    }
-    let paymentProofPhotoId: string | undefined
-    if (typeof reg.paymentProofUrl === 'string' && reg.paymentProofUrl.indexOf('data:') === 0) {
-      const resized = await resizeImageToJpeg(reg.paymentProofUrl)
-      const uploaded = await uploadPhotoToGas(resized, {
-        caption: `Bukti bayar ${reg.childFullName}`,
-        draftId: reg.id,
-        childName: reg.childFullName,
-        // Bukti bayar → topik tetap "Bukti Transfer" di Telegram (bukan topik peserta).
-        isPaymentProof: true,
-      })
-      paymentProofPhotoId = uploaded.photoId
-    }
+    // Unggah per foto dengan progres + resume (foto sukses percobaan
+    // lalu tidak diunggah ulang). BUG-4/5: serverPhotoIds sejajar urut
+    // foto untuk menyamakan id foto lokal dengan id server.
+    const { photoIds, serverPhotoIds, paymentProofPhotoId } = await uploadRegistrationPhotos(reg, opts)
+    opts.onProgress?.({ stage: 'submit', index: reg.photos.length, total: reg.photos.length, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: !!paymentProofPhotoId })
     const submitted = await gas<{ registrationId: string; participantLabel?: string; entryType?: string; paymentStatus?: string; categorySource?: string }>('submitRegistration', {
       eventId: reg.eventId,
       packageId: opts.reversePkgMap.get(reg.packageId) ?? reg.packageId,
@@ -1989,14 +2077,23 @@ export const mirrorRegistrationToGas = async (
     // berikutnya menargetkan baris Sheet yang benar (tanpa menunggu
     // hidrasi ulang).
     if (submitted?.registrationId) registerGasRegistrationId(reg.id, submitted.registrationId)
+    for (const key of [...uploadResumeCache.keys()]) {
+      if (key.startsWith(`${reg.id}|`)) uploadResumeCache.delete(key)
+    }
+    opts.onProgress?.({ stage: 'done', index: reg.photos.length, total: reg.photos.length, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: !!paymentProofPhotoId })
     return { ok: true, registrationId: submitted?.registrationId, serverPhotoIds }
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Gagal menyinkronkan pendaftaran ke Google Sheets.'
-    // C8: submit gagal → bersihkan foto yatim (best-effort, staf-only).
-    try {
-      await gas('cleanupOrphanPhotos', { draftId: reg.id }, { withSession: true })
-    } catch {
-      // Abaikan — publik tidak punya sesi; staf bisa membersihkan manual.
+    // C8 + resume: foto yang sudah sukses TIDAK dibersihkan — retry
+    // dengan draft yang sama melanjutkannya. Pembersihan yatim hanya
+    // bila belum ada unggahan sukses (best-effort, staf-only).
+    const hasResumable = [...uploadResumeCache.keys()].some((k) => k.startsWith(`${reg.id}|`))
+    if (!hasResumable) {
+      try {
+        await gas('cleanupOrphanPhotos', { draftId: reg.id }, { withSession: true })
+      } catch {
+        // Abaikan — publik tidak punya sesi; staf bisa membersihkan manual.
+      }
     }
     opts.onError?.(message)
     return { ok: false, message, code: (e as { code?: string })?.code }
@@ -2014,36 +2111,11 @@ export const mirrorManualRegistrationToGas = async (
 ): Promise<MirrorRegistrationResult> => {
   if (!isGasEnabled()) return { ok: true }
   try {
-    const photoIds: string[] = []
-    // BUG-4/5: id foto server sejajar urut foto (lihat mirrorRegistrationToGas).
-    const serverPhotoIds: (string | undefined)[] = []
-    for (const photo of reg.photos) {
-      if (typeof photo.rawPhotoUrl === 'string' && photo.rawPhotoUrl.indexOf('data:') === 0) {
-        const resized = await resizeImageToJpeg(photo.rawPhotoUrl)
-        const uploaded = await uploadPhotoToGas(resized, {
-          caption: `Foto peserta ${reg.childFullName}`,
-          photoIndex: photo.photoIndex,
-          draftId: reg.id,
-          childName: reg.childFullName,
-        })
-        photoIds.push(uploaded.photoId)
-        serverPhotoIds.push(uploaded.photoId)
-      } else {
-        serverPhotoIds.push(undefined)
-      }
-    }
-    let paymentProofPhotoId: string | undefined
-    if (typeof reg.paymentProofUrl === 'string' && reg.paymentProofUrl.indexOf('data:') === 0) {
-      const resized = await resizeImageToJpeg(reg.paymentProofUrl)
-      const uploaded = await uploadPhotoToGas(resized, {
-        caption: `Bukti bayar ${reg.childFullName}`,
-        draftId: reg.id,
-        childName: reg.childFullName,
-        // Bukti bayar → topik tetap "Bukti Transfer" di Telegram (bukan topik peserta).
-        isPaymentProof: true,
-      })
-      paymentProofPhotoId = uploaded.photoId
-    }
+    // Unggah per foto dengan progres + resume (foto sukses percobaan
+    // lalu tidak diunggah ulang). BUG-4/5: serverPhotoIds sejajar urut
+    // foto untuk menyamakan id foto lokal dengan id server.
+    const { photoIds, serverPhotoIds, paymentProofPhotoId } = await uploadRegistrationPhotos(reg, opts)
+    opts.onProgress?.({ stage: 'submit', index: reg.photos.length, total: reg.photos.length, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: !!paymentProofPhotoId })
     const submitted = await gas<{ registrationId: string }>('submitManualRegistration', {
       eventId: reg.eventId,
       packageId: opts.reversePkgMap.get(reg.packageId) ?? reg.packageId,
@@ -2074,13 +2146,20 @@ export const mirrorManualRegistrationToGas = async (
         : {}),
     }, { withSession: true })
     if (submitted?.registrationId) registerGasRegistrationId(reg.id, submitted.registrationId)
+    for (const key of [...uploadResumeCache.keys()]) {
+      if (key.startsWith(`${reg.id}|`)) uploadResumeCache.delete(key)
+    }
+    opts.onProgress?.({ stage: 'done', index: reg.photos.length, total: reg.photos.length, uploadedPhotoIds: [...serverPhotoIds], proofUploaded: !!paymentProofPhotoId })
     return { ok: true, registrationId: submitted?.registrationId, serverPhotoIds }
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Gagal menyimpan pendaftaran manual ke Google Sheets.'
-    try {
-      await gas('cleanupOrphanPhotos', { draftId: reg.id }, { withSession: true })
-    } catch {
-      // Abaikan — pembersihan foto yatim bersifat best-effort.
+    const hasResumable = [...uploadResumeCache.keys()].some((k) => k.startsWith(`${reg.id}|`))
+    if (!hasResumable) {
+      try {
+        await gas('cleanupOrphanPhotos', { draftId: reg.id }, { withSession: true })
+      } catch {
+        // Abaikan — pembersihan foto yatim bersifat best-effort.
+      }
     }
     opts.onError?.(message)
     return { ok: false, message, code: (e as { code?: string })?.code }

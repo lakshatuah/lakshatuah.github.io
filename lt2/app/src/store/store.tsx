@@ -16,7 +16,7 @@ import {
   faqItemToGasRow, homeSlideToGasRow, loadGasState, mapGasRegistrationToLocal,
   mirrorManualRegistrationToGas, mirrorRegistrationToGas, paymentMethodToGasRow, prizeToGasRow,
   registerGasWinnerId, resolveGasId, resolveGasRegistrationId, resolveGasWinnerId, templateToGasRow,
-  testimonialToGasRow, trophyTypeFromText,
+  testimonialToGasRow, trophyTypeFromText, type MirrorProgress,
 } from '../lib/gasMap'
 import { deleteArtwork, removeGeneratedDesignMeta, saveArtwork } from '../lib/assetStore'
 import { clearPhotoCache } from '../lib/gasPhoto'
@@ -330,22 +330,22 @@ interface StoreValue {
   /** Daftar publik async (C6/C7/C8): validasi dulu, unggah foto, submit
    *  ke GAS; sukses HANYA bila server menjawab ok. Mode lokal: simpan
    *  lokal seperti addRegistration. */
-  submitRegistrationAsync: (registration: AppState['registrations'][number], couponCode?: string) => Promise<ActionResult>
+  submitRegistrationAsync: (registration: AppState['registrations'][number], couponCode?: string, onProgress?: (progress: MirrorProgress) => void) => Promise<ActionResult>
   /** Intake manual staf async (MA-13/14): seperti submitRegistrationAsync
    *  lewat aksi server submitManualRegistration + paymentMethodKind. */
-  submitManualRegistrationAsync: (registration: AppState['registrations'][number], paymentMethodKind?: string, couponCode?: string) => Promise<ActionResult>
+  submitManualRegistrationAsync: (registration: AppState['registrations'][number], paymentMethodKind?: string, couponCode?: string, onProgress?: (progress: MirrorProgress) => void) => Promise<ActionResult>
   /** Buat/ubah Special Offer (Owner; mode GAS lewat aksi server khusus,
    *  satu aktif per event ditegakkan server). */
   saveSpecialOffer: (offer: SpecialOffer) => Promise<ActionResult>
   saveJudgingMark: (mark: JudgingMark) => Promise<ActionResult>
   /** Ajukan Upgrade Paket dari Cek Status (identitas WA; bukti transfer
    *  sisa sudah diunggah — GAS: id baris foto, lokal: data URL). */
-  submitPackageUpgrade: (input: { registrationId: string; whatsappNumber: string; childBirthDate: string; toPackageId: string; proofPhotoId: string; draftId: string; paymentMethodId?: string; photoIds?: string[]; photoDraftId?: string; expectedAmountDue?: number }) => Promise<ActionResult & { amountDue?: number }>
+  submitPackageUpgrade: (input: { registrationId: string; whatsappNumber: string; childBirthDate: string; manualAgeYears?: number; manualAgeMonths?: number; toPackageId: string; proofPhotoId: string; draftId: string; paymentMethodId?: string; photoIds?: string[]; photoDraftId?: string; expectedAmountDue?: number }) => Promise<ActionResult & { amountDue?: number }>
   /** Putuskan pengajuan upgrade (staf ADMIN/OWNER). */
   verifyPackageUpgrade: (upgradeId: string, decision: 'APPROVE' | 'REJECT', rejectionReason?: string) => Promise<ActionResult>
   /** Tambah foto lomba sampai kuota paket sekarang (identitas WA;
    *  GAS: id baris foto terunggah, lokal: data URL). */
-  addUpgradePhotos: (input: { registrationId: string; whatsappNumber: string; childBirthDate: string; photoIds: string[]; draftId: string }) => Promise<ActionResult>
+  addUpgradePhotos: (input: { registrationId: string; whatsappNumber: string; childBirthDate: string; manualAgeYears?: number; manualAgeMonths?: number; photoIds: string[]; draftId: string }) => Promise<ActionResult>
   /** Hapus Special Offer (Owner; server menolak bila sudah diklaim). */
   deleteSpecialOffer: (id: string) => Promise<ActionResult>
   approveRegistration: (id: string, approverId?: string) => ActionResult | Promise<ActionResult>
@@ -396,7 +396,12 @@ interface StoreValue {
   updateWinnerAward: (id: string, patch: { awardTitle: string; prizeId?: number | string | null; notes?: string; categoryScope?: Winner['categoryScope']; selectedPhotoId?: string }) => Promise<ActionResult>
   /** Cek Status publik (live): mode GAS → gasLookupRegistration, mode
    *  lokal → lookup cocok-persis WA dari state. */
-  lookupStatus: (query: string, detail?: { whatsappNumber: string; childBirthDate: string }) => Promise<StatusLookupResult[]>
+  lookupStatus: (query: string, detail?: {
+    whatsappNumber: string
+    childBirthDate?: string
+    manualAgeYears?: number
+    manualAgeMonths?: number
+  }) => Promise<StatusLookupResult[]>
   /** Simpan resi/status kirim piala Anti Zonk ke server (staf). */
   saveAntiZonkShipping: (registrationId: string, resi: string, sent: boolean) => Promise<ActionResult>
   /** Resolve magic link testimoni (publik, GAS): token → satu hasil Cek
@@ -536,7 +541,7 @@ interface StoreValue {
    *  (tidak ada fieldnya di AppMeta lt2). */
   recordExport: (section: string) => Promise<ActionResult>
   // --- Fondasi baru: alamat pemenang ---
-  submitWinnerAddress: (winnerId: string, whatsappNumber: string, input: UtilsWinnerAddressInput, childBirthDate?: string) => { ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> } | Promise<{ ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> }>
+  submitWinnerAddress: (winnerId: string, whatsappNumber: string, input: UtilsWinnerAddressInput, childBirthDate?: string, manualAge?: { manualAgeYears?: number; manualAgeMonths?: number }) => { ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> } | Promise<{ ok: boolean; message: string; errors?: Partial<Record<keyof UtilsWinnerAddressInput, string>> }>
   // --- Backend Google Apps Script (opsional; aktif bila VITE_GAS_API_URL terisi) ---
   /** Mode GAS aktif (VITE_GAS_API_URL terisi). Bila false, semua aksi di bawah no-op / tidak dipakai. */
   gasEnabled: boolean
@@ -2478,7 +2483,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return true
     },
 
-    submitRegistrationAsync: async (registration, couponCode) => {
+    submitRegistrationAsync: async (registration, couponCode, onProgress) => {
       // C7: validasi dulu (sebelum foto diunggah) — cermin server.
       const check = validateRegistrationInput(registration, state)
       if (!check.ok) return { ok: false, message: check.message }
@@ -2496,6 +2501,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         expectedPromoPrice: registration.specialOfferId
           ? registration.originalAmount - (registration.promoDiscountAmount ?? 0)
           : undefined,
+        onProgress,
         onError: (message) => setGasError(`Sinkronisasi pendaftaran ke Google Sheets gagal: ${message}`),
       })
       if (!mirror.ok) {
@@ -2522,7 +2528,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: 'Pendaftaran berhasil.' }
     },
 
-    submitManualRegistrationAsync: async (registration, paymentMethodKind, couponCode) => {
+    submitManualRegistrationAsync: async (registration, paymentMethodKind, couponCode, onProgress) => {
       // MA-13/14: validasi yang sama dengan jalur publik (server).
       const check = validateRegistrationInput(registration, state)
       if (!check.ok) return { ok: false, message: check.message }
@@ -2540,6 +2546,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ? registration.originalAmount - (registration.promoDiscountAmount ?? 0)
           : undefined,
         paymentMethodKind: paymentMethodKind ?? '',
+        onProgress,
         onError: (message) => setGasError(`Sinkronisasi pendaftaran manual ke Google Sheets gagal: ${message}`),
       })
       if (!mirror.ok) {
@@ -2656,6 +2663,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             registrationId: input.registrationId,
             whatsappNumber: input.whatsappNumber,
             childBirthDate: input.childBirthDate,
+            ...(input.manualAgeYears !== undefined || input.manualAgeMonths !== undefined
+              ? { manualAgeYears: input.manualAgeYears ?? 0, manualAgeMonths: input.manualAgeMonths ?? 0 }
+              : {}),
             toPackageId: input.toPackageId,
             proofPhotoId: input.proofPhotoId,
             draftId: input.draftId,
@@ -2672,7 +2682,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Mode lokal: aturan sama seperti server.
       const reg = state.registrations.find((r) => r.id === input.registrationId)
       if (!reg) return { ok: false, message: 'Pendaftaran tidak ditemukan.' }
-      const identity = verifyUpgradeIdentity(reg, input.whatsappNumber, input.childBirthDate)
+      const identity = verifyUpgradeIdentity(reg, input.whatsappNumber, input.childBirthDate, input)
       if (!identity.ok) return { ok: false, message: identity.message }
       const info = localUpgradeInfo(state, reg)
       if (!info.eligible) return { ok: false, message: info.reason }
@@ -2680,7 +2690,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!option) return { ok: false, message: 'Upgrade hanya bisa ke paket yang lebih tinggi dari paket sekarang.' }
       if (!input.proofPhotoId) return { ok: false, message: 'Bukti transfer sisa pembayaran wajib diunggah.' }
       if (info.paymentMethods.length === 0) {
-        return { ok: false, message: 'Metode pembayaran untuk event ini belum diatur Owner. Hubungi Admin lewat WhatsApp untuk upgrade paket.' }
+        return { ok: false, message: 'Metode pembayaran untuk event ini belum diatur panitia. Hubungi Admin lewat WhatsApp untuk upgrade paket.' }
       }
       if (!input.paymentMethodId) return { ok: false, message: 'Pilih metode pembayaran sisa upgrade dulu.' }
       const method = info.paymentMethods.find((m) => m.id === input.paymentMethodId)
@@ -2793,6 +2803,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             registrationId: input.registrationId,
             whatsappNumber: input.whatsappNumber,
             childBirthDate: input.childBirthDate,
+            ...(input.manualAgeYears !== undefined || input.manualAgeMonths !== undefined
+              ? { manualAgeYears: input.manualAgeYears ?? 0, manualAgeMonths: input.manualAgeMonths ?? 0 }
+              : {}),
             photoIds: input.photoIds,
             draftId: input.draftId,
           })
@@ -2803,7 +2816,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const reg = state.registrations.find((r) => r.id === input.registrationId)
       if (!reg) return { ok: false, message: 'Pendaftaran tidak ditemukan.' }
-      const identity = verifyUpgradeIdentity(reg, input.whatsappNumber, input.childBirthDate)
+      const identity = verifyUpgradeIdentity(reg, input.whatsappNumber, input.childBirthDate, input)
       if (!identity.ok) return { ok: false, message: identity.message }
       const info = localUpgradeInfo(state, reg)
       if (!info.canAddPhotos) return { ok: false, message: 'Tambah foto sudah tidak bisa dilakukan pada tahap ini.' }
@@ -3449,7 +3462,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ? {
                 ...(parsed.participantNumber !== undefined ? { participantNumber: parsed.participantNumber } : {}),
                 whatsappNumber: detail.whatsappNumber,
-                childBirthDate: detail.childBirthDate,
+                // Kontrak backend: usia manual = whatsapp +
+                // manualAgeYears/manualAgeMonths; FREE/Golden cukup
+                // whatsapp; tanggal lahir tetap childBirthDate.
+                ...(detail.manualAgeYears !== undefined || detail.manualAgeMonths !== undefined
+                  ? { manualAgeYears: detail.manualAgeYears ?? 0, manualAgeMonths: detail.manualAgeMonths ?? 0 }
+                  : detail.childBirthDate
+                    ? { childBirthDate: detail.childBirthDate }
+                    : {}),
               }
             : parsed.participantNumber !== undefined
               ? { participantNumber: parsed.participantNumber }
@@ -3491,14 +3511,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           regs = state.registrations.filter((r) => normalizeWa(r.whatsappNumber) === norm)
         }
         if (detail) {
-          regs = regs.filter((r) =>
-            normalizeWa(r.whatsappNumber) === normalizeWa(detail.whatsappNumber)
-            && (!r.birthDate || r.birthDate.slice(0, 10) === detail.childBirthDate.slice(0, 10)))
-          if (regs.length === 0) throw new Error('Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pendaftaran.')
+          regs = regs.filter((r) => {
+            if (normalizeWa(r.whatsappNumber) !== normalizeWa(detail.whatsappNumber)) return false
+            const isFree = r.entryType === 'GOLDEN' || r.participantLabel === 'FREE'
+            if (isFree) return true // FREE/Golden: cukup WhatsApp
+            if (!r.birthDate) {
+              // Usia manual: WA + tahun/bulan harus sama persis.
+              return detail.manualAgeYears !== undefined
+                && (r.ageYears ?? 0) === (detail.manualAgeYears ?? 0)
+                && (r.ageMonths ?? 0) === (detail.manualAgeMonths ?? 0)
+            }
+            return !!detail.childBirthDate && r.birthDate.slice(0, 10) === detail.childBirthDate.slice(0, 10)
+          })
+          if (regs.length === 0) throw new Error('Nomor WhatsApp atau data usia/tanggal lahir tidak cocok dengan data pendaftaran.')
         }
       }
       return regs.map((r) => summaryOnly(toStatusLookupResult(r, serverWinnerInfo.get(r.id), state, {
-        detailLevel: detail || !r.birthDate ? 'detail' : 'summary',
+        detailLevel: detail ? 'detail' : 'summary',
       })))
     },
 
@@ -5954,7 +5983,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     // --- Alamat pemenang (diisi pemenang sendiri lewat Cek Status) ---
-    submitWinnerAddress: (winnerId, whatsappNumber, input, childBirthDate) => {
+    submitWinnerAddress: (winnerId, whatsappNumber, input, childBirthDate, manualAge) => {
       // Tamu (Cek Status detail): winnerId bisa berupa registrationId —
       // state publik tidak memuat baris Winner. Server memverifikasi
       // WA + tanggal lahir; jangan gagal hanya karena lokal kosong.
@@ -5965,7 +5994,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const reg = state.registrations.find((r) => r.id === (winner?.registrationId ?? winnerId))
       if (!winner && !isGasEnabled()) return { ok: false, message: 'Data pemenang tidak ditemukan.' }
       if (reg?.whatsappNumber && normalizeWa(reg.whatsappNumber) !== normalizeWa(whatsappNumber)) {
-        return { ok: false, message: 'Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pemenang.' }
+        return { ok: false, message: 'Nomor WhatsApp atau tanggal lahir/usia tidak cocok dengan data pemenang.' }
+      }
+      const winnerIsFree = reg?.entryType === 'GOLDEN' || reg?.participantLabel === 'FREE'
+      if (!winnerIsFree && reg && !reg.birthDate && manualAge?.manualAgeYears !== undefined
+        && ((reg.ageYears ?? 0) !== (manualAge.manualAgeYears ?? 0) || (reg.ageMonths ?? 0) !== (manualAge.manualAgeMonths ?? 0))) {
+        return { ok: false, message: 'Nomor WhatsApp atau usia tidak cocok dengan data pemenang.' }
       }
       if (childBirthDate && reg?.birthDate && reg.birthDate.slice(0, 10) !== childBirthDate.slice(0, 10)) {
         return { ok: false, message: 'Nomor WhatsApp atau tanggal lahir tidak cocok dengan data pemenang.' }
@@ -6000,6 +6034,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               registrationId: reg?.id ?? winnerId,
               whatsappNumber,
               childBirthDate: childBirthDate ?? '',
+              ...(manualAge?.manualAgeYears !== undefined || manualAge?.manualAgeMonths !== undefined
+                ? { manualAgeYears: manualAge.manualAgeYears ?? 0, manualAgeMonths: manualAge.manualAgeMonths ?? 0 }
+                : {}),
               recipientName: input.recipientName.trim(),
               addressLine: input.addressLine.trim(),
               districtCity: input.districtCity.trim(),

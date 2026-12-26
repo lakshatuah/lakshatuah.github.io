@@ -19,7 +19,7 @@ import { PRIVACY_SECTIONS, TERMS_SECTIONS, LEGAL_CONTACT_WA } from '../src/lib/l
 import { Privasi, Syarat } from '../src/features/public/Legal'
 import { Tentang } from '../src/features/public/Tentang'
 import { ChangelogCard } from '../src/components/ChangelogCard'
-import { PackageDetailModal, packageBenefits } from '../src/components/PackageDetail'
+import { PackageDetailModal, cheapestPackageId, mostChosenPackageId, packageBenefits } from '../src/components/PackageDetail'
 import { ManualAgeFields } from '../src/components/ManualAgeFields'
 import { judgingPhotoState, judgingRoundPool, judgingAdvancedCount, judgingNeedsSoftLimitWarning, judgingCurrentRound, judgingCandidates, judgingFocusQueue, judgingFocusNext, judgingFocusSkip, judgingFocusProgress, judgingSwipeDecision, judgingGridFilter, judgingParticipantPhotoInfo, judgingUndoPush, judgingUndoPop, judgingEmptyPredicateSlots, judgingCategories } from '../src/lib/judging'
 import type { JudgingMark } from '../src/types'
@@ -46,7 +46,7 @@ import {
 } from '../src/lib/utils'
 import { sha256Hex, randomRecoveryCode, hashRecoveryCode, randomSalt, hashPassword, verifyPassword } from '../src/lib/hash'
 import { buildGasPayload, clearGasSession, computeResizeDimensions, dataUrlToBase64, gas, gasCreateStaffUser, gasSetStaffPassword, gasUploadMaster, isGasEnabled, isInstagramPostUrl, normalizePostUrl, setGasSession, getGasSession, isGasSessionValid, unwrapGasResponse, GasError, uploadPhotoToGas, validateTestimonialMediaFile, GAS_REQUEST_TIMEOUT_MS, GAS_UPLOAD_TIMEOUT_MS } from '../src/lib/gas'
-import { applyGasHydration, applyServerPhotoIds, buildPackageIdMap, buildReversePackageIdMap, catalogPackageCode, dedupeFaqItems, eventCouponToGasRow, loadGasState, mapGasCouponToLocal, mapGasPrizeToLocal, mapGasRegistrationToLocal, mapGasTemplateToLocal, mapGasTestimonialToLocal, mapGasWinnerListItemToLocal, mapGasWinnerToLocal, mapGasEventToLocal, eventToGasRow, publicFaqItemsForEvent, registerGasRegistrationId, resolveGasRegistrationId, testimonialToGasRow } from '../src/lib/gasMap'
+import { applyGasHydration, applyServerPhotoIds, buildPackageIdMap, buildReversePackageIdMap, catalogPackageCode, clearUploadResumeCache, dedupeFaqItems, eventCouponToGasRow, loadGasState, mapGasCouponToLocal, mapGasFaqItemToLocal, mapGasGalleryItemToLocal, mapGasPrizeToLocal, mapGasRegistrationToLocal, mapGasTemplateToLocal, mapGasTestimonialToLocal, mapGasWinnerListItemToLocal, mapGasWinnerToLocal, mapGasEventToLocal, eventToGasRow, publicFaqItemsForEvent, registerGasRegistrationId, resolveGasRegistrationId, resumeCacheKey, seedUploadResumeCache, testimonialToGasRow, uploadResumeCacheSize } from '../src/lib/gasMap'
 import { clearPhotoCache, fetchPhotoDataUrl, fetchPhotoDataUrlTimed, fetchTestimonialMediaDataUrl, PHOTO_LOAD_TIMEOUT_MS, PHOTO_MAX_CONCURRENT, PHOTO_CACHE_TTL_MS, planPhotoCacheEviction, resetPhotoMemoryCache, setPhotoCacheBackendForTest } from '../src/lib/gasPhoto'
 import { scheduleHeavyChunkPrefetch, shouldPrefetchHeavyChunks } from '../src/lib/prefetch'
 import { buildParticipantCaption, getCaptionCatalog, getSopPosters } from '../src/lib/publication'
@@ -72,7 +72,7 @@ import { groupGeneratedDesigns, filterGeneratedGroups, defaultOpenGroupKeys } fr
 import { buildParticipantFolders, filterParticipantFolders, orphanFramedDesigns, participantFrameEditDesign, framedPhotoIndex } from '../src/lib/participantFolders'
 import { CHANGELOG, WEBAPP_REVISION, latestChangelogByScope } from '../src/lib/changelog'
 import { eventStatusTone, hasApprovedTestimonials, hasPublicWinners, isRegistrationOpen, publicEventStatusLabel } from '../src/lib/publicEvent'
-import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
+import { computeAttention, attentionByRoute, diffAttention, shouldAutoRefreshPublic, shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS } from '../src/lib/attention'
 import { GeneratedResults } from '../src/components/GeneratedResults'
 import { archiveKindAllowed, archiveSettingKey, ARCHIVE_KIND_LABELS } from '../src/lib/telegramArchive'
 import * as fabricModule from 'fabric'
@@ -5383,7 +5383,7 @@ test('kupon event: klaim, lepas manual, klaim basi >48 jam dilepas', () => {
   assert.equal(call(() => store.releaseStaleEventCouponClaims()), 0)
 })
 
-test('OM-31: kupon REDEEMED / pernah dipakai tidak bisa diedit atau dihapus', async () => {
+test('OM-31: kupon REDEEMED / pernah dipakai tetap bisa diedit dan dihapus (v156)', async () => {
   reset2()
   const used = {
     id: 'ec31', eventId: 3, kind: 'Voucher' as const, code: 'PAKAI31',
@@ -5393,12 +5393,12 @@ test('OM-31: kupon REDEEMED / pernah dipakai tidak bisa diedit atau dihapus', as
   act(() => store.saveEventCoupon(used))
   let editRes: { ok: boolean; message?: string } | undefined
   await act(async () => { editRes = await store.saveCoupon({ id: 'ec31', couponCode: 'PAKAI31', kind: 'VOUCHER', discountKind: 'FIXED', discountValue: 9000, eventId: 3, packageIds: [] }) })
-  assert.equal(editRes?.ok, false, 'edit kupon REDEEMED harus ditolak')
-  assert.equal(store.state.eventCoupons.find((c) => c.id === 'ec31')?.discountValue, 5000, 'nilai kupon tidak berubah')
+  assert.equal(editRes?.ok, true, 'edit kupon REDEEMED buatan Owner harus diterima')
+  assert.equal(store.state.eventCoupons.find((c) => c.id === 'ec31')?.discountValue, 9000, 'nilai kupon berubah untuk pemakaian berikutnya')
   let delRes: { ok: boolean; message?: string } | undefined
   await act(async () => { delRes = await store.deleteCoupon('ec31') })
-  assert.equal(delRes?.ok, false, 'hapus kupon REDEEMED harus ditolak')
-  assert.ok(store.state.eventCoupons.some((c) => c.id === 'ec31'), 'kupon tetap ada')
+  assert.equal(delRes?.ok, true, 'hapus kupon REDEEMED buatan Owner harus diterima')
+  assert.equal(store.state.eventCoupons.some((c) => c.id === 'ec31'), false, 'kupon terhapus')
   // Kupon ACTIVE yang belum pernah dipakai tetap bisa dihapus.
   const fresh = { ...used, id: 'ec32', code: 'SEGAR32', usedCount: 0, status: 'ACTIVE' as const }
   act(() => store.saveEventCoupon(fresh))
@@ -5648,7 +5648,7 @@ test('publicFaqItemsForEvent: FAQ per event, dedupe, tanpa FAQ event TEST', () =
   const items = [
     ...makeFaqItems(1), ...makeFaqItems(2), ...makeFaqItems(3),
     { id: 'faq-uji-2', eventId: 2, question: 'Apakah ini data uji?', answer: 'Ya — FAQ ini hanya data uji Test Mode.', sortOrder: 900, isActive: true },
-    { id: 'faq-dup-3', eventId: 3, question: 'Bagaimana cara mendaftar?', answer: 'Pilih paket di tab Paket, lalu buka halaman Daftar: isi data peserta, unggah foto sesuai kuota paket, pilih metode pembayaran (QRIS, transfer, atau e-wallet), dan unggah bukti bayar. Setelah admin memverifikasi, peserta mendapat 1 nomor peserta resmi.', sortOrder: 9, isActive: true },
+    { id: 'faq-dup-3', eventId: 3, question: 'Bagaimana cara mendaftar?', answer: 'Pilih paket di tab Paket, lalu buka halaman Daftar: isi data peserta, unggah foto sesuai kuota paket, isi kupon potongan bila punya, pilih metode pembayaran (QRIS, transfer, atau e-wallet), dan unggah bukti bayar. Setelah admin memverifikasi, peserta mendapat 1 nomor peserta resmi.', sortOrder: 9, isActive: true },
     { id: 'faq-off-3', eventId: 3, question: 'Pertanyaan nonaktif?', answer: 'Tidak tampil.', sortOrder: 10, isActive: false },
   ]
   const out = publicFaqItemsForEvent(items, events, 3)
@@ -5770,11 +5770,11 @@ test('Daftar: opsi kembar, kupon event tanpa hardcode, grup paket, tombol Detail
   })
   assert.ok(text().includes('3/3'), 'foto yang diunggah tidak tampil (kuota 3/3)')
   clickLanjut()
-  assert.ok(text().includes('Kupon event (Golden Ticket / Voucher)'), 'kolom kupon event tidak ada')
+  assert.ok(text().includes('Kupon potongan (opsional)'), 'kolom kupon potongan tidak ada')
   assert.ok(text().includes('Cek kupon'), 'tombol cek kupon event tidak ada')
   // Live: tanpa metode Owner, wizard menampilkan pemberitahuan jujur
   // 'Metode pembayaran belum diatur Owner' — bukan opsi generik 'Lainnya'.
-  assert.ok(text().includes('Metode pembayaran belum diatur Owner'), 'pemberitahuan metode belum diatur tidak ada')
+  assert.ok(text().includes('Metode pembayaran belum diatur panitia'), 'pemberitahuan metode belum diatur tidak ada')
   assert.equal(text().includes('REG_3'), false, 'kode paket hardcode tidak boleh ada di wizard')
   act(() => { r.unmount() })
   // M18: draft yang tersimpan selama test ini tidak boleh bocor ke test
@@ -8914,12 +8914,12 @@ test('buildRows PARTICIPANT_FRAME mengisi usia/domisili/biaya_daftar dari data p
   assert.ok(rows.length > 0)
   const row = rows.find((r) => r.title.includes('Cinta Aulia')) ?? rows[0]
   const reg = state.registrations.find((r) => r.id === row.registrationId)!
-  // Cinta Aulia: paket REG_3 (Rp 30.000) → "30rbu".
+  // Frame tetap 20rbu semua paket (keputusan user 2026-12-26).
   assert.equal(row.values.usia, `Usia : ${reg.ageDisplay}`)
   assert.equal(row.values.domisili, 'Domisili : Surabaya')
-  assert.equal(row.values.biaya_daftar, '30rbu')
+  assert.equal(row.values.biaya_daftar, '20rbu')
   const daffaRow = rows.find((r) => r.title.includes('Daffa Rizky'))!
-  assert.equal(daffaRow.values.biaya_daftar, '50rbu')
+  assert.equal(daffaRow.values.biaya_daftar, '20rbu')
 })
 
 test('preview Template mengisi usia/domisili/biaya_daftar (contoh wajar / data asli)', () => {
@@ -8935,7 +8935,7 @@ test('preview Template mengisi usia/domisili/biaya_daftar (contoh wajar / data a
   const picked = buildPreviewData(state.registrations, 3, 'Bebas', daffa.id, event3.packages)
   assert.equal(picked.data.usia, `Usia: ${daffa.ageDisplay}`)
   assert.equal(picked.data.domisili, 'Domisili: Yogyakarta')
-  assert.equal(picked.data.biaya_daftar, '50rbu')
+  assert.equal(picked.data.biaya_daftar, '20rbu')
 })
 
 test('anchorsFromInkBands menempatkan tinta teks baru tepat di pita tinta asli master peserta', () => {
@@ -8985,7 +8985,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v156'), 'CACHE sw.js belum naik ke v156')
+  assert.ok(sw.includes('laksha-tuah-v157'), 'CACHE sw.js belum naik ke v157')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9004,7 +9004,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v156')
+  assert.equal(APP_VERSION, 'v157')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11661,7 +11661,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v156'), 'CACHE sw.js belum naik ke v156')
+  assert.ok(sw.includes('laksha-tuah-v157'), 'CACHE sw.js belum naik ke v157')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12521,8 +12521,8 @@ test('rapikan: kode mati terhapus dan tidak ada import photopeaExport di src', (
   assert.equal(readSrc('src/lib/protoEngine/fonts.ts').includes('ensureProtoFonts'), false)
 })
 
-test('rapikan: grup menu Owner 21 menu tanpa menghapus menu', () => {
-  assert.equal(NAV.OWNER.length, 21)
+test('rapikan: grup menu Owner 23 menu tanpa menghapus menu (tambah Verifikasi+Pengiriman)', () => {
+  assert.equal(NAV.OWNER.length, 23)
   const layout = readSrc('src/components/Layout.tsx')
   for (const g of ['Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem']) {
     assert.ok(layout.includes(g), `grup Owner "${g}" tidak ada`)
@@ -12530,7 +12530,7 @@ test('rapikan: grup menu Owner 21 menu tanpa menghapus menu', () => {
   // Urutan persis tanpa grup terputus.
   assert.deepEqual(NAV.OWNER.map((n) => n.label), [
     'Dashboard', 'Wizard Setup',
-    'Manajemen Event', 'Paket Pendaftaran', 'Daftar Hadiah', 'Kupon & Voucher', 'Daftar Manual', 'Golden Ticket', 'Metode Pembayaran',
+    'Manajemen Event', 'Paket Pendaftaran', 'Daftar Hadiah', 'Kupon & Voucher', 'Verifikasi Pendaftar', 'Pengiriman Hadiah', 'Daftar Manual', 'Golden Ticket', 'Metode Pembayaran',
     'Pusat Teks', 'Konten Beranda', 'Pengumuman',
     'Template Designer', 'Kelola Font',
     'Panel Penjurian',
@@ -12556,7 +12556,7 @@ test('rapikan: Dashboard Owner tanpa checklist pra-peluncuran duplikat banner wi
 test('rapikan: Daftar satu kolom kupon di mode GAS (legacy hanya mode lokal)', () => {
   const src = readSrc('src/features/public/Daftar.tsx')
   assert.ok(src.includes('!gasEnabled &&'), 'kolom kupon legacy tidak digerbang mode lokal (!gasEnabled)')
-  assert.ok(src.includes('Kode kupon event (opsional)'), 'kolom kupon event hilang')
+  assert.ok(src.includes('Kode kupon potongan (opsional)'), 'kolom kupon potongan hilang')
 })
 
 test('rapikan: pengumuman banner Beranda tidak diulang di daftar tab Info', () => {
@@ -13358,9 +13358,9 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122609)
+  assert.equal(WEBAPP_REVISION, 2026122610)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
-  assert.ok(CHANGELOG[0].items.join(' ').includes('satu kartu untuk tiap peserta'))
+  assert.ok(CHANGELOG[0].items.join(' ').includes('thumbnail kecil'))
   const state = createSeedState()
   const ev = state.events[0]
   ev.texts = { caption_peserta: 'Caption aktif {nama} {nomor} {kategori}' }
@@ -13370,7 +13370,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.equal(vals.nomor_peserta, 'FREE')
   assert.equal(vals.kategori, 'Kategori: Baby')
   assert.equal(vals.usia, 'Kategori: Baby')
-  assert.equal(vals.biaya_daftar, 'FREE')
+  assert.equal(vals.biaya_daftar, '20rbu')
   // UNPAID tidak masuk omzet; Golden Rp0.
   const finState = createSeedState()
   const base = { id: 'base-uji', eventId: finState.events[0].id, childFullName: 'Anak Uji', birthDate: '', ageDisplay: '', category: 'BABY', domicile: '', instagramHandle: '', whatsappNumber: '', packageId: finState.events[0].packages[0]?.id ?? 1, intakeSource: 'SELF_SERVICE', isPostedToIg: false, createdAt: '2026-12-26T00:00:00.000Z', photos: [] }
@@ -13559,4 +13559,123 @@ test('detail paket promo + hadiah event + usia manual terbaca (screenshot HP 202
     assert.ok(ageHtml.includes(label), `kotak usia manual tidak memuat ${label}`)
   }
   assert.equal(ageHtml.includes('type="number"'), false, 'spinner type=number memotong angka di kotak sempit')
+})
+
+// --- Audit-fix 2026-12-26 (webapp v157) --------------------------------
+import { FRAME_FEE_LABEL } from '../src/lib/utils'
+import { base64ByteLength, thumbDimensions, THUMB_MAX_BYTES, THUMB_STEPS } from '../src/lib/frameThumb'
+import { spreadsheetIdOf, verifyBackupText } from '../src/lib/restoreBackup'
+import { readableDateHint } from '../src/components/LimaFiturStaff'
+
+test('audit v157: frame tetap 20rbu semua termasuk Golden', () => {
+  assert.equal(FRAME_FEE_LABEL, '20rbu')
+})
+
+test('audit v157: lencana paling dipilih hanya pembeli nyata, hemat hitung promo+offer, seri tanpa lencana', () => {
+  const pkgs = [
+    { id: 1, price: 20000, photoQuota: 1, usageCount: 0, isFeatured: true },
+    { id: 2, price: 30000, photoQuota: 3, usageCount: 5, isFeatured: false },
+    { id: 3, price: 50000, photoQuota: 6, usageCount: 5, isFeatured: false },
+  ] as never[]
+  assert.equal(mostChosenPackageId(pkgs as never, [], 5), null, 'seri pembeli = tanpa lencana')
+  assert.equal(mostChosenPackageId((pkgs as never[]).slice(0, 2) as never, [], 5), 2)
+  assert.equal(mostChosenPackageId([{ id: 9, price: 1, photoQuota: 1, usageCount: 0, isFeatured: true }] as never, [], 5), null, 'isFeatured saja bukan pembeli')
+  // Hemat: offer membuat paket 1 jadi 9000/1 foto vs 10000/foto paket lain
+  assert.equal(cheapestPackageId(pkgs as never, new Map([[1, 8000]])), 1)
+  assert.equal(cheapestPackageId([
+    { id: 1, price: 20000, photoQuota: 2 }, { id: 2, price: 30000, photoQuota: 3 },
+  ] as never), null, 'seri per foto = tanpa lencana')
+})
+
+test('audit v157: FAQ preset backend tampil, TEST/duplikat tidak', () => {
+  const preset = mapGasFaqItemToLocal({ id: 'f1', eventId: '', question: 'Preset?', answer: 'Ya', sortOrder: 1, isActive: true })
+  assert.equal(preset.eventId, undefined)
+  assert.equal(preset.isPreset, true)
+  const events = [{ id: 5, title: 'Event Ke-5' }, { id: 6, title: 'TEST dummy' }] as never[]
+  const items = [preset,
+    mapGasFaqItemToLocal({ id: 'f2', eventId: 6, question: 'Uji?', answer: 'x', sortOrder: 2, isActive: true }),
+    mapGasFaqItemToLocal({ id: 'f3', eventId: 5, question: 'Preset?', answer: 'Ya', sortOrder: 3, isActive: true }),
+  ]
+  const shown = publicFaqItemsForEvent(items, events as never, 5)
+  assert.equal(shown.length, 1)
+  assert.equal(shown[0].question, 'Preset?')
+})
+
+test('audit v157: galeri mapper membawa coverThumbPhotoId + fallback coverPhotoId', () => {
+  const reg = mapGasGalleryItemToLocal(
+    { id: 'r1', childFullName: 'A', category: 'BABY', coverThumbPhotoId: 'thumb1', coverPhotoId: 'cover1', coverFrameArchiveId: 'frame1', photos: [] },
+    new Map(), 5)
+  assert.equal(reg.coverThumbPhotoId, 'thumb1')
+  assert.equal(reg.coverPhotoId, 'cover1')
+  assert.equal(reg.coverFrameArchiveId, 'frame1')
+})
+
+test('audit v157: thumbnail frame lebar 480 dan batas <120KB', () => {
+  assert.deepEqual(thumbDimensions(1920, 2400), { width: 480, height: 600 })
+  assert.deepEqual(thumbDimensions(300, 400), { width: 300, height: 400 })
+  assert.equal(THUMB_STEPS[0].width, 480)
+  // base64 160000 karakter ~120000 byte
+  assert.ok(base64ByteLength('A'.repeat(170000)) > THUMB_MAX_BYTES)
+  assert.ok(base64ByteLength('A'.repeat(100000)) < THUMB_MAX_BYTES)
+})
+
+test('audit v157: refresh publik tanpa mengganggu isian/Daftar', () => {
+  const base = { hasSession: false, gasEnabled: true, visible: true, saveData: false, refreshing: false, pathname: '/public/beranda', editingField: false }
+  assert.equal(shouldAutoRefreshPublic(base), true)
+  assert.equal(shouldAutoRefreshPublic({ ...base, pathname: '/public/daftar' }), false)
+  assert.equal(shouldAutoRefreshPublic({ ...base, editingField: true }), false)
+  assert.equal(shouldAutoRefreshPublic({ ...base, hasSession: true }), false)
+  assert.equal(shouldAutoRefreshPublic({ ...base, visible: false }), false)
+  assert.equal(shouldAutoRefreshPublic({ ...base, saveData: true }), false)
+})
+
+test('audit v157: resume unggahan kunci draft+slot+isi, foto diganti kunci beda', () => {
+  clearUploadResumeCache()
+  seedUploadResumeCache('reg-1', 'photo-0', 'data:image/jpeg;base64,AAAA', 'srv-1')
+  assert.equal(uploadResumeCacheSize(), 1)
+  assert.notEqual(resumeCacheKey('reg-1', 'photo-0', 'data:image/jpeg;base64,BBBB'),
+    resumeCacheKey('reg-1', 'photo-0', 'data:image/jpeg;base64,AAAA'))
+  assert.notEqual(resumeCacheKey('reg-2', 'photo-0', 'data:image/jpeg;base64,AAAA'),
+    resumeCacheKey('reg-1', 'photo-0', 'data:image/jpeg;base64,AAAA'))
+  clearUploadResumeCache()
+})
+
+test('audit v157: verify restore menolak kosong/bukan cadangan, menerima snapshot', () => {
+  assert.equal(verifyBackupText('').summary.ok, false)
+  assert.equal(verifyBackupText('bukan json').summary.ok, false)
+  assert.equal(verifyBackupText('{"halo":1}').summary.ok, false)
+  const ok = verifyBackupText(JSON.stringify({
+    exportedAt: '2026-12-26T00:00:00.000Z', schemaVersion: 4,
+    state: { events: [{ id: 5 }], registrations: [{ id: 'a' }, { id: 'b' }], winners: [] },
+  }))
+  assert.equal(ok.summary.ok, true)
+  assert.equal(ok.summary.events, 1)
+  assert.equal(ok.summary.registrations, 2)
+  assert.equal(spreadsheetIdOf('https://docs.google.com/spreadsheets/d/AbC-123_xYz/edit#gid=0'), 'AbC-123_xYz')
+  assert.equal(spreadsheetIdOf('pendek'), '')
+})
+
+test('audit v157: identitas upgrade usia manual + FREE', () => {
+  const manual = { whatsappNumber: '081234567890', birthDate: '', ageYears: 1, ageMonths: 3 }
+  assert.equal(verifyUpgradeIdentity(manual as never, '081234567890', '', { manualAgeYears: 1, manualAgeMonths: 3 }).ok, true)
+  assert.equal(verifyUpgradeIdentity(manual as never, '081234567890', '', { manualAgeYears: 2, manualAgeMonths: 3 }).ok, false)
+  assert.equal(verifyUpgradeIdentity(manual as never, '081234567890', '').ok, false)
+  const free = { whatsappNumber: '081234567890', birthDate: '', entryType: 'GOLDEN', participantLabel: 'FREE' }
+  assert.equal(verifyUpgradeIdentity(free as never, '081234567890', '').ok, true)
+})
+
+test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 + OG CANDID', () => {
+  assert.ok(readableDateHint('2027-01-20T23:59').includes('Terbaca:'))
+  assert.ok(readableDateHint('2027-01-20T23:59').includes('2027'))
+  const ownerRoutes = (NAV.OWNER ?? []).map((n: { to: string }) => n.to)
+  assert.ok(ownerRoutes.includes('/owner/verifikasi'), 'menu Owner Verifikasi ada')
+  assert.ok(ownerRoutes.includes('/owner/pengiriman'), 'menu Owner Pengiriman ada')
+  const notFound = readFileSync('public/404.html', 'utf8')
+  assert.ok(notFound.includes('/public/daftar') || notFound.includes("'daftar'"))
+  assert.ok(notFound.includes('Mengalihkan'))
+  const index = readFileSync('index.html', 'utf8')
+  assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
+  const sw = readFileSync('public/sw.js', 'utf8')
+  assert.ok(sw.includes('laksha-tuah-v157'))
+  assert.equal(WEBAPP_REVISION, 2026122610)
 })

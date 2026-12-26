@@ -13,7 +13,7 @@ export const packageTrophyLabel = (t?: string) =>
 export const packageTrophyText = (p: EventPackage) =>
   p.trophyText?.trim() ? p.trophyText.trim() : packageTrophyLabel(p.trophyType)
 
-/** Paket Anti Zonk = paket berpiala dalam kelompok "Promo Anti Zonk" (diatur Owner). */
+/** Paket Anti Zonk = paket berpiala dalam kelompok "Promo Anti Zonk" (diatur panitia). */
 export const isAntiZonkPackage = (p: EventPackage) =>
   p.includesTrophy && p.groupLabel === 'Promo Anti Zonk'
 
@@ -40,7 +40,7 @@ export function packageBenefits(p: EventPackage, giveawayActive = false, igHandl
     `Semua foto diposting di Instagram ${igHandle.trim() || OFFICIAL_IG} dengan frame peserta resmi`,
     'E-sertifikat peserta dapat diunduh dari halaman Cek Status setelah foto peserta diposting panitia',
     'Berkesempatan memenangkan semua gelar juara utama dan hadiah uang tunai',
-    'Kupon apresiasi (Golden Ticket / Voucher) dari event sebelumnya bisa dipakai untuk paket ini bila kuponnya mencakup paket ini — nilai potongannya mengikuti ketentuan kupon',
+    'Kupon potongan dari event sebelumnya bisa dipakai untuk paket ini bila kuponnya mencakup paket ini — nilai potongannya mengikuti ketentuan kupon (berbeda dari Golden Ticket FREE paket 3 foto gratis)',
   )
   if (giveawayActive) list.push('Ikut undian Giveaway untuk peserta yang sudah terverifikasi')
   const trophy = packageTrophyText(p)
@@ -51,6 +51,12 @@ export function packageBenefits(p: EventPackage, giveawayActive = false, igHandl
   }
   if (/free ongkir/i.test(p.packageName) && !list.some((b) => /free ongkir/i.test(b))) {
     list.push('Gratis ongkos kirim piala untuk wilayah Pulau Jawa')
+  }
+  if (isAntiZonkPackage(p) && !list.some((b) => /luar pulau jawa/i.test(b))) {
+    // Aturan ongkir yang ada (legalContent): luar Jawa selisih ongkir
+    // dikonfirmasikan panitia lewat WhatsApp sebelum piala dikirim —
+    // tanpa nominal karangan.
+    list.push('Di luar Pulau Jawa: selisih ongkos kirim piala dikonfirmasikan panitia lewat WhatsApp sebelum piala dikirim')
   }
   return [...new Set(list)]
 }
@@ -88,10 +94,50 @@ export function groupPackages(pkgs: EventPackage[]): PackageGroup[] {
 
 /** Id paket aktif dengan harga per foto termurah (harga promo bila hidup)
  *  — lencana "Paling hemat per foto". */
-export function cheapestPackageId(pkgs: EventPackage[]): number | null {
+export function cheapestPackageId(
+  pkgs: EventPackage[],
+  /** Harga efektif tambahan per paket (mis. Special Offer hidup) —
+   *  lencana hemat menghitung promo paket DAN Special Offer. */
+  extraEffectivePrice?: Map<number, number>,
+): number | null {
   if (pkgs.length === 0) return null
-  const perPhoto = (p: EventPackage) => pricePerPhoto(p, packagePromoOf(p).effectivePrice)
-  return pkgs.reduce((best, p) => (perPhoto(p) < perPhoto(best) ? p : best), pkgs[0] as EventPackage).id
+  const perPhoto = (p: EventPackage) => {
+    const promo = packagePromoOf(p)
+    const base = promo.promoLive ? promo.effectivePrice : p.price
+    const extra = extraEffectivePrice?.get(p.id)
+    return pricePerPhoto(p, extra !== undefined && extra < base ? extra : base)
+  }
+  const ranked = pkgs.map((p) => ({ id: p.id, per: perPhoto(p) })).sort((a, b) => a.per - b.per)
+  // Seri termurah = tidak ada satu yang paling hemat.
+  if (ranked.length > 1 && ranked[0].per === ranked[1].per) return null
+  return ranked[0].id
+}
+
+/**
+ * Lencana "Paling dipilih" hanya dari pembeli NYATA: paket dengan
+ * pembeli terbanyak (>0) dan unik di puncak. Sumber: usageCount server
+ * (tamu publik tidak memuat daftar pendaftaran) dan/atau pendaftaran
+ * belum ditolak yang termuat — diambil yang lebih besar per paket.
+ * isFeatured (tanda manual Owner) TIDAK cukup.
+ */
+export function mostChosenPackageId(
+  pkgs: EventPackage[],
+  registrations: { eventId: number; packageId: number; status: string }[] = [],
+  eventId?: number,
+): number | null {
+  const sales = new Map<number, number>()
+  for (const r of registrations) {
+    if (r.status === 'REJECTED') continue
+    if (eventId !== undefined && r.eventId !== eventId) continue
+    sales.set(r.packageId, (sales.get(r.packageId) ?? 0) + 1)
+  }
+  const ranked = pkgs
+    .map((p) => ({ id: p.id, buyers: Math.max(p.usageCount ?? 0, sales.get(p.id) ?? 0) }))
+    .filter((x) => x.buyers > 0)
+    .sort((a, b) => b.buyers - a.buyers)
+  if (ranked.length === 0) return null
+  if (ranked.length > 1 && ranked[0].buyers === ranked[1].buyers) return null
+  return ranked[0].id
 }
 
 /**
@@ -123,7 +169,7 @@ export function PackageDetailModal({
   /** Kategori yang dibuka event aktif — untuk label kategori/slot hadiah
    *  yang sama seperti tab Hadiah. */
   enabledCategories?: readonly Category[]
-  /** Metode pembayaran aktif milik Owner (label digabung); kosong = belum diatur Owner. */
+  /** Metode pembayaran aktif panitia (label digabung); kosong = belum diatur panitia. */
   paymentSummary?: string
   selected?: boolean
   onSelect?: (p: EventPackage) => void
@@ -170,7 +216,7 @@ export function PackageDetailModal({
       label: 'Cara bayar',
       value: paymentSummary
         ? <span className="break-words">{paymentSummary}</span>
-        : 'Belum diatur Owner — hubungi panitia',
+        : 'Belum diatur panitia — hubungi panitia',
     },
   ]
   return (

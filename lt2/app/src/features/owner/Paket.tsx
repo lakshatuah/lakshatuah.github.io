@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Package, Pencil, Percent, Plus, Sparkles, Trash2, Trophy } from 'lucide-react'
 import { useStore, type PackageInput } from '../../store/store'
-import { PromoPaketPanel } from '../../components/LimaFiturStaff'
+import { PromoPaketPanel, readableDateHint } from '../../components/LimaFiturStaff'
 import { packagePromoOf } from '../../lib/limaFitur'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, PanelTabs, SectionTitle, Select, Textarea, Toggle, useToast, useTabDariUrl } from '../../components/ui'
 import { isAntiZonkPackage, packageTrophyText, pricePerPhoto } from '../../components/PackageDetail'
@@ -414,7 +414,7 @@ export function Paket() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Input label="Harga promo (Rp) *" type="number" min={0} step={1000} value={offerForm.promoPrice} onChange={(e) => setOfferForm({ ...offerForm, promoPrice: Number(e.target.value) })} hint={(() => { const pkg = packages.find((x) => x.id === offerForm.packageId); return pkg ? `Harga normal ${rupiah(pkg.price)} — hemat ${rupiah(Math.max(0, pkg.price - offerForm.promoPrice))}` : '' })()} />
-            <Input label="Berakhir pada *" type="datetime-local" value={offerForm.endsAtLocal} onChange={(e) => setOfferForm({ ...offerForm, endsAtLocal: e.target.value })} hint="Hitung mundur Beranda menuju waktu ini." />
+            <Input label="Berakhir pada *" type="datetime-local" value={offerForm.endsAtLocal} onChange={(e) => setOfferForm({ ...offerForm, endsAtLocal: e.target.value })} hint={offerForm.endsAtLocal ? `${readableDateHint(offerForm.endsAtLocal)} · Hitung mundur Beranda menuju waktu ini.` : "Hitung mundur Beranda menuju waktu ini."} />
           </div>
           <Input label="Batas jumlah klaim (opsional)" type="number" min={1} step={1} value={offerForm.claimLimit} onChange={(e) => setOfferForm({ ...offerForm, claimLimit: e.target.value })} placeholder="Kosong = tanpa batas jumlah" hint="Bila diisi, sisa klaim tampil di Beranda dan server menolak klaim melewati batas." />
           <Textarea label="Teks penarik singkat (opsional)" value={offerForm.blurb} onChange={(e) => setOfferForm({ ...offerForm, blurb: e.target.value })} placeholder="Contoh: Hanya akhir pekan ini — amankan harga hematnya sekarang!" className="min-h-[56px]" />

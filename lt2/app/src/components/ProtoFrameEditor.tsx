@@ -27,7 +27,7 @@ import {
 } from '../lib/designEdit'
 import { effectiveTemplate, type AssetRow } from '../lib/assetGenerator'
 import { frameInputFromRow } from '../lib/protoEngine/generateFrame'
-import { bytesToDataUrl, formatBiayaRibu, getEvent, padNumber } from '../lib/utils'
+import { bytesToDataUrl, FRAME_FEE_LABEL, getEvent, padNumber } from '../lib/utils'
 import { fetchPhotoDataUrlTimed, PHOTO_LOAD_TIMEOUT_MS } from '../lib/gasPhoto'
 import { BUILTIN_FONT_FILES, getCachedFonts, loadFontRegistry, registryFamilies, type FontEntry } from '../lib/fonts'
 import type { DesignEdit, EventTemplate, GeneratedDesign, PhotoFit, Registration } from '../types'
@@ -380,8 +380,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
         // Input dari baris bersama (frameInputFromRow) — token editor
         // sama persis dengan generate: nomor/kategori/eventLabel/tema/
         // hadiah/biaya/usia/domisili dari data asli.
-        const editPkg = event?.packages.find((p) => p.id === reg?.packageId)
-        const editFee = editPkg?.price ?? reg?.finalAmount ?? reg?.originalAmount ?? 0
+        // Biaya frame tetap 20rbu semua paket (FRAME_FEE_LABEL).
         const row: AssetRow = {
           key: design.variant ?? design.id,
           registrationId: reg?.id,
@@ -395,7 +394,7 @@ export function ProtoFrameEditor({ design, onClose, onSaved }: ProtoFrameEditorP
             tema_event: event?.theme ?? '',
             usia: reg?.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
             domisili: reg?.domicile ? `Domisili : ${reg.domicile}` : '',
-            biaya_daftar: formatBiayaRibu(editFee),
+            biaya_daftar: FRAME_FEE_LABEL,
           },
           photos: [url],
           photoFit: initialEdit.photoFit,

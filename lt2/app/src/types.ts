@@ -493,6 +493,12 @@ export interface Registration {
    *  (listGallery/bootstrap; konten lewat getPhoto). Kosong = belum ada
    *  frame terarsip, sampul memakai foto pertama. */
   coverFrameArchiveId?: string
+  /** Thumbnail kecil sampul frame untuk kartu Galeri (listGallery
+   *  coverThumbPhotoId; JPEG ~480px). Kosong = fallback coverPhotoId,
+   *  lalu arsip frame penuh, lalu foto pertama. */
+  coverThumbPhotoId?: string
+  /** Foto sampul penuh cadangan Galeri (listGallery coverPhotoId). */
+  coverPhotoId?: string
   /** Server: e-sertifikat peserta sudah tersedia untuk diunduh tamu. */
   certificateReady?: boolean
   /** Resi piala Anti Zonk dari server (bukan catatan lokal perangkat). */
@@ -638,6 +644,8 @@ export interface Coupon {
   /* LT2 (opsional): waktu klaim dikunci (ISO) — klaim basi >48 jam
      dilepas oleh releaseStaleCouponClaims. */
   lockedAt?: string | null
+  /** Pendaftaran yang mengunci kupon (menunggu verifikasi). */
+  lockedByRegistrationId?: string | null
 }
 
 export type AnnouncementKind = 'INFO' | 'CLOSING' | 'WINNER' | 'URGENT'
@@ -692,8 +700,11 @@ export interface FaqItem {
   answer: string
   sortOrder: number
   isActive: boolean
-  /* LT2 (opsional): id event pemilik. */
+  /* LT2 (opsional): id event pemilik. Kosong = preset/global backend,
+   * tampil di semua event (bukan event 0). */
   eventId?: number
+  /** FAQ preset dari backend: tampil di Beranda semua event. */
+  isPreset?: boolean
 }
 
 export type TestimonialStatus = 'PENDING' | 'APPROVED' | 'HIDDEN'
@@ -1066,7 +1077,7 @@ export interface PaymentMethod {
   active: boolean
 }
 
-export type EventCouponKind = 'Golden Ticket' | 'Voucher'
+export type EventCouponKind = 'Golden Ticket' | 'Voucher' | 'Kupon gratis penuh' | 'Kupon potongan'
 export type EventCouponStatus = 'ACTIVE' | 'LOCKED' | 'REDEEMED' | 'EXPIRED'
 
 /** Kupon umum per event — bedakan dari `Coupon` live (GT/VO terbitan pemenang). */

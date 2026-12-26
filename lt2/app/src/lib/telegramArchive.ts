@@ -9,6 +9,7 @@
 import { gas, isGasEnabled, GAS_UPLOAD_TIMEOUT_MS } from './gas'
 import { resolveArtwork } from './assetStore'
 import type { GeneratedDesign } from '../types'
+import { makeFrameThumbBase64 } from './frameThumb'
 
 export type ArchiveKind = 'GENERATED' | 'FINANCE' | 'MASTER' | 'SHIPPING' | 'AUDIT'
 export type ArchiveStatus = 'SENT' | 'FAILED' | 'SKIPPED' | 'PENDING'
@@ -85,6 +86,10 @@ export interface ArchiveFileInput {
   subject: string
   mimeType: string
   base64: string
+  /** Thumbnail JPEG sampul frame (lebar ~480, <120KB) untuk Galeri —
+   *  hanya arsip frame peserta; server menyimpannya sebagai
+   *  coverThumbPhotoId. */
+  thumbBase64?: string
 }
 
 export interface ArchiveFileResult {
@@ -190,6 +195,10 @@ export const archiveGeneratedDesign = async (
       return res
     }
     const blob = await (await fetch(dataUrl)).blob()
+    // Frame peserta: buat + kirim thumbnail kecil sampul Galeri.
+    const thumb = design.templateType === 'PARTICIPANT_FRAME'
+      ? await makeFrameThumbBase64(dataUrl)
+      : undefined
     const fileName = `${design.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') || 'hasil-generate'}.png`
     const res = await archiveTelegramFile({
       kind: 'GENERATED',
@@ -200,6 +209,7 @@ export const archiveGeneratedDesign = async (
       subject,
       mimeType: 'image/png',
       base64: await blobToBase64(blob),
+      ...(thumb ? { thumbBase64: thumb.thumbBase64 } : {}),
     })
     writeLocalArchiveMark(design.id, { status: res.status, at: new Date().toISOString(), message: res.message })
     return res

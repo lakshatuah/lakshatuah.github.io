@@ -24,6 +24,8 @@ interface GalleryParticipant {
   category: Registration['category']
   createdAt: string
   coverFrameArchiveId: string
+  coverThumbPhotoId: string
+  coverPhotoId: string
   photos: { id: string; photoIndex: number; url: string }[]
 }
 
@@ -97,8 +99,8 @@ export function Galeri() {
     setLbImages(null)
     setLightboxIdx(0)
     const label = participant.participantLabel || padNumber(participant.participantNumber ?? 0)
-    if (participant.photos.length === 0 && participant.coverFrameArchiveId) {
-      const url = await fetchPhotoDataUrl(participant.coverFrameArchiveId)
+    if (participant.photos.length === 0 && (participant.coverFrameArchiveId || participant.coverPhotoId || participant.coverThumbPhotoId)) {
+      const url = await fetchPhotoDataUrl(participant.coverFrameArchiveId || participant.coverPhotoId || participant.coverThumbPhotoId)
       if (url) setLbImages([{ src: url, alt: participant.childFullName, caption: `${participant.childFullName} · Peserta ${label}` }])
       return
     }
@@ -119,6 +121,8 @@ export function Galeri() {
         category: r.category,
         createdAt: r.createdAt ?? '',
         coverFrameArchiveId: r.coverFrameArchiveId ?? '',
+        coverThumbPhotoId: r.coverThumbPhotoId ?? '',
+        coverPhotoId: r.coverPhotoId ?? '',
         photos: [...r.photos].sort((x, y) => x.photoIndex - y.photoIndex).map((p) => ({ id: p.id, photoIndex: p.photoIndex, url: p.rawPhotoUrl })),
       }))
       .sort(newestFirst)
@@ -210,13 +214,19 @@ export function Galeri() {
                 <button
                   key={participant.id}
                   type="button"
-                  disabled={participant.photos.length === 0 && !participant.coverFrameArchiveId && !localFrameUrl}
+                  disabled={participant.photos.length === 0 && !participant.coverFrameArchiveId && !participant.coverThumbPhotoId && !participant.coverPhotoId && !localFrameUrl}
                   onClick={() => void openParticipant(participant)}
                   aria-label={`Lihat foto ${participant.childFullName} peserta ${label}`}
                   className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-left transition-colors duration-200 hover:border-brand-200 disabled:cursor-default"
                 >
                   <span className="block aspect-square overflow-hidden bg-[var(--surface-alt)]">
-                    {participant.coverFrameArchiveId ? (
+                    {participant.coverThumbPhotoId ? (
+                      // Thumbnail kecil sampul frame (~480px) — kartu tetap
+                      // tampil, unduhan jauh lebih ringan dari frame penuh.
+                      <PhotoImg photoId={participant.coverThumbPhotoId} alt={participant.childFullName} className="h-full w-full object-contain" />
+                    ) : participant.coverPhotoId ? (
+                      <PhotoImg photoId={participant.coverPhotoId} alt={participant.childFullName} className="h-full w-full object-contain" />
+                    ) : participant.coverFrameArchiveId ? (
                       <PhotoImg photoId={participant.coverFrameArchiveId} alt={participant.childFullName} className="h-full w-full object-contain" />
                     ) : localFrameUrl ? (
                       <img src={localFrameUrl} alt={participant.childFullName} className="h-full w-full object-contain" />

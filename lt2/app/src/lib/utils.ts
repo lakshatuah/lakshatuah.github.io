@@ -8,6 +8,12 @@ export const rupiah = (value: number) =>
 /** Biaya pendaftaran seperti tertulis di master PSD ("20rbu", "185rbu"):
  *  harga paket dibulatkan ke ribuan ditulis singkat; bila bukan kelipatan
  *  seribu, pakai format rupiah penuh. Kosong bila tidak ada harga. */
+/** Biaya tertulis di frame peserta: TETAP 20rbu untuk semua paket
+ *  (keputusan user 2026-12-26) — bukan harga paket yang dibeli, bukan
+ *  harga promo. Golden Ticket juga 20rbu sesuai keputusan Owner. Satu sumber untuk generate
+ *  Admin, Bagikan Cek Status, dan pratinjau editor. */
+export const FRAME_FEE_LABEL = '20rbu'
+
 export const formatBiayaRibu = (value: number): string => {
   const amount = Math.round(value)
   if (!amount || amount <= 0) return ''

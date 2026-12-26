@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "id.web.lakshatuah.app",
+      "sha256_cert_fingerprints": [
+        "22:48:69:B3:8F:4E:4C:E6:AF:CB:26:3F:67:E3:C7:E2:AF:11:E9:6B:4B:BE:2A:3A:B8:3E:05:D2:37:88:7C:FB"
+      ]
+    }
+  }
+]

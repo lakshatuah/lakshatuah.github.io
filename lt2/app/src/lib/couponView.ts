@@ -51,6 +51,7 @@ export function eventCouponToCouponView(ec: EventCoupon, events: AppState['event
     isDisabled: ec.status === 'EXPIRED',
     displayStatus,
     lockedAt: ec.lockedAt ?? undefined,
+    lockedByRegistrationId: ec.lockedByRegistrationId ?? undefined,
   }
 }
 

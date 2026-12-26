@@ -4,7 +4,7 @@ import { useStore } from '../store/store'
 import { isGasEnabled } from '../lib/gas'
 import {
   advanceAttentionWatch, attentionByRoute, computeAttention, initialAttentionWatchState,
-  shouldAutoRefreshStaff, unseenAnnouncements, STAFF_AUTO_REFRESH_MS,
+  shouldAutoRefreshPublic, shouldAutoRefreshStaff, unseenAnnouncements, PUBLIC_AUTO_REFRESH_MS, STAFF_AUTO_REFRESH_MS,
   type AttentionItem, type AttentionWatchState,
 } from '../lib/attention'
 import { computeSetupStatus, defaultSetupProgress } from '../lib/setupWizard'
@@ -166,3 +166,56 @@ export function AttentionWatcher() {
 }
 
 export { attentionByRoute }
+
+/**
+ * Penyegaran publik berkala + saat fokus kembali (audit 2026-12-26):
+ * pengunjung tanpa sesi mendapat data segar (event/promo/galeri/
+ * pengumuman) tiap 90 detik dan saat tab kembali terlihat/fokus bila
+ * sudah lewat interval — tanpa mengganggu isian: halaman Daftar dan
+ * kolom yang sedang diketik tidak pernah ditukar datanya di tengah
+ * jalan (shouldAutoRefreshPublic). Kegagalan diam-diam, data lama tetap.
+ */
+export function PublicRefreshWatcher() {
+  const { session, gasRefreshing, gasRefresh } = useStore()
+  const location = useLocation()
+  const lastRefreshRef = useRef(Date.now())
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
+
+  useEffect(() => {
+    if (session) return
+    const tick = () => {
+      const active = document.activeElement as HTMLElement | null
+      const editingField = !!active && (
+        active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+        || active.tagName === 'SELECT' || active.isContentEditable
+      )
+      const ok = shouldAutoRefreshPublic({
+        hasSession: false,
+        gasEnabled: isGasEnabled(),
+        visible: document.visibilityState === 'visible',
+        saveData: Boolean((navigator as { connection?: { saveData?: boolean } }).connection?.saveData),
+        refreshing: gasRefreshing,
+        pathname: pathnameRef.current,
+        editingField,
+      })
+      if (!ok) return
+      lastRefreshRef.current = Date.now()
+      void gasRefresh()
+    }
+    const timer = setInterval(tick, PUBLIC_AUTO_REFRESH_MS)
+    const onReturn = () => {
+      if (document.visibilityState === 'visible'
+        && Date.now() - lastRefreshRef.current >= PUBLIC_AUTO_REFRESH_MS) tick()
+    }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('focus', onReturn)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('focus', onReturn)
+    }
+  }, [session, gasRefreshing, gasRefresh])
+
+  return null
+}
