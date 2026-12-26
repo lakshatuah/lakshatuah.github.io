@@ -217,6 +217,9 @@ export function Kupon() {
                     {/* OM-32: info kunci (sejak kapan) untuk kupon LOCKED. */}
                     {c.displayStatus === 'LOCKED' && c.lockedAt ? ` · Dikunci sejak ${formatDate(c.lockedAt)}` : ''}
                   </p>
+                  {c.kind === 'LEGACY' && (
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">Kupon undian/penjurian: hanya bisa dinonaktifkan, tidak diedit/dihapus.</p>
+                  )}
                 </div>
                 </div>
                 <div className="flex items-center justify-end gap-1.5 border-t border-[var(--line)] pt-2 sm:shrink-0 sm:border-t-0 sm:pt-0">
@@ -232,20 +235,20 @@ export function Kupon() {
                     </button>
                   )}
                   {c.kind !== 'LEGACY' && (
-                    <button onClick={() => openEdit(c)} disabled={c.displayStatus === 'LOCKED' || c.displayStatus === 'REDEEMED' || (c.usedCount ?? 0) > 0} title={c.displayStatus === 'REDEEMED' || (c.usedCount ?? 0) > 0 ? 'Kupon sudah pernah dipakai dan tidak bisa diubah' : undefined} aria-label={`Edit kupon ${c.couponCode}`} className="app-press flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] text-slate-500 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-40">
+                    <button onClick={() => openEdit(c)} disabled={c.displayStatus === 'LOCKED'} title={c.displayStatus === 'LOCKED' ? 'Kupon sedang diklaim pendaftar — lepas kunci dulu untuk mengedit' : 'Edit kupon (perubahan berlaku untuk pemakaian berikutnya)'} aria-label={`Edit kupon ${c.couponCode}`} className="app-press flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] text-slate-500 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-40">
                       <Pencil size={14} />
                     </button>
                   )}
                   <button
                     onClick={() => void toggleDisabled(c)}
-                    disabled={busyId === c.id || c.displayStatus === 'LOCKED' || c.displayStatus === 'REDEEMED'}
+                    disabled={busyId === c.id || c.displayStatus === 'LOCKED'}
                     aria-label={`${c.isDisabled ? 'Aktifkan' : 'Nonaktifkan'} kupon ${c.couponCode}`}
                     className={`app-press flex h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition ${c.isDisabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-[var(--line)] text-slate-500 hover:border-rose-200 hover:text-rose-600'}`}
                   >
                     <Power size={13} /> {c.isDisabled ? 'Aktifkan' : 'Nonaktifkan'}
                   </button>
                   {c.kind !== 'LEGACY' && (
-                    <button onClick={() => setDeleteTarget(c)} disabled={c.displayStatus === 'REDEEMED' || (c.usedCount ?? 0) > 0} title={c.displayStatus === 'REDEEMED' || (c.usedCount ?? 0) > 0 ? 'Kupon sudah pernah dipakai dan tidak bisa dihapus — nonaktifkan saja' : undefined} aria-label={`Hapus kupon ${c.couponCode}`} className="app-press flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] text-slate-400 transition hover:border-rose-200 hover:text-rose-600 disabled:opacity-40">
+                    <button onClick={() => setDeleteTarget(c)} title="Hapus kupon" aria-label={`Hapus kupon ${c.couponCode}`} className="app-press flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--line)] text-slate-400 transition hover:border-rose-200 hover:text-rose-600 disabled:opacity-40">
                       <Trash2 size={14} />
                     </button>
                   )}
@@ -320,7 +323,7 @@ export function Kupon() {
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         title={`Hapus kupon ${deleteTarget?.couponCode ?? ''}?`}
-        message="Kupon yang sudah pernah diklaim/dipakai tidak dapat dihapus permanen — nonaktifkan saja agar riwayat tetap utuh."
+        message="Kupon ini akan dihapus permanen dan kodenya tidak bisa dipakai lagi. Peserta yang sudah daftar memakai kupon ini tidak berubah potongannya."
         confirmLabel="Ya, hapus"
         danger
         onConfirm={async () => {
