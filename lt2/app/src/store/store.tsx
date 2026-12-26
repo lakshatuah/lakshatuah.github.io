@@ -4460,11 +4460,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Kupon retensi legacy tidak bisa diubah lewat jalur kelolaan ini.
         return { ok: false, message: 'Kupon tidak ditemukan atau tidak bisa diubah dari sini.' }
       }
-      // OM-31: kupon yang sedang diklaim (LOCKED), sudah ditebus
-      // (REDEEMED), atau sudah pernah dipakai tidak bisa diubah — riwayat
-      // pemakaian (siapa memakai apa, diskon berapa) harus tetap utuh.
-      if (existing && (existing.status === 'LOCKED' || existing.status === 'REDEEMED' || (existing.usedCount ?? 0) > 0)) {
-        return { ok: false, message: 'Kupon sudah pernah diklaim/dipakai dan tidak bisa diubah.' }
+      // 2026-12-26: kupon buatan Owner yang sudah pernah dipakai tetap
+      // bisa diedit (berlaku ke depan; snapshot transaksi lama utuh).
+      // Hanya yang sedang diklaim (LOCKED) yang menunggu.
+      if (existing && existing.status === 'LOCKED') {
+        return { ok: false, message: 'Kupon sedang diklaim pendaftar — lepas kunci dulu untuk mengedit.' }
       }
       const eventId = existing?.eventId ?? input.eventId ?? state.activeEventId
         ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[state.events.length - 1]?.id
@@ -4524,12 +4524,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const eventCoupon = (state.eventCoupons ?? []).find((c) => c.id === id)
       if (eventCoupon) {
         if (eventCoupon.status === 'LOCKED') return { ok: false, message: 'Kupon sedang diklaim pendaftar dan tidak bisa dihapus.' }
-        // OM-31: kupon yang sudah ditebus / pernah dipakai tidak bisa
-        // dihapus — riwayat pemakaian harus tetap utuh. (Server deleteRow
-        // tidak punya penjaga Coupons; penjaga ini di klien.)
-        if (eventCoupon.status === 'REDEEMED' || (eventCoupon.usedCount ?? 0) > 0) {
-          return { ok: false, message: 'Kupon sudah pernah dipakai dan tidak bisa dihapus. Nonaktifkan saja.' }
-        }
         if (isGasEnabled()) {
           try {
             await gas('deleteRow', { table: 'Coupons', id }, { withSession: true })
