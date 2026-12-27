@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122707
+export const WEBAPP_REVISION = 2026122708
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-crash-generate-ulang-paksa-v165",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Crash Generate ulang paksa aplikasi 2.8.26 dibetulkan",
+    "items": [
+      "Aplikasi Android 2.8.26 membetulkan crash Generate ulang paksa: progress strip arsip tidak lagi membaca hitungan kosong saat antrean selesai.",
+      "Diagnostik crash aplikasi dipasang sejak aplikasi mulai dengan jejak tahap terakhir per foto, render, PSD, dan arsip yang selalu bisa disalin. Memori generate jauh lebih ringan untuk HP RAM 4 GB seperti OPPO A17 dan Oppo F9.",
+      "Webapp hanya menaikkan versi cache dan catatan perubahan ini supaya sinkron; data dan alur pendaftaran tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-anti-force-close-v164",
     "date": "2026-12-27",
