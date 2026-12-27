@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122706
+export const WEBAPP_REVISION = 2026122707
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-anti-force-close-v164",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Anti force close: generate dan unduh arsip lebih ringan di HP kecil",
+    "items": [
+      "Aplikasi Android 2.8.25 diperbaiki supaya tidak force close saat generate dan saat koneksi bermasalah; cache dan kerja paralelnya dibatasi, dan bila aplikasi sempat tertutup, catatan crash-nya bisa disalin untuk dilaporkan.",
+      "Webapp ikut dibatasi: thumbnail frame dari server diunduh maksimal 2 bersamaan, PNG frame penuh satu per satu, dan konversi berkas ZIP/bagikan juga satu per satu, supaya memori browser tidak ditekan banyak PNG besar sekaligus — batas konservatif ini dirancang aman untuk HP RAM 4 GB seperti Oppo F9 (Android 10) dan OPPO A17.",
+      "Bila unduh frame gagal, statusnya berbahasa manusia (termasuk bila memori HP penuh) dan bisa dicoba lagi, bukan pesan teknis. Data dan alur pendaftaran tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-frame-rapi-voucher-tumpuk-v163",
     "date": "2026-12-27",

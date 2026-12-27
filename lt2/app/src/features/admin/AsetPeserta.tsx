@@ -26,7 +26,7 @@ import {
 } from '../../lib/participantFolders'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
 import {
-  enqueueParticipantDesignUploads, onGeneratedSyncChanged, participantSyncStatus, photoSyncStatus,
+  enqueueParticipantDesignUploads, GENERATED_PNG_CONCURRENCY, mapWithConcurrency, onGeneratedSyncChanged, participantSyncStatus, photoSyncStatus,
   prefetchEventFrameThumbs, readGeneratedServerMarks, readGeneratedUploadQueue, resolveCachedFrameThumb, retryGeneratedUploads,
   serverAssetReady, syncParticipantGeneratedAssets,
   type ParticipantPhotoSyncPlan, type ParticipantSyncProgress, type ServerGeneratedAsset,
@@ -169,7 +169,7 @@ export function AsetPeserta() {
   const pageFolders = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   // Prefetch thumbnail semua peserta saat daftar Aset dibuka (bulk
-  // eventId, antrean latar maks 3 di generatedArchive): hitungan
+  // eventId, antrean latar maks 2 di generatedArchive): hitungan
   // Ber-frame server langsung benar dan folder yang dibuka sesudahnya
   // langsung menampilkan thumbnail frame dari cache.
   const approvedSignature = approved.map((r) => r.id).join(',')
@@ -536,7 +536,8 @@ export function AsetPeserta() {
         return
       }
       const caption = event ? buildParticipantCaption(reg, event) : ''
-      const shareFiles = await Promise.all(files.map(async (f) => new File([await dataUrlToBlob(f.dataUrl)], f.name, { type: f.name.endsWith('.png') ? 'image/png' : 'image/jpeg' })))
+      // Satu per satu (PNG penuh, anti force close v164), bukan Promise.all.
+      const shareFiles = await mapWithConcurrency(files, GENERATED_PNG_CONCURRENCY, async (f) => new File([await dataUrlToBlob(f.dataUrl)], f.name, { type: f.name.endsWith('.png') ? 'image/png' : 'image/jpeg' }))
       const nav = navigator as Navigator & {
         canShare?: (data: { files?: File[] }) => boolean
         share?: (data: { files?: File[]; text?: string; title?: string }) => Promise<void>

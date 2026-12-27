@@ -19,9 +19,9 @@
  *
  * Alur folder peserta (sinkron instan v162): buka folder →
  * listGeneratedAssets → thumbnail FRAME_THUMB diunduh dulu paralel
- * maks 3 (cache persisten IndexedDB artwork + peta localStorage per
+ * maks 2 (cache persisten IndexedDB artwork + peta localStorage per
  * registration:photo:archiveId) supaya grid langsung menampilkan
- * frame server, lalu PNG penuh paralel maks 3 menyusul dengan
+ * frame server, lalu PNG penuh satu per satu (maks 1) menyusul dengan
  * callback progres; frame server yang belum ada lokal (atau lebih
  * baru dari lokal) disimpan ke penyimpanan hasil lokal yang ada
  * (IndexedDB artwork + meta) dan langsung tampil TANPA generate
@@ -546,8 +546,12 @@ export const mapWithConcurrency = async <T, R>(
   return results
 }
 
-/** Batas unduh bersamaan thumbnail + PNG penuh (HP kecil, GAS lambat). */
-export const GENERATED_DOWNLOAD_CONCURRENCY = 3
+/** Batas unduh bersamaan thumbnail (ringan) — HP kecil, GAS lambat. */
+export const GENERATED_THUMB_CONCURRENCY = 2
+/** PNG penuh base64 besar: satu per satu supaya memori browser HP
+ *  tidak ditekan beberapa PNG + salinan blob/data URL bersamaan
+ *  (anti force close v164). */
+export const GENERATED_PNG_CONCURRENCY = 1
 
 const THUMB_CACHE_KEY = 'laksha-frame-thumb-cache-v1'
 
@@ -635,13 +639,13 @@ export const downloadServerGeneratedAsset = async (
 }
 
 
-// Unduh thumbnail: dedupe per kunci cache + semaphore global maks 3,
+// Unduh thumbnail: dedupe per kunci cache + semaphore global maks 2,
 // dipakai sinkron folder dan prefetch daftar Aset bersama-sama.
 const thumbInflight = new Map<string, Promise<boolean>>()
 let thumbActive = 0
 const thumbWaiters: Array<() => void> = []
 const acquireThumbSlot = (): Promise<void> => {
-  if (thumbActive < GENERATED_DOWNLOAD_CONCURRENCY) { thumbActive++; return Promise.resolve() }
+  if (thumbActive < GENERATED_THUMB_CONCURRENCY) { thumbActive++; return Promise.resolve() }
   return new Promise((resolve) => thumbWaiters.push(resolve))
 }
 const releaseThumbSlot = (): void => {
@@ -698,7 +702,7 @@ const prefetchInflight = new Map<number, Promise<EventThumbPrefetchResult>>()
  * Prefetch thumbnail frame semua peserta event saat daftar Aset
  * dibuka: satu panggilan bulk listGeneratedAssets {eventId}, lalu
  * thumbnail FRAME_THUMB terbaru per peserta+foto yang belum ada di
- * cache diunduh antrean latar maks 3. `onItems` dipanggil segera
+ * cache diunduh antrean latar maks 2. `onItems` dipanggil segera
  * sesudah daftar bulk tiba (hitungan Ber-frame server + label grid
  * langsung benar sebelum thumbnail selesai). Dedupe panggilan
  * bersamaan per event; gagal = items kosong, tidak melempar.
@@ -734,7 +738,7 @@ export const prefetchEventFrameThumbs = (
       if (!prev || assetTime(item) > assetTime(prev.item)) latestThumb.set(key, { registrationId, item })
     }
     let downloaded = 0
-    await mapWithConcurrency([...latestThumb.values()], GENERATED_DOWNLOAD_CONCURRENCY, async ({ registrationId, item }) => {
+    await mapWithConcurrency([...latestThumb.values()], GENERATED_THUMB_CONCURRENCY, async ({ registrationId, item }) => {
       const wasCached = !!cachedFrameThumbArtworkKey(registrationId, item.photoId, item.archiveId)
       if (await ensureFrameThumbCached(registrationId, item)) {
         if (!wasCached) downloaded++
@@ -765,10 +769,11 @@ const syncInflight = new Map<string, Promise<ParticipantSyncResult>>()
 
 /**
  * Sinkron folder peserta saat dibuka (instan v162): thumbnail
- * FRAME_THUMB server diunduh dulu paralel maks 3 ke cache persisten
+ * FRAME_THUMB server diunduh dulu paralel maks 2 ke cache persisten
  * (grid langsung menampilkan frame server, bukan "Frame belum
  * dibuat"), lalu PNG penuh yang belum ada lokal / lebih baru
- * diunduh paralel maks 3 menyusul dengan callback progres dan
+ * diunduh satu per satu (maks 1, anti force close v164) menyusul
+ * dengan callback progres dan
  * disimpan ke IndexedDB artwork + meta (saveDesign per foto selesai
  * supaya langsung tampil TANPA generate ulang). Hasil lokal yang
  * belum ada di server diantrekan unggah latar belakang. Panggilan
@@ -795,17 +800,17 @@ export const syncParticipantGeneratedAssets = (
     // lokal (atau akan diganti versi server) — grid instan.
     const thumbPlans = plans.filter((plan) => plan.serverThumb && (plan.downloadFrame || !plan.localDesign?.pngKey))
     let thumbDone = 0
-    await mapWithConcurrency(thumbPlans, GENERATED_DOWNLOAD_CONCURRENCY, async (plan) => {
+    await mapWithConcurrency(thumbPlans, GENERATED_THUMB_CONCURRENCY, async (plan) => {
       await ensureFrameThumbCached(registration.id, plan.serverThumb!)
       thumbDone++
       onProgress?.({ phase: 'thumb', done: thumbDone, total: thumbPlans.length, index: plan.index })
     })
 
-    // 2) PNG penuh menyusul paralel maks 3; tiap selesai langsung
+    // 2) PNG penuh menyusul satu per satu (maks 1); tiap selesai langsung
     // disimpan + ditampilkan, progres dilaporkan per foto.
     const framePlans = plans.filter((plan) => plan.downloadFrame && plan.serverFrame)
     let frameDone = 0
-    await mapWithConcurrency(framePlans, GENERATED_DOWNLOAD_CONCURRENCY, async (plan) => {
+    await mapWithConcurrency(framePlans, GENERATED_PNG_CONCURRENCY, async (plan) => {
       try {
         const { bytes } = await downloadServerGeneratedAsset(plan.serverFrame!)
         const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' })
@@ -845,7 +850,12 @@ export const syncParticipantGeneratedAssets = (
         plan.downloadFrame = false
         plan.uploadFrame = false
       } catch (e) {
-        downloadErrors.push(`Foto ${plan.index}: ${e instanceof Error ? e.message : 'gagal mengunduh dari server'}`)
+        // Status manusia: kegagalan memori/kuota jangan tampil teknis.
+        const raw = e instanceof Error ? e.message : ''
+        const friendly = /memory|quota|allocation|out of/i.test(raw)
+          ? 'memori HP penuh saat mengunduh frame, coba lagi sebentar lagi'
+          : raw || 'gagal mengunduh dari server, coba lagi'
+        downloadErrors.push(`Foto ${plan.index}: ${friendly}`)
       } finally {
         frameDone++
         onProgress?.({ phase: 'frame', done: frameDone, total: framePlans.length, index: plan.index })

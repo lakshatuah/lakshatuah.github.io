@@ -7,6 +7,7 @@ import { cleanupOrphanArtwork, resolveArtwork } from '../../lib/assetStore'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { FabricDesignEditor } from '../../components/FabricDesignEditor'
 import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
+import { mapWithConcurrency, GENERATED_PNG_CONCURRENCY } from '../../lib/generatedArchive'
 import { buildRowsDetailed, downloadAllZip, downloadTypeZip, effectiveTemplate, generateType, templateHasMaster, TEMPLATE_LABELS } from '../../lib/assetGenerator'
 import { designForTemplate, designLabelForTemplate } from '../../assets/masterPsd'
 import { getEvent } from '../../lib/utils'
@@ -28,7 +29,9 @@ const blobToDataUrl = (blob: Blob): Promise<string> => new Promise((resolve, rej
   reader.readAsDataURL(blob)
 })
 type ZipEntry = { name: string; blob: Blob }
-const toZipFiles = async (entries: ZipEntry[]) => Promise.all(entries.map(async (e) => ({ name: e.name, dataUrl: await blobToDataUrl(e.blob) })))
+// Konversi blob→base64 satu per satu (PNG penuh, anti force close v164):
+// Promise.all semua berkas menduplikasi memori PNG bersamaan di HP kecil.
+const toZipFiles = async (entries: ZipEntry[]) => mapWithConcurrency(entries, GENERATED_PNG_CONCURRENCY, async (e) => ({ name: e.name, dataUrl: await blobToDataUrl(e.blob) }))
 
 export function AsetSemua() {
   const { state, setActiveEvent, saveGeneratedDesign, removeGeneratedDesign } = useStore()
@@ -93,7 +96,7 @@ export function AsetSemua() {
       const { files, failed, warnings } = await generateType(template, rows, saveGeneratedDesign, (d, t, title) => {
         setDone(d); setTotal(t); setLabel(`${TEMPLATE_LABELS[type]} · ${title}`)
       }, { actor: state.currentUser?.name ?? state.currentUser?.email ?? 'staf', event: event ?? null, prizes: state.prizes.filter((p) => p.eventId === eventId) })
-      const zipEntries = await Promise.all(files.map(async (f) => ({ name: f.name, blob: await dataUrlToBlob(f.dataUrl) })))
+      const zipEntries = await mapWithConcurrency(files, GENERATED_PNG_CONCURRENCY, async (f) => ({ name: f.name, blob: await dataUrlToBlob(f.dataUrl) }))
       setZips((prev) => ({ ...prev, [type]: zipEntries }))
       const parts = [
         `${TEMPLATE_LABELS[type]}: ${files.length}/${rows.length} berhasil`,
@@ -128,7 +131,7 @@ export function AsetSemua() {
         const { files, failed, warnings } = await generateType(template, rows, saveGeneratedDesign, (d, t, title) => {
           setDone(d); setTotal(t); setLabel(`${TEMPLATE_LABELS[item.type]} · ${title}`)
         }, { actor: state.currentUser?.name ?? state.currentUser?.email ?? 'staf', event: event ?? null, prizes: state.prizes.filter((p) => p.eventId === eventId) })
-        const zipEntries = await Promise.all(files.map(async (f) => ({ name: f.name, blob: await dataUrlToBlob(f.dataUrl) })))
+        const zipEntries = await mapWithConcurrency(files, GENERATED_PNG_CONCURRENCY, async (f) => ({ name: f.name, blob: await dataUrlToBlob(f.dataUrl) }))
         setZips((prev) => ({ ...prev, [item.type]: zipEntries }))
         notes.push(`${TEMPLATE_LABELS[item.type]}: ${files.length}/${rows.length}${failed.length ? ` (gagal ${failed.length})` : ''}${skipped.length ? ` (dilewati ${skipped.length})` : ''}${warnings.length ? ` (peringatan ${warnings.length})` : ''}`)
       } catch (error) {
@@ -211,7 +214,7 @@ export function AsetSemua() {
                 </button>
                 <button type="button" role="menuitem" className={menuItemClass} onClick={async () => {
                   setMenuOpen(false)
-                  const groups = await Promise.all(TYPES.filter((type) => zips[type]?.length).map(async (type) => ({ type, files: await toZipFiles(zips[type]!) })))
+                  const groups = await mapWithConcurrency(TYPES.filter((type) => zips[type]?.length), GENERATED_PNG_CONCURRENCY, async (type) => ({ type, files: await toZipFiles(zips[type]!) }))
                   if (!groups.length) { toast('Belum ada ZIP — generate dulu jenisnya.', 'info'); return }
                   await downloadAllZip(groups)
                 }}>
