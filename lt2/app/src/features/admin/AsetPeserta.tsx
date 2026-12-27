@@ -27,13 +27,41 @@ import {
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
 import {
   enqueueParticipantDesignUploads, onGeneratedSyncChanged, participantSyncStatus, photoSyncStatus,
-  readGeneratedUploadQueue, retryGeneratedUploads, syncParticipantGeneratedAssets,
-  type ParticipantPhotoSyncPlan,
+  prefetchEventFrameThumbs, readGeneratedUploadQueue, resolveCachedFrameThumb, retryGeneratedUploads,
+  serverAssetReady, syncParticipantGeneratedAssets,
+  type ParticipantPhotoSyncPlan, type ParticipantSyncProgress, type ServerGeneratedAsset,
 } from '../../lib/generatedArchive'
 import type { EventTemplate, GeneratedDesign, Registration } from '../../types'
-import { participantLabelOf } from '../../lib/limaFitur'
+import { hasManualAge, manualAgeTextOf, participantLabelOf } from '../../lib/limaFitur'
 
 type ShareKind = 'framed' | 'raw'
+
+/**
+ * Thumbnail frame dari cache persisten (prefetch bulk / sinkron
+ * folder): tampil seketika tanpa jaringan; belum ada di cache =
+ * fallback (foto mentah) sampai unduhan latar selesai, lalu
+ * `version` (perubahan antrean/cache) memicu baca ulang.
+ */
+function ServerFrameThumb({ registrationId, photoId, archiveId, alt, className, version, fallback }: {
+  registrationId: string
+  photoId: string
+  archiveId: string
+  alt: string
+  className: string
+  version: number
+  fallback: React.ReactNode
+}) {
+  const [src, setSrc] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    let alive = true
+    void resolveCachedFrameThumb(registrationId, photoId, archiveId)
+      .then((url) => { if (alive) setSrc(url) })
+      .catch(() => { if (alive) setSrc(undefined) })
+    return () => { alive = false }
+  }, [registrationId, photoId, archiveId, version])
+  if (!src) return <>{fallback}</>
+  return <img src={src} alt={alt} className={className} />
+}
 
 const dataUrlToBlob = async (dataUrl: string): Promise<Blob> => (await fetch(dataUrl)).blob()
 const extOf = (dataUrl: string): string => {
@@ -106,7 +134,11 @@ export function AsetPeserta() {
     downloadErrors: string[]
   } | null>(null)
   const [syncNonce, setSyncNonce] = useState(0)
-  const [, setQueueVersion] = useState(0)
+  // Prefetch bulk event (daftar Aset dibuka): arsip server semua
+  // peserta event + progres unduh folder yang sedang dibuka.
+  const [serverItems, setServerItems] = useState<{ eventId: number; items: ServerGeneratedAsset[] }>({ eventId: 0, items: [] })
+  const [syncProgress, setSyncProgress] = useState<ParticipantSyncProgress | null>(null)
+  const [queueVersion, setQueueVersion] = useState(0)
   useEffect(() => onGeneratedSyncChanged(() => {
     setQueueVersion((v) => v + 1)
     setArchiveMarks(readLocalArchiveMarks())
@@ -136,6 +168,53 @@ export function AsetPeserta() {
   const safePage = Math.min(page, pageCount)
   const pageFolders = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
+  // Prefetch thumbnail semua peserta saat daftar Aset dibuka (bulk
+  // eventId, antrean latar maks 3 di generatedArchive): hitungan
+  // Ber-frame server langsung benar dan folder yang dibuka sesudahnya
+  // langsung menampilkan thumbnail frame dari cache.
+  const approvedSignature = approved.map((r) => r.id).join(',')
+  const prefetchTried = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!eventId || !approved.length) return
+    const key = `${eventId}:${approvedSignature}`
+    if (prefetchTried.current.has(key)) return
+    prefetchTried.current.add(key)
+    void prefetchEventFrameThumbs(eventId, approved, (items) => {
+      setServerItems({ eventId, items })
+    })
+    // approvedSignature mewakili daftar peserta; approved sendiri
+    // berubah identitas tiap hidrasi dan tidak boleh memicu ulang.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, approvedSignature])
+
+  /** Item arsip server satu peserta (bulk event + sinkron folder). */
+  const serverItemsOf = (reg: Registration): ServerGeneratedAsset[] => {
+    const photoIds = new Set(reg.photos.map((ph) => ph.id))
+    const bulk = serverItems.eventId === eventId
+      ? serverItems.items.filter((item) => item.registrationId === reg.id || photoIds.has(item.photoId))
+      : []
+    return bulk
+  }
+  /** Indeks foto (1-based) yang frame-nya ada di server. */
+  const serverFramedIndexesOf = (reg: Registration): Set<number> => {
+    const indexes = new Set<number>()
+    for (const item of serverItemsOf(reg)) {
+      if ((item.artifactKind || '').toUpperCase() !== 'PARTICIPANT_FRAME' || !serverAssetReady(item)) continue
+      const idx = reg.photos.findIndex((ph) => ph.id === item.photoId)
+      if (idx >= 0) indexes.add(idx + 1)
+    }
+    if (syncInfo?.regId === reg.id) {
+      for (const plan of syncInfo.plans) if (plan.serverFrame) indexes.add(plan.index)
+    }
+    return indexes
+  }
+  /** Ber-frame tampil = gabungan lokal + arsip server (maks foto mentah). */
+  const framedDisplayCountOf = (folder: ParticipantFolder): number => {
+    const indexes = serverFramedIndexesOf(folder.registration)
+    for (const design of folder.framedDesigns) indexes.add(framedPhotoIndex(design))
+    return Math.min(folder.rawCount, indexes.size)
+  }
+
   // Arsip hasil generate lintas device (2026-12-27): folder dibuka →
   // listGeneratedAssets; frame PNG server per photoId yang belum ada
   // lokal diunduh ke penyimpanan hasil lokal dan langsung tampil
@@ -152,14 +231,19 @@ export function AsetPeserta() {
     if (syncTried.current.has(regId)) return
     syncTried.current.add(regId)
     setSyncInfo({ regId, phase: 'checking', plans: [], downloadErrors: [] })
+    setSyncProgress(null)
     let alive = true
-    syncParticipantGeneratedAssets(folder.registration, folder.framedDesigns, saveGeneratedDesign)
+    syncParticipantGeneratedAssets(folder.registration, folder.framedDesigns, saveGeneratedDesign, (progress) => {
+      if (alive) setSyncProgress(progress)
+    })
       .then((result) => {
         if (!alive) return
+        setSyncProgress(null)
         setSyncInfo({ regId, phase: 'done', plans: result.plans, downloadErrors: result.downloadErrors })
       })
       .catch((e) => {
         if (!alive) return
+        setSyncProgress(null)
         setSyncInfo({
           regId, phase: 'error', plans: [], downloadErrors: [],
           error: e instanceof Error ? e.message : 'Gagal mengecek arsip hasil generate di server.',
@@ -192,6 +276,12 @@ export function AsetPeserta() {
     if (!folder || !folder.serverFrameReady) return
     if (folder.framedDesigns.length >= folder.rawCount) return
     if (!syncInfo || syncInfo.regId !== folder.registration.id || syncInfo.phase === 'checking') return
+    // Arsip server menutup semua foto yang kurang lokal: unduh dari
+    // server (tombol utama), BUKAN generate ulang.
+    const missingPlans = syncInfo.plans.filter(
+      (plan) => !folder.framedDesigns.some((d) => framedPhotoIndex(d) === plan.index),
+    )
+    if (missingPlans.length > 0 && missingPlans.every((plan) => plan.serverFrame)) return
     const job = state.autoGenerateJobs?.[frameJobKey(folder.registration.id)]
     if (job?.status === 'generating') return
     if (autoRebuildTried.current.has(folder.key)) return
@@ -504,24 +594,31 @@ export function AsetPeserta() {
       const plan = syncPlans.find((p) => p.index === index)
       return plan ? photoSyncStatus(plan, syncQueue) : null
     }
+    const framedDisplayCount = framedDisplayCountOf(folder)
+    const localFrameComplete = folder.rawCount > 0 && folder.framedDesigns.length >= folder.rawCount
+    const serverFramedIndexes = serverFramedIndexesOf(reg)
+    const missingIndexes = reg.photos.map((_, i) => i + 1)
+      .filter((index) => !folder.framedDesigns.some((d) => framedPhotoIndex(d) === index))
+    const serverCoversMissing = missingIndexes.length > 0
+      && missingIndexes.every((index) => serverFramedIndexes.has(index))
+    const syncChecking = syncInfo?.regId === reg.id && syncInfo.phase === 'checking'
+    const usiaText = (reg.ageDisplay || '').trim()
+      || (hasManualAge(reg) ? manualAgeTextOf(reg).replace(/^Usia:\s*/i, '') : '')
+    const igText = (reg.instagramHandle || '').trim()
+    const coverThumbItem = serverItemsOf(reg).find((item) =>
+      (item.kind || '').toUpperCase() === 'FRAME_THUMB' && reg.photos[0] && item.photoId === reg.photos[0].id)
+      ?? syncPlans.find((plan) => plan.index === 1)?.serverThumb
     return (
       <div className="space-y-3">
         <Card>
-          <div className="flex items-center gap-2">
+          {/* Header folder peserta: nama judul jelas, chip
+              FREE/nomor + kategori + status tidak bertumpuk, sampul
+              kecil, baris info berlabel — tidak terpotong di HP. */}
+          <div className="flex items-start gap-2">
             <button type="button" onClick={() => setOpenKey(null)} aria-label="Kembali ke daftar peserta" className="app-press flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-[var(--line)] bg-white px-2.5 text-sm font-bold text-brand-700">
               <ArrowLeft size={16} /> Peserta
             </button>
-            {reg.photos[0] && <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />}
-            <div className="min-w-0 flex-1">
-              <p className="break-words text-sm font-bold text-slate-900">{participantLabelOf(reg) || '#000'} · {reg.childFullName}</p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
-                <span className={`rounded-full px-2 py-0.5 font-bold ${folder.posted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Mentah {folder.rawCount}</span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Ber-frame {folder.framedCount}/{folder.rawCount}</span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold">{categoryLabel(reg.category)}</span>
-              </p>
-            </div>
-            <div className="relative shrink-0">
+            <div className="relative ml-auto shrink-0">
               <button type="button" aria-label="Menu lain folder peserta" aria-haspopup="menu" aria-expanded={folderMenuOpen} onClick={() => setFolderMenuOpen((v) => !v)} className="app-press flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-brand-50 hover:text-brand-700">
                 <MoreVertical size={18} />
               </button>
@@ -551,14 +648,65 @@ export function AsetPeserta() {
               )}
             </div>
           </div>
+          <div className="mt-2 flex items-start gap-3">
+            {reg.photos[0] && (
+              coverThumbItem
+                ? <ServerFrameThumb registrationId={reg.id} photoId={reg.photos[0].id} archiveId={coverThumbItem.archiveId} alt={`Sampul frame ${reg.childFullName}`} className="h-14 w-14 shrink-0 rounded-xl border border-slate-200 object-cover" version={queueVersion} fallback={<PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-14 w-14 shrink-0 rounded-xl border border-slate-200 object-cover" />} />
+                : <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-14 w-14 shrink-0 rounded-xl border border-slate-200 object-cover" />
+            )}
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words text-base font-bold leading-snug text-slate-900">{reg.childFullName}</h2>
+              <p className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-brand-700 px-2.5 py-1 text-[11px] font-bold text-white">{participantLabelOf(reg) || '#000'}</span>
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">{categoryLabel(reg.category)}</span>
+                <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${folder.posted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
+              </p>
+            </div>
+          </div>
+          <dl className="mt-3 grid grid-cols-1 gap-1 rounded-xl bg-slate-50 px-3 py-2 text-xs min-[420px]:grid-cols-3">
+            <div className="flex min-w-0 gap-1.5 min-[420px]:flex-col min-[420px]:gap-0">
+              <dt className="shrink-0 font-bold text-slate-500">Usia</dt>
+              <dd className="min-w-0 break-words font-semibold text-slate-800">{usiaText || '—'}</dd>
+            </div>
+            <div className="flex min-w-0 gap-1.5 min-[420px]:flex-col min-[420px]:gap-0">
+              <dt className="shrink-0 font-bold text-slate-500">Domisili</dt>
+              <dd className="min-w-0 break-words font-semibold text-slate-800">{(reg.domicile || '').trim() || '—'}</dd>
+            </div>
+            <div className="flex min-w-0 gap-1.5 min-[420px]:flex-col min-[420px]:gap-0">
+              <dt className="shrink-0 font-bold text-slate-500">Instagram</dt>
+              <dd className="min-w-0 break-all font-semibold text-slate-800">{igText ? (igText.startsWith('@') ? igText : `@${igText}`) : '—'}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-slate-500">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Mentah {folder.rawCount}</span>
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 font-semibold">Ber-frame {framedDisplayCount}/{folder.rawCount}</span>
+          </p>
 
           {/* Aksi utama di atas, tepat sesudah kepala folder: Bagikan
               untuk IG paling menonjol tanpa scroll; panel centang
               membuka tepat di bawahnya. */}
           <div className="mt-3 grid gap-2">
-            <button type="button" onClick={() => openShare(folder)} aria-expanded={shareOpenKey === folder.key} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
-              <Share2 size={19} /> Bagikan / Unduh untuk IG
-            </button>
+            {localFrameComplete ? (
+              <button type="button" onClick={() => openShare(folder)} aria-expanded={shareOpenKey === folder.key} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+                <Share2 size={19} /> Bagikan / Unduh untuk IG
+              </button>
+            ) : serverCoversMissing ? (
+              <button type="button" disabled={syncChecking} onClick={() => retrySync(reg.id)} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)] disabled:opacity-70">
+                {syncChecking
+                  ? <><Loader2 size={19} className="animate-spin" /> Mengunduh frame dari server…</>
+                  : <><Download size={19} /> Unduh frame dari server</>}
+              </button>
+            ) : syncChecking ? (
+              <button type="button" disabled className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white opacity-70 shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+                <Loader2 size={19} className="animate-spin" /> Mengecek arsip frame di server…
+              </button>
+            ) : (
+              <button type="button" onClick={() => { const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }} className="app-press flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-700 px-4 text-base font-bold text-white shadow-[0_10px_24px_-12px_rgba(94,20,46,0.7)]">
+                {jobRunning
+                  ? <><Loader2 size={19} className="animate-spin" /> Sedang membuat frame…</>
+                  : <><Sparkles size={19} /> Generate frame</>}
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={folder.posted} onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-brand-700 bg-white px-3 text-sm font-bold text-brand-700 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700">
                 {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
@@ -592,12 +740,27 @@ export function AsetPeserta() {
             )}
           </div>
 
+          {syncProgress && syncProgress.total > 0 && (
+            <div className="mt-2" role="status" aria-label="Progres unduh arsip frame">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Loader2 size={12} className="shrink-0 animate-spin text-brand-700" />
+                  <span className="truncate">{syncProgress.phase === 'thumb' ? 'Mengunduh thumbnail frame' : 'Mengunduh frame dari server'}</span>
+                </span>
+                <span className="shrink-0">{syncProgress.done}/{syncProgress.total}</span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-brand-700 transition-all" style={{ width: `${Math.round((syncProgress.done / syncProgress.total) * 100)}%` }} />
+              </div>
+            </div>
+          )}
+
           <div className="mt-3 flex items-center justify-between gap-2">
             <div className="flex rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Jenis foto">
               <button type="button" role="radio" aria-checked={shareKind === 'framed'} onClick={() => setShareKind('framed')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'framed' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Ber-frame</button>
               <button type="button" role="radio" aria-checked={shareKind === 'raw'} onClick={() => setShareKind('raw')} className={`min-h-9 rounded-lg px-3 text-xs font-bold ${shareKind === 'raw' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500'}`}>Mentah</button>
             </div>
-            <span className="text-[11px] text-slate-400">{shareKind === 'framed' ? `Ber-frame ${folder.framedCount}/${folder.rawCount}` : `Mentah ${folder.rawCount} foto`}</span>
+            <span className="text-[11px] text-slate-400">{shareKind === 'framed' ? `Ber-frame ${framedDisplayCount}/${folder.rawCount}` : `Mentah ${folder.rawCount} foto`}</span>
           </div>
 
 
@@ -668,12 +831,19 @@ export function AsetPeserta() {
               {reg.photos.map((photo, i) => {
                 const design = folder.framedDesigns.find((d) => framedPhotoIndex(d) === i + 1)
                 if (!design) {
-                  // Slot foto yang frame-nya belum ada di perangkat ini:
-                  // foto mentah + status manusiawi + tombol buat. Saat
-                  // pembuatan otomatis berjalan, slot menunjukkan proses.
+                  // Slot foto yang frame penuhnya belum ada di perangkat
+                  // ini: thumbnail frame server dari cache langsung
+                  // tampil; arsip server ada = label Mengunduh frame
+                  // (bukan Frame belum dibuat) + tombol unduh server.
+                  const plan = syncPlans.find((pl) => pl.index === i + 1)
+                  const thumbItem = plan?.serverThumb ?? serverItemsOf(reg).find((item) =>
+                    (item.kind || '').toUpperCase() === 'FRAME_THUMB' && item.photoId === photo.id)
+                  const frameOnServer = !!plan?.serverFrame || serverFramedIndexes.has(i + 1)
                   return (
                     <div key={photo.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                      <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${i + 1} ${reg.childFullName}`} className="aspect-square w-full object-cover opacity-80" />
+                      {thumbItem
+                        ? <ServerFrameThumb registrationId={reg.id} photoId={photo.id} archiveId={thumbItem.archiveId} alt={`Frame foto ${i + 1} ${reg.childFullName}`} className="aspect-square w-full object-cover" version={queueVersion} fallback={<PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${i + 1} ${reg.childFullName}`} className="aspect-square w-full object-cover opacity-80" />} />
+                        : <PhotoImg photoId={photo.id} src={photo.rawPhotoUrl} alt={`Foto ${i + 1} ${reg.childFullName}`} className="aspect-square w-full object-cover opacity-80" />}
                       <div className="space-y-1.5 p-2">
                         <p className="text-[11px] font-bold text-slate-700">Foto {i + 1}</p>
                         {photoStatusOf(i + 1) && photoStatusOf(i + 1)!.kind !== 'missing' && (
@@ -681,7 +851,19 @@ export function AsetPeserta() {
                             {photoStatusOf(i + 1)!.label}
                           </p>
                         )}
-                        {jobRunning ? (
+                        {frameOnServer ? (
+                          <>
+                            <p className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-700">
+                              {syncChecking && <Loader2 size={13} className="shrink-0 animate-spin" />}
+                              Mengunduh frame dari server…
+                            </p>
+                            {!syncChecking && (
+                              <Button size="sm" variant="ghost" className="w-full" onClick={() => retrySync(reg.id)}>
+                                <Download size={13} /> Unduh frame dari server
+                              </Button>
+                            )}
+                          </>
+                        ) : jobRunning ? (
                           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-700"><Loader2 size={13} className="animate-spin" /> Sedang dibuat…</p>
                         ) : (
                           <>
@@ -927,7 +1109,7 @@ export function AsetPeserta() {
                         <span className="block break-words text-sm font-bold text-slate-900">{participantLabelOf(reg) || '#000'} · {reg.childFullName}</span>
                         <span className="block text-xs text-slate-500">
                           <span className={folder.posted ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
-                          {` · Mentah ${folder.rawCount} · Ber-frame ${folder.framedCount}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
+                          {` · Mentah ${folder.rawCount} · Ber-frame ${framedDisplayCountOf(folder)}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
                           {job?.status === 'generating' ? ' · frame dibuat…' : job?.status === 'failed' ? ' · frame gagal, buka untuk coba lagi' : ''}
                         </span>
                       </span>

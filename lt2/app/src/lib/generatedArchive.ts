@@ -4,20 +4,29 @@
  * hanya di browser pembuatnya.
  *
  * Kontrak backend:
- * - Aksi staf `listGeneratedAssets {registrationId}` →
- *   `{items:[{archiveId,kind,artifactKind,photoId,fileName,sizeBytes,
- *   status,sentAt,createdAt}]}` terbaru dulu.
+ * - Aksi staf `listGeneratedAssets {registrationId}` (atau bulk
+ *   `{eventId}` semua peserta event) →
+ *   `{items:[{archiveId,kind,artifactKind,photoId,registrationId,
+ *   fileName,sizeBytes,status,sentAt,createdAt}]}` terbaru dulu,
+ *   termasuk thumbnail FRAME_THUMB + PARTICIPANT_FRAME/PSD.
  * - `archiveTelegramFile` kind GENERATED, artifactKind
  *   PARTICIPANT_FRAME (dengan thumbBase64 sampul galeri) /
  *   PARTICIPANT_PSD, photoId terisi; server mengganti bersih arsip
  *   lama foto+jenis yang sama.
- * - `getPhoto {photoId: archiveId}` → `{mimeType,base64,fileName}`
- *   untuk mengunduh kembali frame/PSD dari server.
+ * - `getPhoto {archiveId}` (alias photoId, backend v105) →
+ *   `{mimeType,base64,fileName}` untuk mengunduh kembali
+ *   frame/thumbnail/PSD dari server.
  *
- * Alur folder peserta: buka folder → listGeneratedAssets → frame
- * server yang belum ada lokal (atau lebih baru dari lokal) diunduh ke
- * penyimpanan hasil lokal yang ada (IndexedDB artwork + meta) dan
- * langsung tampil TANPA generate ulang; hasil lokal yang belum ada di
+ * Alur folder peserta (sinkron instan v162): buka folder →
+ * listGeneratedAssets → thumbnail FRAME_THUMB diunduh dulu paralel
+ * maks 3 (cache persisten IndexedDB artwork + peta localStorage per
+ * registration:photo:archiveId) supaya grid langsung menampilkan
+ * frame server, lalu PNG penuh paralel maks 3 menyusul dengan
+ * callback progres; frame server yang belum ada lokal (atau lebih
+ * baru dari lokal) disimpan ke penyimpanan hasil lokal yang ada
+ * (IndexedDB artwork + meta) dan langsung tampil TANPA generate
+ * ulang. Daftar Aset dibuka → prefetch thumbnail semua peserta
+ * event (bulk eventId) di antrean latar. Hasil lokal yang belum ada di
  * server (peserta lama) diunggah latar belakang lewat antrean
  * persisten di bawah. Generate ulang hanya paksa user atau arsip
  * server memang belum ada (auto-regen lama = fallback di AsetPeserta).
@@ -36,11 +45,15 @@ export const PARTICIPANT_FRAME_ARTIFACT = 'PARTICIPANT_FRAME'
 export const PARTICIPANT_PSD_ARTIFACT = 'PARTICIPANT_PSD'
 export type ParticipantArtifactKind = typeof PARTICIPANT_FRAME_ARTIFACT | typeof PARTICIPANT_PSD_ARTIFACT
 
+export const FRAME_THUMB_ARTIFACT = 'FRAME_THUMB'
+
 export interface ServerGeneratedAsset {
   archiveId: string
   kind: string
   artifactKind: string
   photoId: string
+  registrationId?: string
+  winnerId?: string
   fileName: string
   sizeBytes: number
   status: string
@@ -69,9 +82,12 @@ export const latestServerAssets = (
 ): Map<string, ServerGeneratedAsset> => {
   const latest = new Map<string, ServerGeneratedAsset>()
   for (const item of items ?? []) {
-    if (!item?.archiveId || !item.photoId || !item.artifactKind) continue
-    if (item.kind && item.kind !== 'GENERATED') continue
-    const key = `${item.artifactKind}:${item.photoId}`
+    if (!item?.archiveId || !item.photoId) continue
+    const kind = (item.kind ?? '').toUpperCase()
+    if (kind && kind !== 'GENERATED' && kind !== 'FRAME_THUMB') continue
+    const artifactKind = (item.artifactKind || (kind === 'FRAME_THUMB' ? FRAME_THUMB_ARTIFACT : '')).toUpperCase()
+    if (!artifactKind) continue
+    const key = `${artifactKind}:${item.photoId}`
     const prev = latest.get(key)
     if (!prev) { latest.set(key, item); continue }
     const prevReady = serverAssetReady(prev)
@@ -100,6 +116,8 @@ export interface ParticipantPhotoSyncPlan {
   localDesign?: GeneratedDesign
   serverFrame?: ServerGeneratedAsset
   serverPsd?: ServerGeneratedAsset
+  /** Thumbnail frame server (FRAME_THUMB) — tampil instan di grid. */
+  serverThumb?: ServerGeneratedAsset
   /** Frame server siap unduh dan (belum ada lokal / lebih baru dari lokal). */
   downloadFrame: boolean
   /** Frame lokal ada dan server belum punya / lokal lebih baru. */
@@ -145,6 +163,8 @@ export const planParticipantSync = (
     const serverPsdRaw = latest.get(`${PARTICIPANT_PSD_ARTIFACT}:${photo.id}`)
     const serverFrame = serverFrameRaw && serverAssetReady(serverFrameRaw) ? serverFrameRaw : undefined
     const serverPsd = serverPsdRaw && serverAssetReady(serverPsdRaw) ? serverPsdRaw : undefined
+    const serverThumbRaw = latest.get(`${FRAME_THUMB_ARTIFACT}:${photo.id}`)
+    const serverThumb = serverThumbRaw && serverAssetReady(serverThumbRaw) ? serverThumbRaw : undefined
     const frameMark = marks[uploadQueueKey(registration.id, photo.id, PARTICIPANT_FRAME_ARTIFACT)]
     const psdMark = marks[uploadQueueKey(registration.id, photo.id, PARTICIPANT_PSD_ARTIFACT)]
     const localTime = localDesign ? localDesignTime(localDesign) : 0
@@ -166,6 +186,7 @@ export const planParticipantSync = (
       localDesign,
       serverFrame,
       serverPsd,
+      serverThumb,
       downloadFrame: !!serverFrame && (!localDesign?.pngKey || frameServerNewer),
       uploadFrame: !!localDesign?.pngKey && (!serverFrame || frameLocalNewer)
         && frameMark?.artworkKey !== localDesign.pngKey,
@@ -491,6 +512,70 @@ export const participantSyncStatus = (
   return { kind: 'missing', label: 'Belum lengkap di server' }
 }
 
+
+// --- Paralel terbatas + cache thumbnail frame persisten ---------------------
+
+/** Jalankan tugas paralel dengan batas bersamaan (murni, diuji). */
+export const mapWithConcurrency = async <T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> => {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    for (;;) {
+      const i = next++
+      if (i >= items.length) return
+      results[i] = await fn(items[i]!, i)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
+/** Batas unduh bersamaan thumbnail + PNG penuh (HP kecil, GAS lambat). */
+export const GENERATED_DOWNLOAD_CONCURRENCY = 3
+
+const THUMB_CACHE_KEY = 'laksha-frame-thumb-cache-v1'
+
+/** Kunci peta cache thumbnail: registration:photo:archiveId. */
+export const frameThumbCacheKey = (
+  registrationId: string,
+  photoId: string,
+  archiveId: string,
+): string => `${registrationId}:${photoId}:${archiveId}`
+
+let memoryThumbCache: Record<string, string> | null = null
+
+/** Peta cache thumbnail persisten: kunci di atas → artworkKey IndexedDB. */
+export const readFrameThumbCache = (): Record<string, string> => {
+  const stored = readJson<Record<string, string>>(THUMB_CACHE_KEY, {})
+  return { ...(stored && typeof stored === 'object' ? stored : {}), ...(memoryThumbCache ?? {}) }
+}
+
+export const cachedFrameThumbArtworkKey = (
+  registrationId: string,
+  photoId: string,
+  archiveId: string,
+): string | undefined => readFrameThumbCache()[frameThumbCacheKey(registrationId, photoId, archiveId)]
+
+const rememberFrameThumb = (registrationId: string, photoId: string, archiveId: string, artworkKey: string): void => {
+  memoryThumbCache = { ...readFrameThumbCache(), [frameThumbCacheKey(registrationId, photoId, archiveId)]: artworkKey }
+  writeJson(THUMB_CACHE_KEY, memoryThumbCache)
+  emitSyncChanged()
+}
+
+/** Data URL thumbnail frame dari cache persisten (tanpa jaringan). */
+export const resolveCachedFrameThumb = async (
+  registrationId: string,
+  photoId: string,
+  archiveId: string,
+): Promise<string | undefined> => {
+  const key = cachedFrameThumbArtworkKey(registrationId, photoId, archiveId)
+  return key ? resolveArtwork(key) : undefined
+}
+
 // --- Unduh dari server ------------------------------------------------------
 
 /** Daftar arsip hasil generate satu peserta dari server (staf). */
@@ -503,6 +588,16 @@ export const listGeneratedAssets = async (registrationId: string): Promise<Serve
   return Array.isArray(res.items) ? res.items : []
 }
 
+/** Daftar arsip hasil generate semua peserta satu event (staf, bulk). */
+export const listGeneratedAssetsForEvent = async (eventId: number): Promise<ServerGeneratedAsset[]> => {
+  const res = await gas<{ items: ServerGeneratedAsset[] }>(
+    'listGeneratedAssets',
+    { eventId },
+    { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
+  )
+  return Array.isArray(res.items) ? res.items : []
+}
+
 const base64ToBytes = (base64: string): Uint8Array => {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
@@ -510,13 +605,13 @@ const base64ToBytes = (base64: string): Uint8Array => {
   return bytes
 }
 
-/** Unduh berkas satu arsip server lewat getPhoto {photoId: archiveId}. */
+/** Unduh berkas satu arsip server lewat getPhoto {archiveId}. */
 export const downloadServerGeneratedAsset = async (
   item: ServerGeneratedAsset,
 ): Promise<{ bytes: Uint8Array; mimeType: string; fileName: string }> => {
   const res = await gas<{ mimeType: string; base64: string; fileName: string }>(
     'getPhoto',
-    { photoId: item.archiveId },
+    { archiveId: item.archiveId, photoId: item.archiveId },
     { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
   )
   if (!res.base64) throw new Error('Server tidak mengirim berkas arsip hasil generate.')
@@ -527,6 +622,118 @@ export const downloadServerGeneratedAsset = async (
   }
 }
 
+
+// Unduh thumbnail: dedupe per kunci cache + semaphore global maks 3,
+// dipakai sinkron folder dan prefetch daftar Aset bersama-sama.
+const thumbInflight = new Map<string, Promise<boolean>>()
+let thumbActive = 0
+const thumbWaiters: Array<() => void> = []
+const acquireThumbSlot = (): Promise<void> => {
+  if (thumbActive < GENERATED_DOWNLOAD_CONCURRENCY) { thumbActive++; return Promise.resolve() }
+  return new Promise((resolve) => thumbWaiters.push(resolve))
+}
+const releaseThumbSlot = (): void => {
+  const nextWaiter = thumbWaiters.shift()
+  if (nextWaiter) nextWaiter()
+  else thumbActive = Math.max(0, thumbActive - 1)
+}
+
+/**
+ * Pastikan thumbnail satu foto ada di cache persisten. True bila
+ * sesudah panggilan ini thumbnail bisa ditampilkan dari cache.
+ * Tidak pernah melempar — gagal unduh = grid tetap foto mentah +
+ * label Mengunduh frame, PNG penuh tetap menyusul.
+ */
+export const ensureFrameThumbCached = (
+  registrationId: string,
+  item: ServerGeneratedAsset,
+): Promise<boolean> => {
+  const key = frameThumbCacheKey(registrationId, item.photoId, item.archiveId)
+  if (cachedFrameThumbArtworkKey(registrationId, item.photoId, item.archiveId)) {
+    return Promise.resolve(true)
+  }
+  const existing = thumbInflight.get(key)
+  if (existing) return existing
+  const job = (async (): Promise<boolean> => {
+    await acquireThumbSlot()
+    try {
+      const { bytes, mimeType } = await downloadServerGeneratedAsset(item)
+      const type = mimeType.startsWith('image/') ? mimeType : 'image/jpeg'
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type })
+      const dataUrl = `data:${type};base64,${await blobToBase64(blob)}`
+      const artworkKey = await saveArtwork(blob, dataUrl)
+      rememberFrameThumb(registrationId, item.photoId, item.archiveId, artworkKey)
+      return true
+    } catch {
+      return false
+    } finally {
+      releaseThumbSlot()
+    }
+  })().finally(() => { thumbInflight.delete(key) })
+  thumbInflight.set(key, job)
+  return job
+}
+
+export interface EventThumbPrefetchResult {
+  items: ServerGeneratedAsset[]
+  /** Thumbnail yang baru terunduh ke cache pada panggilan ini. */
+  downloaded: number
+}
+
+const prefetchInflight = new Map<number, Promise<EventThumbPrefetchResult>>()
+
+/**
+ * Prefetch thumbnail frame semua peserta event saat daftar Aset
+ * dibuka: satu panggilan bulk listGeneratedAssets {eventId}, lalu
+ * thumbnail FRAME_THUMB terbaru per peserta+foto yang belum ada di
+ * cache diunduh antrean latar maks 3. `onItems` dipanggil segera
+ * sesudah daftar bulk tiba (hitungan Ber-frame server + label grid
+ * langsung benar sebelum thumbnail selesai). Dedupe panggilan
+ * bersamaan per event; gagal = items kosong, tidak melempar.
+ */
+export const prefetchEventFrameThumbs = (
+  eventId: number,
+  registrations: Pick<Registration, 'id'>[] = [],
+  onItems?: (items: ServerGeneratedAsset[]) => void,
+): Promise<EventThumbPrefetchResult> => {
+  if (!isGasEnabled() || !eventId) return Promise.resolve({ items: [], downloaded: 0 })
+  const existing = prefetchInflight.get(eventId)
+  if (existing) return existing
+  const job = (async (): Promise<EventThumbPrefetchResult> => {
+    let items: ServerGeneratedAsset[] = []
+    try {
+      items = await listGeneratedAssetsForEvent(eventId)
+    } catch {
+      return { items: [], downloaded: 0 }
+    }
+    onItems?.(items)
+    // registrationId bulk = id GAS; petakan ke id lokal bila dikenal.
+    const localByGas = new Map<string, string>()
+    for (const reg of registrations) localByGas.set(resolveGasRegistrationId(reg.id), reg.id)
+    const latestThumb = new Map<string, { registrationId: string; item: ServerGeneratedAsset }>()
+    for (const item of items) {
+      const kind = (item.kind ?? '').toUpperCase()
+      const artifactKind = (item.artifactKind || '').toUpperCase()
+      if (kind !== 'FRAME_THUMB' && artifactKind !== FRAME_THUMB_ARTIFACT) continue
+      if (!item.registrationId || !item.photoId || !serverAssetReady(item)) continue
+      const registrationId = localByGas.get(item.registrationId) ?? item.registrationId
+      const key = `${registrationId}:${item.photoId}`
+      const prev = latestThumb.get(key)
+      if (!prev || assetTime(item) > assetTime(prev.item)) latestThumb.set(key, { registrationId, item })
+    }
+    let downloaded = 0
+    await mapWithConcurrency([...latestThumb.values()], GENERATED_DOWNLOAD_CONCURRENCY, async ({ registrationId, item }) => {
+      const wasCached = !!cachedFrameThumbArtworkKey(registrationId, item.photoId, item.archiveId)
+      if (await ensureFrameThumbCached(registrationId, item)) {
+        if (!wasCached) downloaded++
+      }
+    })
+    return { items, downloaded }
+  })().finally(() => { prefetchInflight.delete(eventId) })
+  prefetchInflight.set(eventId, job)
+  return job
+}
+
 export interface ParticipantSyncResult {
   items: ServerGeneratedAsset[]
   plans: ParticipantPhotoSyncPlan[]
@@ -534,29 +741,61 @@ export interface ParticipantSyncResult {
   downloadErrors: string[]
 }
 
+export interface ParticipantSyncProgress {
+  phase: 'thumb' | 'frame'
+  done: number
+  total: number
+  /** Indeks foto 1-based yang baru selesai. */
+  index: number
+}
+
+const syncInflight = new Map<string, Promise<ParticipantSyncResult>>()
+
 /**
- * Sinkron folder peserta saat dibuka: unduh frame server yang belum
- * ada lokal / lebih baru (simpan ke IndexedDB artwork + meta, lalu
- * saveDesign supaya langsung tampil tanpa generate ulang), dan
- * antrekan unggah hasil lokal yang belum ada di server (latar
- * belakang, tidak ditunggu). Melempar hanya bila daftar server gagal
- * diambil — pemanggil menampilkan sebab + coba lagi, lalu fallback
- * auto-regen lama bila memang belum ada arsip.
+ * Sinkron folder peserta saat dibuka (instan v162): thumbnail
+ * FRAME_THUMB server diunduh dulu paralel maks 3 ke cache persisten
+ * (grid langsung menampilkan frame server, bukan "Frame belum
+ * dibuat"), lalu PNG penuh yang belum ada lokal / lebih baru
+ * diunduh paralel maks 3 menyusul dengan callback progres dan
+ * disimpan ke IndexedDB artwork + meta (saveDesign per foto selesai
+ * supaya langsung tampil TANPA generate ulang). Hasil lokal yang
+ * belum ada di server diantrekan unggah latar belakang. Panggilan
+ * bersamaan peserta yang sama di-dedupe ke janji yang sama.
+ * Melempar hanya bila daftar server gagal diambil — pemanggil
+ * menampilkan sebab + coba lagi.
  */
-export const syncParticipantGeneratedAssets = async (
+export const syncParticipantGeneratedAssets = (
   registration: Registration,
   localDesigns: GeneratedDesign[],
   saveDesign: (design: GeneratedDesign) => void,
+  onProgress?: (progress: ParticipantSyncProgress) => void,
 ): Promise<ParticipantSyncResult> => {
-  if (!isGasEnabled()) return { items: [], plans: [], downloadedIndexes: [], downloadErrors: [] }
-  const items = await listGeneratedAssets(registration.id)
-  const plans = planParticipantSync(registration, localDesigns, items, readGeneratedServerMarks())
-  const downloadedIndexes: number[] = []
-  const downloadErrors: string[] = []
-  for (const plan of plans) {
-    if (plan.downloadFrame && plan.serverFrame) {
+  if (!isGasEnabled()) return Promise.resolve({ items: [], plans: [], downloadedIndexes: [], downloadErrors: [] })
+  const existing = syncInflight.get(registration.id)
+  if (existing) return existing
+  const job = (async (): Promise<ParticipantSyncResult> => {
+    const items = await listGeneratedAssets(registration.id)
+    const plans = planParticipantSync(registration, localDesigns, items, readGeneratedServerMarks())
+    const downloadedIndexes: number[] = []
+    const downloadErrors: string[] = []
+
+    // 1) Thumbnail dulu: hanya foto yang frame penuhnya belum tampil
+    // lokal (atau akan diganti versi server) — grid instan.
+    const thumbPlans = plans.filter((plan) => plan.serverThumb && (plan.downloadFrame || !plan.localDesign?.pngKey))
+    let thumbDone = 0
+    await mapWithConcurrency(thumbPlans, GENERATED_DOWNLOAD_CONCURRENCY, async (plan) => {
+      await ensureFrameThumbCached(registration.id, plan.serverThumb!)
+      thumbDone++
+      onProgress?.({ phase: 'thumb', done: thumbDone, total: thumbPlans.length, index: plan.index })
+    })
+
+    // 2) PNG penuh menyusul paralel maks 3; tiap selesai langsung
+    // disimpan + ditampilkan, progres dilaporkan per foto.
+    const framePlans = plans.filter((plan) => plan.downloadFrame && plan.serverFrame)
+    let frameDone = 0
+    await mapWithConcurrency(framePlans, GENERATED_DOWNLOAD_CONCURRENCY, async (plan) => {
       try {
-        const { bytes } = await downloadServerGeneratedAsset(plan.serverFrame)
+        const { bytes } = await downloadServerGeneratedAsset(plan.serverFrame!)
         const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' })
         const dataUrl = `data:image/png;base64,${await blobToBase64(blob)}`
         const pngKey = await saveArtwork(blob, dataUrl)
@@ -574,7 +813,7 @@ export const syncParticipantGeneratedAssets = async (
           // PSD lokal lama tidak lagi sejalan dengan frame server yang
           // lebih baru — Edit akan mengambil PARTICIPANT_PSD server.
           psdStatus: plan.serverPsd ? 'none' : local?.psdStatus === 'ready' ? 'none' : local?.psdStatus,
-          createdAt: plan.serverFrame.sentAt || plan.serverFrame.createdAt || new Date().toISOString(),
+          createdAt: plan.serverFrame!.sentAt || plan.serverFrame!.createdAt || new Date().toISOString(),
         }
         saveGeneratedDesignMeta({
           key: pngKey, kind: 'png', eventId: design.eventId, registrationId: registration.id,
@@ -584,7 +823,7 @@ export const syncParticipantGeneratedAssets = async (
         // Penanda DULU sebelum saveDesign: simpan hasil unduhan tidak
         // boleh memicu unggah balik berkas yang sama ke server.
         writeServerMark(uploadQueueKey(registration.id, plan.photoId, PARTICIPANT_FRAME_ARTIFACT), {
-          archiveId: plan.serverFrame.archiveId,
+          archiveId: plan.serverFrame!.archiveId,
           artworkKey: pngKey,
           at: new Date().toISOString(),
         })
@@ -595,20 +834,28 @@ export const syncParticipantGeneratedAssets = async (
         plan.uploadFrame = false
       } catch (e) {
         downloadErrors.push(`Foto ${plan.index}: ${e instanceof Error ? e.message : 'gagal mengunduh dari server'}`)
+      } finally {
+        frameDone++
+        onProgress?.({ phase: 'frame', done: frameDone, total: framePlans.length, index: plan.index })
+      }
+    })
+
+    // 3) Hasil lokal lama yang belum ada di server: unggah latar.
+    for (const plan of plans) {
+      const local = plan.localDesign
+      if (local && (plan.uploadFrame || plan.uploadPsd)) {
+        if (plan.uploadFrame) {
+          enqueueGeneratedUpload({ registration, design: local, photoId: plan.photoId, artifactKind: PARTICIPANT_FRAME_ARTIFACT })
+        }
+        if (plan.uploadPsd) {
+          enqueueGeneratedUpload({ registration, design: local, photoId: plan.photoId, artifactKind: PARTICIPANT_PSD_ARTIFACT })
+        }
       }
     }
-    // Hasil lokal lama yang belum ada di server: unggah latar belakang.
-    const local = plan.localDesign
-    if (local && (plan.uploadFrame || plan.uploadPsd)) {
-      if (plan.uploadFrame) {
-        enqueueGeneratedUpload({ registration, design: local, photoId: plan.photoId, artifactKind: PARTICIPANT_FRAME_ARTIFACT })
-      }
-      if (plan.uploadPsd) {
-        enqueueGeneratedUpload({ registration, design: local, photoId: plan.photoId, artifactKind: PARTICIPANT_PSD_ARTIFACT })
-      }
-    }
-  }
-  return { items, plans, downloadedIndexes, downloadErrors }
+    return { items, plans, downloadedIndexes, downloadErrors }
+  })().finally(() => { syncInflight.delete(registration.id) })
+  syncInflight.set(registration.id, job)
+  return job
 }
 
 /**

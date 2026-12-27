@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122704
+export const WEBAPP_REVISION = 2026122705
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-sinkron-arsip-instan-v162",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Frame dari HP lain langsung tampil, tanpa generate ulang",
+    "items": [
+      "Membuka daftar Aset kini menyiapkan thumbnail frame semua peserta dari server di latar belakang; membuka folder peserta langsung menampilkan thumbnail frame dari perangkat lain, lalu frame penuhnya menyusul terunduh dengan strip progress kecil. Tidak ada lagi label Frame belum dibuat bila arsip server sebenarnya ada.",
+      "Tombol utama folder mengikuti keadaan: frame belum siap tetapi arsip server ada = Unduh frame dari server, belum ada arsip = Generate frame, frame siap = Bagikan / Unduh untuk IG. Hitungan Ber-frame menggabungkan arsip server dan hasil lokal.",
+      "Header folder peserta lebih jelas: nama sebagai judul, chip FREE/nomor dan kategori, sampul kecil, serta baris Usia, Domisili, dan Instagram berlabel yang tidak terpotong di HP."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-arsip-strip-progress-v161",
     "date": "2026-12-27",
