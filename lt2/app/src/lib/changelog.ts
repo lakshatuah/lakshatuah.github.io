@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122702
+export const WEBAPP_REVISION = 2026122703
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-notifikasi-uji-fix-v160",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Notifikasi uji diperbaiki: tombol aplikasi tidak gagal lagi, pesan gagal berwarna peringatan",
+    "items": [
+      "Tombol Kirim notifikasi uji di aplikasi Android kini mengirim dari latar belakang dan menunggu token HP terdaftar dulu, jadi tidak gagal lagi dengan pesan teknis. Tombol terkunci selama mengirim supaya tidak dobel ketuk.",
+      "Pesan hasil kirim uji kini jujur warnanya: sukses hijau, gagal merah peringatan dengan bahasa yang mudah dipahami, di aplikasi dan webapp.",
+      "Judul Pengaturan Notifikasi di aplikasi tidak terpotong lagi di layar HP kecil. Antrean arsip server aplikasi kini berlabel Frame PNG + thumbnail / PSD edit, diringkas per foto dengan progres terkirim dari total, dan kiriman dobel diruntuhkan. Notifikasi pendaftaran baru sungguhan tetap lengkap dengan tombol Approve/Tolak berlabel uji yang tidak mengubah data."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-notifikasi-uji-v159",
     "date": "2026-12-27",

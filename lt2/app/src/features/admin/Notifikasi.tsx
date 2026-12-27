@@ -33,7 +33,11 @@ export function Notifikasi() {
       setNote(res.message)
     } catch (e) {
       setOk(false)
-      setNote(e instanceof Error ? e.message : 'Notifikasi uji gagal dikirim. Periksa koneksi lalu coba lagi.')
+      setNote(
+        e instanceof Error && !/must not|thread|exception|failed to fetch|networkerror/i.test(e.message)
+          ? e.message
+          : 'Notifikasi uji gagal dikirim. Periksa koneksi lalu coba lagi.',
+      )
     } finally {
       setSending(false)
     }
@@ -74,7 +78,7 @@ export function Notifikasi() {
             <Send size={16} /> {sending ? 'Mengirim notifikasi uji…' : 'Kirim notifikasi uji'}
           </Button>
           {note && (
-            <p className={`text-xs font-semibold leading-relaxed ${ok ? 'text-emerald-700' : 'text-amber-700'}`}>
+            <p className={`text-xs font-semibold leading-relaxed ${ok ? 'text-emerald-700' : 'text-rose-700'}`}>
               {note}
             </p>
           )}
