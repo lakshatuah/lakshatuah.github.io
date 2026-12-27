@@ -12,7 +12,8 @@ import {
   packagePromoOf, renderEventText, sampleTokenValues, waLinkWithText,
   type EventTextKey, type GoldenTicket,
 } from '../lib/limaFitur'
-import { classifyAge, enabledCategoriesOf, manualAgeError, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
+import { classifyAge, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, manualAgeError, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
+import { resolveStackedDiscount } from '../lib/specialOffer'
 import { ManualAgeFields } from './ManualAgeFields'
 import type { Category } from '../types'
 
@@ -443,7 +444,7 @@ export function PromoPaketPanel() {
 // --- Daftar Manual ---------------------------------------------------------
 export function DaftarManualForm() {
   const event = useActiveEvent()
-  const { state, gasEnabled, gasRefresh } = useStore()
+  const { state, gasEnabled, gasRefresh, gasValidateCoupon } = useStore()
   const toast = useToast()
   const [entryType, setEntryType] = useState<'REGULAR' | 'GOLDEN'>('REGULAR')
   const [name, setName] = useState('')
@@ -465,6 +466,23 @@ export function DaftarManualForm() {
   const [handle, setHandle] = useState('')
   const [domicile, setDomicile] = useState('')
   const [photos, setPhotos] = useState<string[]>([])
+  // Kupon bertumpuk Daftar Manual (setara form peserta): tambah kode
+  // satu per satu, daftar terpasang + potongan + lepas, total dijumlah
+  // di atas harga promo paket. Golden tidak menampilkan kupon.
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupons, setAppliedCoupons] = useState<{ code: string; couponId?: string; raw: number }[]>([])
+  const [couponError, setCouponError] = useState('')
+  const [draftCouponCodes, setDraftCouponCodes] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('laksha-manual-coupon-codes')
+      const parsed = raw ? JSON.parse(raw) as unknown : []
+      return Array.isArray(parsed)
+        ? [...new Set(parsed.map((c) => String(c).trim().toUpperCase()).filter(Boolean))]
+        : []
+    } catch { return [] }
+  })
+  const draftCouponsTriedRef = useRef(false)
+  const addManualCouponRef = useRef<(code: string) => Promise<boolean>>(async () => false)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -477,6 +495,27 @@ export function DaftarManualForm() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event?.id])
+  // Draft Daftar Manual web: hanya daftar kode kupon yang disimpan;
+  // dipulihkan + divalidasi ulang terhadap paket terpilih.
+  useEffect(() => {
+    try {
+      localStorage.setItem('laksha-manual-coupon-codes',
+        JSON.stringify(appliedCoupons.map((a) => a.code)))
+    } catch { /* penyimpanan tidak tersedia */ }
+  }, [appliedCoupons])
+  useEffect(() => {
+    if (draftCouponsTriedRef.current || !draftCouponCodes.length || !event || entryType !== 'REGULAR') return
+    if (!event.packages.some((p) => p.id === packageId && p.isActive)) return
+    draftCouponsTriedRef.current = true
+    void (async () => {
+      for (const code of draftCouponCodes) {
+        // eslint-disable-next-line no-await-in-loop
+        await addManualCouponRef.current(code)
+      }
+      setDraftCouponCodes([])
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftCouponCodes, event?.id, packageId, entryType])
 
   if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
   const pkg = event.packages.find((p) => p.id === packageId)
@@ -495,6 +534,48 @@ export function DaftarManualForm() {
   // Usia manual terisi (salah satu kotak) → payload usia manual, server
   // menghitung kategori; dua kotak kosong → usia kosong seperti dulu.
   const manualAgeFilled = manualAge && (ageYears.trim() !== '' || ageMonths.trim() !== '')
+
+  const pkgPromo = pkg ? packagePromoOf(pkg) : null
+  const manualPromoDiscount = entryType === 'REGULAR' && pkgPromo?.promoLive && pkg ? pkg.price - pkgPromo.effectivePrice : 0
+  const manualStacked = resolveStackedDiscount(pkg?.price ?? 0, manualPromoDiscount,
+    appliedCoupons.map((a) => a.raw), 'PACKAGE_PROMO')
+  const manualFinal = entryType === 'GOLDEN' ? 0 : manualStacked.finalAmount
+
+  const addManualCoupon = async (codeRaw: string): Promise<boolean> => {
+    const code = codeRaw.trim().toUpperCase()
+    if (!code) { setCouponError('Masukkan kode kupon.'); return false }
+    if (!pkg) { setCouponError('Pilih paket dulu.'); return false }
+    if (appliedCoupons.some((a) => a.code === code)) {
+      setCouponError(`Kode kupon ${code} sudah terpasang. Satu kode hanya boleh dipakai sekali.`)
+      return false
+    }
+    let raw = 0
+    let couponId: string | undefined
+    if (gasEnabled) {
+      const res = await gasValidateCoupon(code, pkg.gasId ?? pkg.id)
+      if (!res.ok) { setCouponError(res.message); return false }
+      raw = res.discount
+      couponId = res.couponId
+    } else {
+      const found = (state.eventCoupons ?? []).find((c) => c.code.trim().toUpperCase() === code && c.eventId === event.id)
+      const err = eventCouponClaimError(found, pkg.gasId ?? pkg.id)
+      if (err || !found) { setCouponError(err ?? 'Kupon tidak ditemukan.'); return false }
+      raw = eventCouponDiscount(found, { id: pkg.gasId ?? pkg.id, price: pkg.price })
+      couponId = found.id
+    }
+    if (raw <= 0) { setCouponError('Kupon tidak berlaku untuk paket ini.'); return false }
+    const trial = resolveStackedDiscount(pkg.price, manualPromoDiscount,
+      [...appliedCoupons.map((a) => a.raw), raw], 'PACKAGE_PROMO')
+    if (trial.allocations[trial.allocations.length - 1] <= 0) {
+      setCouponError('Tagihan sudah Rp0 — kupon tambahan tidak memberi potongan lagi.')
+      return false
+    }
+    setAppliedCoupons((prev) => prev.some((a) => a.code === code) ? prev : [...prev, { code, couponId, raw }])
+    setCouponError('')
+    return true
+  }
+
+  addManualCouponRef.current = addManualCoupon
 
   const onFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const urls: string[] = []
@@ -538,7 +619,11 @@ export function DaftarManualForm() {
             ? { birthDate: '', ageYears: Number(ageYears), ageMonths: Number(ageMonths), categorySource: 'MANUAL' }
             : { category: effectiveCategory, ...(!manualAge && birth ? { birthDate: birth } : {}) }),
           ...(entryType === 'REGULAR'
-            ? { packageId: pkg?.gasId ?? pkg?.id, paymentStatus, ...(methods[0] ? { paymentMethodLabel: methods[0].label } : {}) }
+            ? { packageId: pkg?.gasId ?? pkg?.id, paymentStatus,
+                couponCodes: appliedCoupons.map((a) => a.code),
+                couponCode: appliedCoupons[0]?.code ?? '',
+                ...(manualPromoDiscount > 0 && pkgPromo ? { expectedPackagePromoPrice: pkgPromo.effectivePrice } : {}),
+                ...(methods[0] ? { paymentMethodLabel: methods[0].label } : {}) }
             : (goldenCode.trim() ? { goldenTicketCode: goldenCode.trim().toUpperCase() } : {})),
           photoIds, draftId,
           whatsappNumber: whatsapp.trim(), instagramHandle: handle.trim(), domicile: domicile.trim(),
@@ -546,7 +631,7 @@ export function DaftarManualForm() {
       const label = res.participantLabel || (entryType === 'GOLDEN' ? 'FREE' : '')
       setResult(`${name.trim()} terdaftar langsung terverifikasi${label ? ` · label ${label}` : ''} · ${res.paymentStatus === 'UNPAID' ? 'belum bayar (tandai lunas di Verifikasi)' : res.paymentStatus === 'FREE' ? 'gratis' : 'lunas'}${photos.length === 0 ? ' · foto menyusul' : ''}.`)
       toast(res.message || 'Peserta manual terdaftar.', 'success')
-      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setManualAge(false); setAgeYears(''); setAgeMonths(''); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode('')
+      setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setManualAge(false); setAgeYears(''); setAgeMonths(''); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode(''); setAppliedCoupons([]); setCouponInput(''); setCouponError('')
       await gasRefresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal mendaftarkan peserta manual.', 'error')
@@ -623,6 +708,35 @@ export function DaftarManualForm() {
             </div>
           )}
         </div>
+        {entryType === 'REGULAR' && pkg && (
+          <div className="mt-4 rounded-xl border border-[var(--line)] p-3">
+            <p className="text-sm font-bold text-slate-800">Kupon potongan (opsional, bisa ditumpuk)</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Harga normal {rupiah(pkg.price)}
+              {manualPromoDiscount > 0 && pkgPromo ? <> → harga promo <strong>{rupiah(pkgPromo.effectivePrice)}</strong></> : ''}
+              {manualStacked.couponDiscount > 0 ? <> → kupon −{rupiah(manualStacked.couponDiscount)}</> : ''}
+              {' '}· total <strong>{rupiah(manualFinal)}</strong>
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Input className="flex-1" value={couponInput} onChange={(e) => { setCouponInput(e.target.value); setCouponError('') }} placeholder="Kode kupon potongan (opsional)" aria-label="Kode kupon manual" />
+              <Button size="sm" variant="ghost" onClick={() => void addManualCoupon(couponInput).then((ok) => { if (ok) setCouponInput('') })}><Ticket size={14} /> Cek kupon</Button>
+            </div>
+            {appliedCoupons.length > 0 && (
+              <div className="mt-2 space-y-1.5">
+                {appliedCoupons.map((a, i) => (
+                  <p key={a.code} className="flex items-center gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-700">
+                    <strong>{a.code}</strong><span>potongan {rupiah(manualStacked.allocations[i] ?? 0)}</span>
+                    <button type="button" aria-label={`Lepas kupon ${a.code}`} className="ml-auto font-bold" onClick={() => setAppliedCoupons((prev) => prev.filter((x) => x.code !== a.code))}>×</button>
+                  </p>
+                ))}
+                <p className="flex justify-between rounded-lg bg-emerald-100/70 px-2.5 py-1.5 text-xs font-bold text-emerald-800">
+                  <span>Total potongan kupon ({appliedCoupons.length} kupon)</span><span>−{rupiah(manualStacked.couponDiscount)}</span>
+                </p>
+              </div>
+            )}
+            {couponError && <p className="mt-1.5 text-xs font-medium text-rose-600" role="alert">{couponError}</p>}
+          </div>
+        )}
         <div className="mt-4">
           <p className="text-sm font-bold text-slate-800">Foto (boleh menyusul, maks {quota})</p>
           <div className="mt-2 flex flex-wrap gap-2">

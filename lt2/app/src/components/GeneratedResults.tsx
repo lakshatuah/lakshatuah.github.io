@@ -234,7 +234,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
                       )}
                       <Button size="sm" variant="ghost" disabled={archiving === design.id} onClick={() => void archiveDesign(design, group.name)}>
                         {archiving === design.id ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />}
-                        {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang arsip' : 'Arsipkan'}
+                        {archiveMarks[design.id]?.status === 'FAILED' ? 'Ulangi' : 'Arsip'}
                       </Button>
                       {design.generatedBy && <span className="text-[11px] text-slate-400">{design.generatedBy}</span>}
                       <Button size="sm" variant="ghost" onClick={() => void shareDesign(design)}><Share2 size={14} /> Bagikan</Button>

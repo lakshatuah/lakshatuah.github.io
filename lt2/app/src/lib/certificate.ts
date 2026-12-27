@@ -21,7 +21,7 @@ export const downloadCertificate = async (
   if (!event || !template) return false
   const data = {
     predikat_juara: title,
-    nama_anak: registration.childFullName,
+    nama_anak: registration.childFullName.split(/\r\n|\r|\n/)[0]?.trim() ?? '',
     kategori: registration.category,
     nomor_peserta: participantLabelOf(registration) || '#000',
     tema_event: event.theme,

@@ -132,7 +132,7 @@ function SpecialOfferBody({ offer, packageName, normalPrice, now, onCta, padRigh
         Ambil Promo
       </Link>
       <p className="mt-2 text-[10px] leading-relaxed text-brand-100 md:text-[11px]">
-        Harga promo berlaku untuk paket ini selama promo berjalan. Promo tidak dapat digabung dengan kupon — potongan terbesar yang dipakai.
+        Harga promo berlaku untuk paket ini selama promo berjalan. Kupon potongan bisa ditumpuk di atas harga promo ini.
       </p>
     </div>
   )

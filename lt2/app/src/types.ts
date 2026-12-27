@@ -455,6 +455,15 @@ export type RegistrationStatus =
   | 'FULFILLED'
   | 'REJECTED'
 
+export interface RegistrationCoupon {
+  couponId?: string
+  code: string
+  discountAmount: number
+  status?: 'LOCKED' | 'REDEEMED' | 'RELEASED' | string
+  /** Sumber lokal: kupon event server atau kupon legacy demo. */
+  source?: 'EVENT' | 'LEGACY'
+}
+
 export interface Registration {
   id: string
   eventId: number
@@ -513,11 +522,18 @@ export interface Registration {
   createdAt: string
   photos: RegistrationPhoto[]
   /* LT2 (opsional): */
-  /** Kupon event (Golden Ticket / Voucher) yang diklaim saat daftar; ditebus saat approve, dilepas saat reject/hapus. */
+  /** Kupon event pertama yang diklaim saat daftar (kompatibilitas lama);
+   *  daftar lengkapnya di coupons/eventCouponIds. */
   eventCouponId?: string | null
+  /** Semua kupon bertumpuk pendaftaran ini + snapshot potongan per kupon. */
+  coupons?: RegistrationCoupon[]
+  couponCodes?: string[]
+  eventCouponIds?: string[]
+  /** Total potongan kupon saja (promo terpisah di promoDiscountAmount). */
+  couponDiscountAmount?: number
   /** Label metode bayar yang tampil; 'Lainnya' bila tidak ada metode yang dipilih. */
   paymentMethodLabel?: string
-  /** Special Offer yang dipakai (id promo server); kosong bila kupon yang menang / tanpa promo. */
+  /** Special Offer yang dipakai (id promo server); kosong bila tanpa promo. Kupon ditumpuk di atas harga promo. */
   specialOfferId?: string
   /** Judul promo saat dipakai (jejak tampil Admin/Owner + laporan). */
   specialOfferTitle?: string

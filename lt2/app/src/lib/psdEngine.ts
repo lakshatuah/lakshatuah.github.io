@@ -1193,8 +1193,27 @@ export const adaptNomorPesertaValue = (originalText: string, value: string, kate
  * renggang); contoh lama "Usia : ..." tetap apa adanya (tanpa regresi
  * master resmi). Hanya layer usia/domisili.
  */
+/**
+ * Nilai nama_anak tidak boleh membawa baris info data lama
+ * ("Nama\nUsia: …\nDomisili: …\nIG: …" — Alyssa 2026-12-27): baris
+ * info dan sesudahnya dibuang, nama (termasuk nama 2 baris sah)
+ * dipertahankan. Pertahanan kedua sesudah valuesOf memisahkannya,
+ * supaya jalur mana pun yang mengirim nama multi-baris tidak
+ * menggambar blok info di layer nama menimpa usia/domisili. Murni.
+ */
+export const stripNameInfoLines = (value: string): string => {
+  const kept: string[] = []
+  for (const line of String(value ?? '').split(/\r\n|\r|\n/)) {
+    if (/^\s*(usia|domisili|ig|instagram)\s*:/i.test(line)) break
+    kept.push(line)
+  }
+  return kept.join('\n').trim()
+}
+
 export const adaptLabelValue = (layerName: string, originalText: string, value: string): string => {
-  if (layerName !== 'usia' && layerName !== 'domisili') return value
+  if (layerName === 'nama_anak') return stripNameInfoLines(value)
+  if (layerName !== 'usia' && layerName !== 'domisili'
+    && layerName !== 'ig' && layerName !== 'instagram') return value
   const orig = /^\s*([^:\n]+?)(\s*):/.exec(originalText)
   if (!orig) return value
   const label = orig[1].trim()
@@ -1455,13 +1474,44 @@ const drawPsdText = (ctx: CanvasRenderingContext2D, layer: Layer, value: string,
   // seperti fitLine di build script. Ambang berdasar advance menyusutkan
   // nama master sia-sia (advance 565 × 1.22 = 689 > kotak 674, padahal
   // tinta 667 ≤ 674).
+  // Kotak layer nama adalah kotak teks CONTOH ("Nama Anak" 311px di
+  // master hijau), bukan batas data asli: nama panjang menyusut ke
+  // lebar longgar 1,85× kotak (sama APK native; ruang kotak DATA
+  // PESERTA) dengan lantai 55% ukuran master, dan hanya dipecah maks
+  // 2 baris bila tetap tidak muat — bukan mengecil ke 311px sampai
+  // tak terbaca, bukan pula meluber menimpa baris di bawahnya.
+  // Usia/domisili/ig longgar 1,15× sama APK.
+  const layerName = (layer.name ?? '').toLowerCase()
+  const canvasW = ctx.canvas?.width ?? 0
+  const looseWidth = layerName === 'nama_anak'
+    ? Math.min(box.width * 1.85, canvasW > 0 ? Math.max(box.width, canvasW - box.x - 24) : box.width * 1.85)
+    : ['usia', 'domisili', 'ig', 'instagram'].includes(layerName)
+      ? box.width * 1.15
+      : box.width
+  const sizeFloor = layerName === 'nama_anak'
+    ? Math.max(8, baseFontSize * 0.55)
+    : 8
   let inks = drawLines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
+  const widestInk = () => Math.max(0, ...inks.map((ink) => (ink ? ink.w : 0))) * sx
   let guard = 0
-  while (fontSize > 8 && guard++ < 12) {
-    const widest = Math.max(0, ...inks.map((ink) => (ink ? ink.w : 0))) * sx
-    if (widest <= box.width) break
-    fontSize = Math.max(8, fontSize * 0.92)
+  while (fontSize > sizeFloor && guard++ < 24) {
+    if (widestInk() <= looseWidth) break
+    fontSize = Math.max(sizeFloor, fontSize * 0.94)
     inks = drawLines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
+  }
+  if (layerName === 'nama_anak' && drawLines.length === 1 && widestInk() > looseWidth) {
+    const split = splitBalancedLines(drawLines[0]!)
+    if (split.includes('\n')) {
+      drawLines = split.split('\n')
+      fontSize = Math.min(baseFontSize * 0.92, Math.max(fontSize, baseFontSize * 0.62))
+      inks = drawLines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
+      guard = 0
+      while (fontSize > Math.max(8, baseFontSize * 0.42) && guard++ < 24) {
+        if (widestInk() <= looseWidth) break
+        fontSize = Math.max(Math.max(8, baseFontSize * 0.42), fontSize * 0.94)
+        inks = drawLines.map((line) => measureLineInk(ctx, line, fontStr(fontSize)))
+      }
+    }
   }
   ctx.font = fontStr(fontSize)
   ctx.fillStyle = style.fillColor ? psdColorCss(style.fillColor) : '#2b2b2b'
@@ -1625,12 +1675,14 @@ const drawPsdPhoto = async (
  */
 export const PERSONAL_PSD_LAYER_TOKENS = [
   'nama_anak', 'nomor_peserta', 'kategori', 'usia', 'domisili',
-  'predikat_juara', 'tema_event', 'biaya_daftar',
+  'predikat_juara', 'tema_event', 'biaya_daftar', 'instagram',
 ] as const
 
 export const isPersonalDataLayer = (layerName: string): boolean => {
   // Bandingkan tanpa pemisah ('biaya_daftar' == 'biaya daftar' == 'biaya-daftar').
   const flat = layerName.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // 'ig' hanya cocok persis: includes('ig') akan menelan 'tagline'.
+  if (flat === 'ig') return true
   return (PERSONAL_PSD_LAYER_TOKENS as readonly string[]).some((token) => {
     const flatToken = token.replace(/[^a-z0-9]/g, '')
     return flat === flatToken || flat.includes(flatToken)

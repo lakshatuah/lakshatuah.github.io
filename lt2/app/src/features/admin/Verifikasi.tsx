@@ -7,7 +7,7 @@ import { useToast } from '../../components/ui'
 import { PhotoImg } from '../../components/PhotoImg'
 import { fetchPhotoDataUrl, resolvePhotoUrls } from '../../lib/gasPhoto'
 import { autoGenerateJobBadge, frameJobKey } from '../../lib/autoGenerate'
-import { formatDate, getEvent, isApprovedStatus, normalizeHandle, participantWaLink, rupiah, SOP_STATUS_LABELS, totalEngagement } from '../../lib/utils'
+import { formatDate, getEvent, isApprovedStatus, normalizeHandle, participantWaLink, registrationCoupons, rupiah, SOP_STATUS_LABELS, totalEngagement } from '../../lib/utils'
 import { canWaPaymentReminder, waPackageUpgradeApproved, waPackageUpgradeRejected, waPaymentReminder } from '../../lib/waMessages'
 import { summarizeBatchVerify, type BatchVerifySummary } from '../../lib/batchVerify'
 import type { Category, PackageUpgrade, Registration } from '../../types'
@@ -234,7 +234,7 @@ function UpgradePanel({ eventId }: { eventId: number }) {
 }
 
 export function Verifikasi() {
-  const { state, setActiveEvent, gasError, gasRefresh, approveRegistration, rejectRegistration, batchVerifyRegistrations, markPosted, unpublishRegistration, setRegistrationStatus, updateEngagement, releaseCoupon, deleteRegistration } = useStore()
+  const { state, setActiveEvent, gasError, gasRefresh, approveRegistration, rejectRegistration, batchVerifyRegistrations, markPosted, unpublishRegistration, setRegistrationStatus, updateEngagement, releaseRegistrationCoupons, deleteRegistration } = useStore()
   const toast = useToast()
   const [searchParams] = useSearchParams()
   // mA-5: tab awal bisa dibuka lewat ?tab= (dipakai chip SOP Dashboard).
@@ -560,7 +560,9 @@ export function Verifikasi() {
             <div key={`${tab}-${query}-${sortNewest}`} className="space-y-2 lg:hidden">
               {regs.map((r) => {
                 const pkg = event?.packages.find((p) => p.id === r.packageId)
-                const coupon = state.coupons.find((c) => c.id === r.couponId)
+                const couponCodes = registrationCoupons(r).map((e) => e.code
+                  || state.coupons.find((c) => c.id === e.couponId)?.couponCode
+                  || (state.eventCoupons ?? []).find((c) => c.id === e.couponId)?.code || '').filter(Boolean)
                 // Auto-generate: penanda frame otomatis untuk baris ini.
                 const frameJob = state.autoGenerateJobs?.[frameJobKey(r.id)]
                 const frameBadge = autoGenerateJobBadge(frameJob, 'Frame')
@@ -576,7 +578,7 @@ export function Verifikasi() {
                         <p className="truncate text-[11px] text-slate-500">{r.instagramHandle} · {r.domicile} · {formatDate(r.createdAt)}</p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{hasManualAge(r) ? ' · usia pilihan sendiri' : r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}
-                          {coupon && <Badge tone="amber">{coupon.couponCode}</Badge>}
+                          {couponCodes.map((code) => <Badge key={code} tone="amber">{code}</Badge>)}
                           <span className="text-[11px] font-semibold text-slate-600">{rupiah(r.finalAmount)}</span>
                           {frameBadge ? <span title={frameJob?.message}><Badge tone={frameBadge.tone}>{frameBadge.label}</Badge></span> : r.frameReady ? <Badge tone="green">Ber-frame siap (server)</Badge> : null}
                         </div>
@@ -599,7 +601,9 @@ export function Verifikasi() {
                 <tbody className="divide-y divide-slate-100">
                   {regs.map((r) => {
                     const pkg = event?.packages.find((p) => p.id === r.packageId)
-                    const coupon = state.coupons.find((c) => c.id === r.couponId)
+                    const couponCodes = registrationCoupons(r).map((e) => e.code
+                      || state.coupons.find((c) => c.id === e.couponId)?.couponCode
+                      || (state.eventCoupons ?? []).find((c) => c.id === e.couponId)?.code || '').filter(Boolean)
                     const frameJob = state.autoGenerateJobs?.[frameJobKey(r.id)]
                     const frameBadge = autoGenerateJobBadge(frameJob, 'Frame')
                     return (
@@ -618,7 +622,7 @@ export function Verifikasi() {
                         <td><Badge tone={r.category === 'BABY' ? 'purple' : r.category === 'OPEN' ? 'amber' : 'blue'}>{r.category}{hasManualAge(r) ? ' · usia pilihan sendiri' : r.categorySource && r.categorySource !== 'DOB' ? ' · pilihan sendiri' : ''}</Badge>{isGolden(r) && <Badge tone="amber">FREE</Badge>}{r.paymentStatus === 'UNPAID' && <Badge tone="red">Belum bayar</Badge>}</td>
                         <td className="text-xs text-slate-600">{pkg?.packageName ?? '-'}<br /><span className="text-slate-500">{r.photos.length} foto · {r.intakeSource === 'ADMIN_MANUAL' ? 'Manual' : 'Portal'}</span></td>
                         <td className="font-semibold text-slate-700">{rupiah(r.finalAmount)}</td>
-                        <td>{coupon ? <Badge tone="amber">{coupon.couponCode}</Badge> : <span className="text-slate-300">-</span>}</td>
+                        <td>{couponCodes.length ? <span className="flex flex-wrap gap-1">{couponCodes.map((code) => <Badge key={code} tone="amber">{code}</Badge>)}</span> : <span className="text-slate-300">-</span>}</td>
                         <td className="text-xs text-slate-500">{formatDate(r.createdAt)}</td>
                         <td className="text-right">
                           <div className="flex justify-end gap-2">{rowActions(r)}</div>
@@ -646,7 +650,7 @@ export function Verifikasi() {
               {/* MA-12: rincian pembayaran — paket, metode, dan jumlah. */}
               <p><span className="text-slate-500">Paket:</span> {event?.packages.find((p) => p.id === detail.packageId)?.packageName ?? '-'}</p>
               <p><span className="text-slate-500">Metode bayar:</span> {detail.paymentMethodLabel ?? detail.paymentMethod ?? '-'}</p>
-              <p><span className="text-slate-500">Tagihan:</span> {isGolden(detail) ? <strong>GRATIS (Golden Ticket FREE)</strong> : <>{rupiah(detail.originalAmount)}{detail.discountAmount > 0 ? ` − diskon ${rupiah(detail.discountAmount)}` : ''} = <strong>{rupiah(detail.finalAmount)}</strong>{detail.discountSource === 'PACKAGE_PROMO' ? ' · PROMO paket' : ''}</>}</p>
+              <p><span className="text-slate-500">Tagihan:</span> {isGolden(detail) ? <strong>GRATIS (Golden Ticket FREE)</strong> : <>{rupiah(detail.originalAmount)}{(detail.promoDiscountAmount ?? 0) > 0 ? ` − promo ${rupiah(detail.promoDiscountAmount ?? 0)}` : ''}{registrationCoupons(detail).map((e) => ` − kupon ${e.code} ${rupiah(e.discountAmount)}`).join('')} = <strong>{rupiah(detail.finalAmount)}</strong></>}</p>
               {detail.specialOfferId && (
                 <p className="col-span-2">
                   <span className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-brand-800 px-2.5 py-1 text-[11px] font-bold text-gold-300">
@@ -749,25 +753,21 @@ export function Verifikasi() {
                 {isGolden(detail) ? <><strong>Golden Ticket FREE</strong> — gratis 3 foto, tidak ada bukti bayar.</> : detail.paymentStatus === 'UNPAID' ? <><strong>Belum bayar</strong> — tandai lunas setelah pembayaran diterima.</> : <><strong>Belum ada bukti bayar</strong> — pendaftaran ini belum melampirkan bukti transfer. Minta bukti bayar kepada pendaftar sebelum menyetujui.</>}
               </div>
             )}
-            {detail.status === 'PENDING_VERIFY' && detail.couponId && (
+            {detail.status === 'PENDING_VERIFY' && registrationCoupons(detail).some((e) => e.status === 'LOCKED' || !e.status) && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold-200 bg-gold-50/70 px-3 py-2.5">
                 <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-gold-900">
-                  Pendaftaran ini mengklaim kupon <strong>{state.coupons.find((c) => c.id === detail.couponId)?.couponCode ?? ''}</strong> — kupon terkunci selama pendaftaran menunggu verifikasi (maks. 48 jam, lalu lepas otomatis). Lepas sekarang bila pendaftar batal.
+                  Pendaftaran ini mengklaim kupon <strong>{registrationCoupons(detail).map((e) => `${e.code} (−${rupiah(e.discountAmount)})`).join(', ')}</strong> — semua kupon terkunci selama pendaftaran menunggu verifikasi (maks. 48 jam, lalu lepas otomatis). Approve menebus semuanya, tolak melepas semuanya. Lepas sekarang bila pendaftar batal.
                 </p>
                 <Button
                   size="sm"
                   variant="ghost"
                   onClick={async () => {
-                    // ADAPTASI PORT (kolisi store, di luar daftar KOLISI tugas):
-                    // live releaseCoupon(registrationId) → Promise; lt2
-                    // releaseCoupon(couponId) → ActionResult sinkron. Tombol ini
-                    // hanya tampil bila detail.couponId ada (guard JSX di atas).
-                    const res = await releaseCoupon(detail.couponId ?? '')
-                    if (res.ok) { toast('Kupon dilepas — bisa dipakai pendaftaran lain.'); setDetail(null) }
+                    const res = await releaseRegistrationCoupons(detail.id)
+                    if (res.ok) { toast('Semua kupon dilepas — bisa dipakai pendaftaran lain.'); setDetail(null) }
                     else toast(res.message, 'error')
                   }}
                 >
-                  <TicketX size={14} /> Lepas kupon
+                  <TicketX size={14} /> Lepas semua kupon
                 </Button>
               </div>
             )}

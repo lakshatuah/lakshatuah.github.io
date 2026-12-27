@@ -579,6 +579,19 @@ export function Keuangan() {
             </tbody>
           </table>
         </div>
+        {finance.couponCostItems.length > 0 && (
+          <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+            <p className="font-bold text-slate-800">Rincian biaya kupon ditebus (total {rupiah(finance.couponCost)})</p>
+            <ul className="mt-1 space-y-0.5">
+              {finance.couponCostItems.map((item) => (
+                <li key={item.couponId || item.code} className="flex justify-between gap-2">
+                  <span>{item.code || item.couponId} · {item.count}× ditebus</span>
+                  <strong className="text-rose-500">-{rupiah(item.discountAmount)}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Card>
 
       </div>

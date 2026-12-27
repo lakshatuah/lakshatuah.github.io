@@ -382,6 +382,13 @@ export const processGeneratedUploadQueue = (): Promise<void> => {
       if (!entry) { setArchiveProgress(null); return }
       total = Math.max(total, done + readGeneratedUploadQueue().filter((e) => e.status === 'pending').length)
       setArchiveProgress({ done, total, current: entry.title })
+      // Berkas yang sama sudah di server (penanda artworkKey sama,
+      // mis. hasil unduhan server yang sempat terantre): buang entri
+      // tanpa unggah ulang.
+      if (readGeneratedServerMarks()[entry.key]?.artworkKey === entry.artworkKey) {
+        saveQueue(readGeneratedUploadQueue().filter((e) => e.key !== entry.key))
+        continue
+      }
       const patch = (next: Partial<GeneratedUploadEntry>) => {
         saveQueue(readGeneratedUploadQueue().map((e) => (e.key === entry.key ? { ...e, ...next, updatedAt: new Date().toISOString() } : e)))
       }
@@ -485,8 +492,12 @@ export interface GeneratedSyncStatus {
 export const photoSyncStatus = (
   plan: ParticipantPhotoSyncPlan,
   queue: GeneratedUploadEntry[],
+  marks: Record<string, GeneratedServerMark> = {},
 ): GeneratedSyncStatus => {
-  const entries = queue.filter((e) => e.photoId === plan.photoId)
+  // Entri antrean yang berkasnya sudah berpenanda terkirim/unduhan
+  // server bukan "Menunggu unggah" — berkas yang sama sudah di server.
+  const entries = queue.filter((e) => e.photoId === plan.photoId
+    && marks[e.key]?.artworkKey !== e.artworkKey)
   const failed = entries.find((e) => e.status === 'failed')
   if (failed) return { kind: 'failed', label: `Gagal unggah: ${failed.error || 'sebab tidak diketahui'}` }
   if (entries.some((e) => e.status === 'pending') || plan.uploadFrame || plan.uploadPsd) {
@@ -501,8 +512,9 @@ export const photoSyncStatus = (
 export const participantSyncStatus = (
   plans: ParticipantPhotoSyncPlan[],
   queue: GeneratedUploadEntry[],
+  marks: Record<string, GeneratedServerMark> = {},
 ): GeneratedSyncStatus => {
-  const statuses = plans.map((plan) => photoSyncStatus(plan, queue))
+  const statuses = plans.map((plan) => photoSyncStatus(plan, queue, marks))
   const failed = statuses.find((s) => s.kind === 'failed')
   if (failed) return failed
   if (statuses.some((s) => s.kind === 'waiting')) return { kind: 'waiting', label: 'Menunggu unggah' }

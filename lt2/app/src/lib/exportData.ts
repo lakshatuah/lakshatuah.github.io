@@ -69,7 +69,8 @@ export const buildSectionCsv = (state: AppState, section: ExportSection, eventId
       [
         ['Mode laporan', f.mode],
         ['Pendapatan kotor (Σ harga paket pendaftar belum ditolak)', f.grossIncome],
-        ['Biaya kupon REDEEMED (GT = harga paket penuh, Voucher = diskon)', f.couponCost],
+        ['Biaya kupon REDEEMED (snapshot per kupon bertumpuk)', f.couponCost],
+        ...f.couponCostItems.map((item) => [`Biaya kupon ${item.code || item.couponId} (${item.count}x ditebus)`, item.discountAmount] as [string, number]),
         ['Pendapatan setelah biaya kupon', f.netIncome],
         ['Hadiah tunai (per baris Winner)', f.cashPrizes],
         ['Total nilai hadiah (tunai + kupon)', f.totalPrizeValue],

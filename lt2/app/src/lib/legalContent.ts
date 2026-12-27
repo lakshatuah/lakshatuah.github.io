@@ -143,7 +143,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     heading: 'Pendaftaran dan pembayaran',
     paragraphs: [
       'Pendaftaran dilakukan lewat situs ini (atau dibantu Admin lewat WhatsApp/DM) dan wajib menyelesaikan pembayaran sesuai paket yang dipilih. Pendaftaran diverifikasi Admin; nomor peserta diterbitkan setelah pendaftaran disetujui. Foto peserta yang disetujui kemudian diposting panitia ke Instagram.',
-      'Kupon Golden Ticket dan Voucher hanya berlaku sesuai ketentuan kuponnya dan tidak bisa digabung dengan promo Special Offer — potongan terbesar yang dipakai. Promo Special Offer berlaku selama masa dan kuota klaimnya masih ada.',
+      'Beberapa kupon potongan yang berbeda bisa ditumpuk dalam satu pendaftaran dan total potongannya dijumlah di atas harga promo (promo paket atau Special Offer) yang berlaku, dibatasi tidak melebihi harga sesudah promo. Kode kupon yang sama tidak bisa dipakai dua kali dalam satu pendaftaran. Golden Ticket FREE adalah entri gratis tersendiri dan tidak bisa digabung kupon potongan. Promo Special Offer berlaku selama masa dan kuota klaimnya masih ada.',
     ],
   },
   {

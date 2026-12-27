@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122705
+export const WEBAPP_REVISION = 2026122706
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-frame-rapi-voucher-tumpuk-v163",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Teks frame rapi lagi + voucher bisa ditumpuk",
+    "items": [
+      "Nama peserta yang tersimpan bersama baris Usia/Domisili/Instagram kini dipisah sebelum digenerate: frame hanya menampilkan nama di baris nama, usia dan domisili satu kali di barisnya, tidak bertumpuk dan tidak dobel. Nama panjang muat rapi maksimal dua baris di kotak DATA PESERTA.",
+      "Voucher/kupon kini bisa ditumpuk lebih dari satu dalam satu pendaftaran: tambah kode satu per satu sebelum memilih pembayaran, lihat potongan tiap kupon dan totalnya, lepas kupon yang tidak jadi dipakai. Kupon ditumpuk di atas harga promo dan totalnya tidak melebihi harga sesudah promo. Golden Ticket FREE tetap tanpa kupon.",
+      "Frame hasil unduhan arsip server tidak lagi ditandai Menunggu unggah dan tidak diunggah ulang. Tombol Arsip di kartu foto tampil utuh, tidak terpotong."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-sinkron-arsip-instan-v162",
     "date": "2026-12-27",

@@ -7,7 +7,7 @@ import { resolveArtwork } from '../../lib/assetStore'
 import { PhotoImg } from '../../components/PhotoImg'
 import { resolvePhotoUrls, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { isGasEnabled, isInstagramPostUrl, normalizePostUrl, readFileAsDataUrl, resizeImageToJpeg, uploadPhotoToGas, uploadTestimonialMediaToGas, validateTestimonialMediaFile } from '../../lib/gas'
-import { belowPhotoQuotaMessage, categoryLabel, eventIg, eventIgLink, eventWa, eventWaLink, FRAME_FEE_LABEL, formatDate, isApprovedStatus, padNumber, REGISTRATION_STAGES, rupiah, SOP_STATUS_LABELS, stageIndex, totalEngagement, validateTestimonial, validateWaNumber } from '../../lib/utils'
+import { belowPhotoQuotaMessage, categoryLabel, eventIg, eventIgLink, eventWa, eventWaLink, FRAME_FEE_LABEL, formatDate, isApprovedStatus, padNumber, REGISTRATION_STAGES, registrationCoupons, rupiah, SOP_STATUS_LABELS, stageIndex, totalEngagement, validateTestimonial, validateWaNumber } from '../../lib/utils'
 import { frameShareAvailability, frameShareFileName, frameShareText } from '../../lib/shareFrame'
 import { participantCertificateAvailability, PARTICIPANT_CERTIFICATE_PREDICATE, participantCertificateFileName } from '../../lib/participantCertificate'
 import { OfflineBanner } from './OfflineBanner'
@@ -860,7 +860,7 @@ export function UpgradeSection({ res, onRefresh }: { res: StatusLookupResult; on
             <p className="flex justify-between gap-2"><span>Harga {selected.name}{selected.promoLive ? ' (PROMO)' : ''}</span><strong>{selected.promoLive && selected.normalPrice ? <><span className="font-medium text-slate-400 line-through">{rupiah(selected.normalPrice)}</span> {rupiah(selected.price)}</> : rupiah(selected.price)}</strong></p>
             <p className="flex justify-between gap-2"><span>Nilai paket awalmu ({info.currentPackageName})</span><span>− {rupiah(info.currentAmount)}</span></p>
             {info.discountKept > 0 && (
-              <p className="text-[11px] text-slate-500">Sudah termasuk diskon {rupiah(info.discountKept)} yang kamu pakai saat daftar — diskonnya tetap berlaku, kupon tidak bisa dipakai ulang.</p>
+              <p className="text-[11px] text-slate-500">Sudah termasuk diskon {rupiah(info.discountKept)} yang kamu pakai saat daftar{(info.coupons ?? []).length ? ` (kupon ${(info.coupons ?? []).map((e) => `${e.code} −${rupiah(e.discountAmount)}`).join(', ')})` : ''} — diskonnya tetap berlaku, kupon tidak bisa dipakai ulang.</p>
             )}
             <p className="mt-1 flex justify-between gap-2 border-t border-[var(--line)] pt-1.5 text-[13px] sm:text-sm">
               <span className="font-bold">Sisa yang kamu transfer</span>
@@ -1291,6 +1291,12 @@ export function Status() {
                     {/* Paket + harga yang dibayar (dikirim server lookup). */}
                     {(r.packageName || r.finalAmount > 0 || isGolden(r) || r.paymentStatus === 'UNPAID') && (
                       <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs">{[r.packageName, isGolden(r) ? 'GRATIS' : r.finalAmount > 0 ? rupiah(r.finalAmount) : '', paymentStatusLabel(r)].filter(Boolean).join(' · ')}</p>
+                    )}
+                    {registrationCoupons(r).length > 0 && (
+                      <p className="mt-0.5 text-[11px] text-emerald-700 sm:text-xs">
+                        Kupon terpakai: {registrationCoupons(r).map((e) => `${e.code} (−${rupiah(e.discountAmount)})`).join(', ')}
+                        {(r.promoDiscountAmount ?? 0) > 0 ? ` · promo −${rupiah(r.promoDiscountAmount ?? 0)}` : ''}
+                      </p>
                     )}
                   </div>
                 </div>

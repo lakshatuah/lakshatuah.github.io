@@ -1,4 +1,4 @@
-import type { Category, ContestEvent, Coupon, EventPackage, EventTemplate, HomeConfig, Prize, Registration, TemplateType, TrophyType, Winner } from '../types'
+import type { Category, ContestEvent, Coupon, EventPackage, EventTemplate, HomeConfig, Prize, Registration, RegistrationCoupon, TemplateType, TrophyType, Winner } from '../types'
 
 export const uid = (prefix = 'id') => `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`
 
@@ -790,16 +790,45 @@ export const defaultHomeConfig = (eventId: number): HomeConfig => ({
   ],
 })
 
-/** Cek apakah kupon event bisa diklaim untuk paket tertentu; kembalikan pesan bila tidak. */
+/** Snapshot semua kupon satu pendaftaran; baris lama jatuh ke kupon
+ *  tunggal legacy/event. Satu sumber untuk Verifikasi, Cek Status,
+ *  keuangan, dan ekspor. */
+export const registrationCoupons = (r: Registration): RegistrationCoupon[] => {
+  if (r.coupons && r.coupons.length) return r.coupons
+  const snap = r.couponDiscountAmount ?? r.discountAmount ?? 0
+  if (r.eventCouponId) {
+    return [{ couponId: r.eventCouponId, code: r.couponCodes?.[0] ?? '', discountAmount: snap, source: 'EVENT' }]
+  }
+  if (r.couponId) {
+    return [{ couponId: r.couponId, code: r.couponCodes?.[0] ?? '', discountAmount: snap, source: 'LEGACY' }]
+  }
+  return []
+}
+
+/** Jumlah klaim pending segar satu kupon event dari pendaftaran lokal
+ *  (untuk kuota limit; tanpa limit tidak pernah menghalangi). */
+export const eventCouponPendingClaims = (
+  registrations: Registration[], couponId: string, nowMs = Date.now(),
+): number => registrations.filter((r) =>
+  r.status === 'PENDING_VERIFY'
+  && nowMs - new Date(r.createdAt).getTime() <= STALE_CLAIM_MS
+  && registrationCoupons(r).some((e) => e.couponId === couponId && e.status !== 'RELEASED' && e.status !== 'REDEEMED'),
+).length
+
+/** Cek apakah kupon event bisa diklaim untuk paket tertentu; kembalikan
+ *  pesan bila tidak. Kuota = limit pemakaian (0 = tanpa limit): status
+ *  LOCKED/REDEEMED hanya ringkasan klaim, bukan pengunci satu-klaim —
+ *  kode bersama tanpa limit bisa dipakai banyak peserta. */
 export const eventCouponClaimError = (
   coupon: { status: string; limit: number; usedCount: number; expiresAt?: string; appliesToPackageIds: string[] } | undefined,
   packageId: number | string,
   nowMs = Date.now(),
+  pendingClaims = 0,
 ): string | null => {
   if (!coupon) return 'Kupon tidak ditemukan.'
-  if (coupon.status !== 'ACTIVE') return 'Kupon tidak aktif atau sudah terpakai.'
-  if (coupon.limit > 0 && coupon.usedCount >= coupon.limit) return 'Kuota klaim kupon ini sudah habis.'
+  if (coupon.status === 'EXPIRED') return 'Kupon sudah tidak aktif.'
   if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < nowMs) return 'Kupon sudah kedaluwarsa.'
+  if (coupon.limit > 0 && coupon.usedCount + pendingClaims >= coupon.limit) return 'Kuota klaim kupon ini sudah habis.'
   if (coupon.appliesToPackageIds.length > 0 && !coupon.appliesToPackageIds.includes(String(packageId))) {
     return 'Kupon ini tidak berlaku untuk paket yang dipilih.'
   }

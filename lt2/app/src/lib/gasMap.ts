@@ -19,7 +19,7 @@
 import type {
   Announcement, AppState, CatalogPackage, CertificateKind, ContestEvent, CostCategory, CostItem, CostStatus,
   EventCoupon, EventPackage, EventTemplate, FaqItem, GeneratedDesign, HomeSlide, LayoutConfig, PaymentMethodItem,
-  JudgingMark, PackageUpgrade, Prize, PrizeType, Registration, RegistrationPhoto, SpecialOffer, StaffUser, TemplateType, TestimonialItem, TrophyType, Winner,
+  JudgingMark, PackageUpgrade, Prize, PrizeType, Registration, RegistrationCoupon, RegistrationPhoto, SpecialOffer, StaffUser, TemplateType, TestimonialItem, TrophyType, Winner,
 } from '../types'
 import { makeHomeSlides, makeTemplates } from '../data/seed'
 import { defaultHomeConfig, enabledCategoriesOf, formatWaDisplay, isTestEventTitle, manualAgeDisplay, normalizeWa, parseEnabledCategories } from './utils'
@@ -653,6 +653,40 @@ export const mapGasPhotoToLocal = (row: GasRow): RegistrationPhoto => ({
   isShortlisted: toBool(row.isShortlisted),
 })
 
+/** Snapshot kupon bertumpuk dari baris server: field terstruktur
+ *  `coupons` utama, lalu couponsJson, lalu kupon tunggal lama. */
+export const mapGasCouponsToLocal = (row: GasRow): RegistrationCoupon[] => {
+  const fromArray = (raw: unknown): RegistrationCoupon[] => {
+    if (!Array.isArray(raw)) return []
+    return raw.flatMap((e) => {
+      if (!e || typeof e !== 'object') return []
+      const o = e as GasRow
+      const code = toStr(o.code ?? o.couponCode).trim().toUpperCase()
+      const couponId = optStr(o.couponId ?? o.id)
+      if (!code && !couponId) return []
+      return [{
+        couponId, code,
+        discountAmount: Math.max(0, toNum(o.discountAmount ?? o.discount)),
+        status: optStr(o.status),
+        source: 'EVENT' as const,
+      }]
+    })
+  }
+  let entries = fromArray(row.coupons)
+  if (!entries.length && typeof row.couponsJson === 'string' && row.couponsJson.trim()) {
+    try { entries = fromArray(JSON.parse(row.couponsJson)) } catch { entries = [] }
+  }
+  if (!entries.length && (optStr(row.couponId) || optStr(row.couponCode))) {
+    entries = [{
+      couponId: optStr(row.couponId),
+      code: toStr(row.couponCode).trim().toUpperCase(),
+      discountAmount: Math.max(0, toNum(row.couponDiscountAmount ?? row.discountAmount)),
+      source: 'EVENT',
+    }]
+  }
+  return entries
+}
+
 export const mapGasRegistrationToLocal = (
   row: GasRow,
   photos: GasRow[],
@@ -678,6 +712,10 @@ export const mapGasRegistrationToLocal = (
   packageName: optStr(row.packageName),
   couponId: undefined,
   eventCouponId: optStr(row.couponId) ?? null,
+  coupons: mapGasCouponsToLocal(row),
+  couponCodes: mapGasCouponsToLocal(row).map((e) => e.code).filter(Boolean),
+  eventCouponIds: mapGasCouponsToLocal(row).map((e) => e.couponId).filter((x): x is string => !!x),
+  couponDiscountAmount: toNum(row.couponDiscountAmount),
   specialOfferId: optStr(row.specialOfferId),
   specialOfferTitle: optStr(row.specialOfferTitle),
   promoDiscountAmount: toNum(row.promoDiscountAmount),
@@ -1886,10 +1924,13 @@ export interface MirrorRegistrationOptions {
   onProgress?: (progress: MirrorProgress) => void
   /** Id paket GAS (string) untuk tiap id paket legacy (number). */
   reversePkgMap: Map<number, string>
-  /** Kode kupon event yang diklaim (bila ada). */
+  /** Kode kupon pertama (kompatibilitas lama). */
   couponCode?: string
+  /** Semua kode kupon bertumpuk; dikirim sebagai couponCodes[] +
+   *  couponCode pertama. */
+  couponCodes?: string[]
   /** Special Offer yang dipilih pendaftar (server memvalidasi ulang;
-   *  promo vs kupon tidak ditumpuk — potongan lebih besar menang). */
+   *  kupon ditumpuk di atas harga promo). */
   specialOfferId?: string
   /** Harga promo yang dilihat pendaftar — server menolak berkode
    *  SPECIAL_OFFER_UNAVAILABLE bila berubah/berakhir/habis. */
@@ -2047,7 +2088,8 @@ export const mirrorRegistrationToGas = async (
       instagramHandle: reg.instagramHandle,
       whatsappNumber: normalizeWa(reg.whatsappNumber),
       photoIds,
-      couponCode: opts.couponCode ?? '',
+      couponCodes: opts.couponCodes ?? (opts.couponCode ? [opts.couponCode] : []),
+      couponCode: opts.couponCodes?.[0] ?? opts.couponCode ?? '',
       specialOfferId: opts.specialOfferId ?? '',
       expectedPromoPrice: opts.expectedPromoPrice ?? '',
       // Id lokal numerik hasil hash hidrasi BUKAN id Sheet — kembalikan
@@ -2127,7 +2169,8 @@ export const mirrorManualRegistrationToGas = async (
       instagramHandle: reg.instagramHandle,
       whatsappNumber: normalizeWa(reg.whatsappNumber),
       photoIds,
-      couponCode: opts.couponCode ?? '',
+      couponCodes: opts.couponCodes ?? (opts.couponCode ? [opts.couponCode] : []),
+      couponCode: opts.couponCodes?.[0] ?? opts.couponCode ?? '',
       specialOfferId: opts.specialOfferId ?? '',
       expectedPromoPrice: opts.expectedPromoPrice ?? '',
       paymentMethodId: reg.paymentMethodId != null && reg.paymentMethodId !== ''

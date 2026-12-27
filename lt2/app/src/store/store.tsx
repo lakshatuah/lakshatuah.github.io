@@ -34,7 +34,7 @@ import { cancelFrameJob, healStaleGenerateJobs } from '../lib/autoGenerate'
 import {
   SOP_STATUS_LABELS, canReopenEvent, categoryLabel, classifyAge, classifyManualAge, defaultHomeConfig, enabledCategoriesOf, eventCouponClaimError,
   formatWinnerAddress, isApprovedStatus, isTestEventTitle, migrateRegistrationStatus,
-  formatWaDisplay, normalizeHandle, normalizeWa, parseStatusQuery, registrationStatusLabel, resolveWinnerPhoto, staleLockedCouponIds, uid,
+  eventCouponPendingClaims, formatWaDisplay, normalizeHandle, normalizeWa, parseStatusQuery, registrationCoupons, registrationStatusLabel, resolveWinnerPhoto, staleLockedCouponIds, uid,
   parseEnabledCategories, registrationAgeError, validateBirthDate, validateTestimonial, validateWaNumber, validateWinnerAddress, type WinnerAddressInput as UtilsWinnerAddressInput,
 } from '../lib/utils'
 
@@ -330,10 +330,10 @@ interface StoreValue {
   /** Daftar publik async (C6/C7/C8): validasi dulu, unggah foto, submit
    *  ke GAS; sukses HANYA bila server menjawab ok. Mode lokal: simpan
    *  lokal seperti addRegistration. */
-  submitRegistrationAsync: (registration: AppState['registrations'][number], couponCode?: string, onProgress?: (progress: MirrorProgress) => void) => Promise<ActionResult>
+  submitRegistrationAsync: (registration: AppState['registrations'][number], couponCodes?: string | string[], onProgress?: (progress: MirrorProgress) => void) => Promise<ActionResult>
   /** Intake manual staf async (MA-13/14): seperti submitRegistrationAsync
    *  lewat aksi server submitManualRegistration + paymentMethodKind. */
-  submitManualRegistrationAsync: (registration: AppState['registrations'][number], paymentMethodKind?: string, couponCode?: string, onProgress?: (progress: MirrorProgress) => void) => Promise<ActionResult>
+  submitManualRegistrationAsync: (registration: AppState['registrations'][number], paymentMethodKind?: string, couponCodes?: string | string[], onProgress?: (progress: MirrorProgress) => void) => Promise<ActionResult>
   /** Buat/ubah Special Offer (Owner; mode GAS lewat aksi server khusus,
    *  satu aktif per event ditegakkan server). */
   saveSpecialOffer: (offer: SpecialOffer) => Promise<ActionResult>
@@ -463,6 +463,8 @@ interface StoreValue {
   redeemEventCoupon: (id: string) => ActionResult
   /** Lepas manual kupon legacy yang terkunci (tanpa menolak pendaftarannya). */
   releaseCoupon: (id: string) => ActionResult | Promise<ActionResult>
+  /** Lepas SEMUA kupon bertumpuk satu pendaftaran pending. */
+  releaseRegistrationCoupons: (registrationId: string) => Promise<ActionResult>
   /** Lepas semua klaim basi (>48 jam) — kupon legacy + kupon event. Kembalikan jumlah yang dilepas. */
   releaseStaleEventCouponClaims: () => number
   // --- Fondasi baru: konten ---
@@ -768,16 +770,90 @@ const pushNotification = (
   },
 ]
 
-/** Lepas kaitan kupon (legacy + event) yang dikunci oleh satu pendaftaran. */
-const releaseCouponsForRegistration = (s: AppState, registrationId: string) => ({
-  coupons: s.coupons.map((c) => c.status === 'LOCKED' && c.redeemedInRegistrationId === registrationId
-    ? { ...c, status: 'ACTIVE' as const, redeemedInRegistrationId: undefined, lockedAt: null }
-    : c),
-  eventCoupons: (s.eventCoupons ?? []).map((c) => c.status === 'LOCKED' && c.lockedByRegistrationId === registrationId
-    ? { ...c, status: ((c.limit > 0 && c.usedCount >= c.limit ? 'EXPIRED' : 'ACTIVE') as EventCoupon['status']), lockedByRegistrationId: null, lockedAt: null }
-    : c),
+/** Normalisasi argumen kode kupon: string lama atau daftar bertumpuk. */
+const normalizeCouponCodesArg = (arg?: string | string[]): string[] => {
+  const list = Array.isArray(arg) ? arg : arg ? [arg] : []
+  const seen = new Set<string>()
+  return list.map((c) => c.trim().toUpperCase()).filter((c) => {
+    if (!c || seen.has(c)) return false
+    seen.add(c)
+    return true
+  })
+}
+
+/** Ringkasan status kupon event dari klaim pendaftaran lokal: LOCKED
+ *  bila ada klaim pending segar, REDEEMED bila kuota habis, ACTIVE bila
+ *  masih bisa dipakai (tanpa limit selalu bisa). Nonaktif manual
+ *  (EXPIRED) tidak dihidupkan. */
+const refreshEventCouponSummary = (
+  eventCoupons: EventCoupon[], registrations: Registration[],
+): EventCoupon[] => eventCoupons.map((c) => {
+  if (c.status === 'EXPIRED') return c
+  const pending = registrations
+    .filter((r) => r.status === 'PENDING_VERIFY'
+      && Date.now() - new Date(r.createdAt).getTime() <= 48 * 3600 * 1000
+      && registrationCoupons(r).some((e) => e.couponId === c.id && e.status === 'LOCKED'))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  if (pending.length) {
+    return { ...c, status: 'LOCKED' as const, lockedByRegistrationId: pending[0].id, lockedAt: pending[0].createdAt }
+  }
+  if (c.limit > 0 && c.usedCount >= c.limit && c.usedCount > 0) {
+    return { ...c, status: 'REDEEMED' as const, lockedByRegistrationId: null, lockedAt: null }
+  }
+  return { ...c, status: 'ACTIVE' as const, lockedByRegistrationId: null, lockedAt: null }
 })
 
+/** Ubah keadaan klaim SEMUA kupon satu pendaftaran (approve=REDEEMED,
+ *  reject/delete/release=RELEASED). usedCount kupon event hanya berubah
+ *  pada transisi masuk/keluar REDEEMED. */
+const transitionRegistrationCoupons = (
+  s: AppState, registrationId: string,
+  newState: 'LOCKED' | 'REDEEMED' | 'RELEASED',
+  onlyFrom?: string[],
+) => {
+  const target = s.registrations.find((r) => r.id === registrationId)
+  if (!target) return { registrations: s.registrations, coupons: s.coupons, eventCoupons: s.eventCoupons ?? [] }
+  const entries = registrationCoupons(target).map((e) => {
+    const from = e.status ?? (target.status === 'REJECTED' ? 'RELEASED'
+      : target.status === 'PENDING_VERIFY' ? 'LOCKED' : 'REDEEMED')
+    const to = !onlyFrom || onlyFrom.includes(from) ? newState : from
+    return { ...e, status: to, from }
+  })
+  const registrations = s.registrations.map((r) => r.id === registrationId ? {
+    ...r,
+    coupons: entries.map(({ from: _from, ...e }) => e),
+    couponCodes: entries.map((e) => e.code).filter(Boolean),
+    eventCouponIds: entries.filter((e) => e.source !== 'LEGACY').map((e) => e.couponId).filter((x): x is string => !!x),
+    eventCouponId: entries.find((e) => e.source !== 'LEGACY')?.couponId ?? null,
+    couponId: entries.find((e) => e.source === 'LEGACY')?.couponId ?? r.couponId,
+  } : r)
+  const coupons = s.coupons.map((c) => {
+    const e = entries.find((x) => x.couponId === c.id && x.source === 'LEGACY')
+      ?? (target.couponId === c.id ? entries.find((x) => x.couponId === c.id) : undefined)
+    if (!e) return c
+    return e.status === 'REDEEMED'
+      ? { ...c, status: 'REDEEMED' as const, redeemedInRegistrationId: registrationId, lockedAt: null }
+      : e.status === 'LOCKED'
+        ? { ...c, status: 'LOCKED' as const, redeemedInRegistrationId: registrationId, lockedAt: new Date().toISOString() }
+        : { ...c, status: 'ACTIVE' as const, redeemedInRegistrationId: undefined, lockedAt: null }
+  })
+  let eventCoupons = (s.eventCoupons ?? []).map((c) => {
+    const e = entries.find((x) => x.couponId === c.id && x.source !== 'LEGACY')
+    if (!e || e.from === e.status) return c
+    let usedCount = c.usedCount
+    if (e.status === 'REDEEMED' && e.from !== 'REDEEMED') usedCount += 1
+    if (e.from === 'REDEEMED' && e.status !== 'REDEEMED') usedCount = Math.max(0, usedCount - 1)
+    return { ...c, usedCount }
+  })
+  eventCoupons = refreshEventCouponSummary(eventCoupons, registrations)
+  return { registrations, coupons, eventCoupons }
+}
+
+/** Lepas semua kupon (legacy + event bertumpuk) satu pendaftaran. */
+const releaseCouponsForRegistration = (s: AppState, registrationId: string) => {
+  const t = transitionRegistrationCoupons(s, registrationId, 'RELEASED', ['LOCKED', 'REDEEMED'])
+  return { coupons: t.coupons, eventCoupons: t.eventCoupons, registrations: t.registrations }
+}
 const TEST_PHOTO_SVG = (label: string) =>
   `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="750"><rect width="600" height="750" fill="#94a3b8"/><circle cx="300" cy="300" r="120" fill="#7c1d3e"/><text x="300" y="520" font-family="Arial" font-size="42" fill="#fff" text-anchor="middle" font-weight="bold">${label}</text><text x="300" y="570" font-family="Arial" font-size="22" fill="#fff" text-anchor="middle">DATA UJI — BUKAN PESERTA ASLI</text></svg>`,
@@ -1121,24 +1197,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    *  addRegistration sinkron dan cabang lokal submitRegistrationAsync /
    *  submitManualRegistrationAsync). */
   const insertRegistrationLocal = (rawRegistration: Registration): boolean => {
+    const entries = registrationCoupons(rawRegistration).map((e) => ({
+      ...e,
+      source: e.source ?? ((state.eventCoupons ?? []).some((c) => c.id === e.couponId) ? 'EVENT' as const : 'LEGACY' as const),
+    }))
+    // Validasi semua kupon dulu: legacy unik harus ACTIVE; kupon event
+    // menghormati status nonaktif/kedaluwarsa/kuota klaim.
+    for (const e of entries) {
+      if (e.source === 'LEGACY') {
+        const c = state.coupons.find((x) => x.id === e.couponId)
+        if (!c || c.status !== 'ACTIVE') return false
+      } else if (e.couponId) {
+        const c = (state.eventCoupons ?? []).find((x) => x.id === e.couponId)
+        if (c) {
+          if (c.status === 'EXPIRED') return false
+          if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) return false
+          if (c.limit > 0 && c.usedCount + eventCouponPendingClaims(state.registrations, c.id) >= c.limit) return false
+        }
+      }
+    }
+    const claimState = rawRegistration.status === 'PENDING_VERIFY' ? 'LOCKED' as const : 'REDEEMED' as const
     const registration: Registration = {
       ...rawRegistration,
       whatsappNumber: formatWaDisplay(rawRegistration.whatsappNumber),
       paymentMethodLabel: rawRegistration.paymentMethodLabel
         ?? (rawRegistration.paymentMethod ? undefined : 'Tidak tercatat'),
+      coupons: entries.map((e) => ({ ...e, status: claimState })),
+      couponCodes: entries.map((e) => e.code).filter(Boolean),
+      eventCouponIds: entries.filter((e) => e.source === 'EVENT').map((e) => e.couponId).filter((x): x is string => !!x),
+      eventCouponId: entries.find((e) => e.source === 'EVENT')?.couponId ?? rawRegistration.eventCouponId ?? null,
+      couponId: entries.find((e) => e.source === 'LEGACY')?.couponId ?? rawRegistration.couponId,
+      couponDiscountAmount: rawRegistration.couponDiscountAmount
+        ?? entries.reduce((sum, e) => sum + e.discountAmount, 0),
     }
-    const coupon = state.coupons.find((c) => c.id === registration.couponId)
-    if (registration.couponId && (!coupon || coupon.status !== 'ACTIVE')) return false
     setState((s) => {
-      const current = s.coupons.find((c) => c.id === registration.couponId)
-      if (registration.couponId && (!current || current.status !== 'ACTIVE')) return s
-      return {
-        ...s,
-        registrations: [...s.registrations, registration],
-        coupons: s.coupons.map((c) => c.id === registration.couponId ? {
-          ...c, status: 'LOCKED', redeemedInRegistrationId: registration.id, lockedAt: new Date().toISOString(),
-        } : c),
-      }
+      const registrations = [...s.registrations, registration]
+      const coupons = s.coupons.map((c) => {
+        const e = entries.find((x) => x.couponId === c.id && x.source === 'LEGACY')
+        if (!e) return c
+        return claimState === 'REDEEMED'
+          ? { ...c, status: 'REDEEMED' as const, redeemedInRegistrationId: registration.id, lockedAt: null }
+          : { ...c, status: 'LOCKED' as const, redeemedInRegistrationId: registration.id, lockedAt: new Date().toISOString() }
+      })
+      let eventCoupons = (s.eventCoupons ?? []).map((c) => {
+        const e = entries.find((x) => x.couponId === c.id && x.source === 'EVENT')
+        if (!e) return c
+        return claimState === 'REDEEMED' ? { ...c, usedCount: c.usedCount + 1 } : c
+      })
+      eventCoupons = refreshEventCouponSummary(eventCoupons, registrations)
+      return { ...s, registrations, coupons, eventCoupons }
     })
     return true
   }
@@ -1159,18 +1266,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const golden = isGolden(target)
       const number = golden ? undefined : participantNumber ?? target.participantNumber ?? usedNumber + 1
       const label = golden ? 'FREE' : `#${number}`
+      const t = transitionRegistrationCoupons(s, id, 'REDEEMED', ['LOCKED', 'RELEASED'])
       return {
         ...s,
-        registrations: s.registrations.map((r) => r.id === id ? {
+        registrations: t.registrations.map((r) => r.id === id ? {
           ...r, status: alreadyRegistered ? r.status : 'REGISTERED',
           participantNumber: number,
           ...(golden ? { participantLabel: 'FREE' } : {}),
           approvedBy: approverId, approvedAt: new Date().toISOString(), rejectionReason: undefined,
         } : r),
-        coupons: s.coupons.map((c) => c.id === target.couponId ? { ...c, status: 'REDEEMED', redeemedInRegistrationId: target.id, lockedAt: null } : c),
-        eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === target.eventCouponId && c.status === 'LOCKED' ? {
-          ...c, status: 'REDEEMED' as const, usedCount: c.usedCount + 1, lockedByRegistrationId: null, lockedAt: null,
-        } : c),
+        coupons: t.coupons,
+        eventCoupons: t.eventCoupons,
         notifications: pushNotification(s, id, golden ? `Pendaftaran ${target.childFullName} disetujui. Label peserta FREE.` : `Pendaftaran ${target.childFullName} disetujui. Nomor peserta ${label}.`, 'APPROVED', 'Pendaftaran disetujui'),
         auditLog: audit(s, 'Pendaftar disetujui', `${target.childFullName} · ${label}`),
       }
@@ -1183,20 +1289,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState((s) => {
       const target = s.registrations.find((r) => r.id === id)
       if (!target) return s
+      const t = transitionRegistrationCoupons(s, id, 'RELEASED', ['LOCKED', 'REDEEMED'])
       return {
         ...s,
-        registrations: s.registrations.map((r) => r.id === id ? {
+        registrations: t.registrations.map((r) => r.id === id ? {
           ...r, status: 'REJECTED', rejectionReason: reason,
         } : r),
-        coupons: s.coupons.map((c) => {
-          const reg = s.registrations.find((r) => r.id === id)
-          return reg?.couponId === c.id ? { ...c, status: 'ACTIVE', redeemedInRegistrationId: undefined, lockedAt: null } : c
-        }),
-        eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === target.eventCouponId && c.status === 'LOCKED' ? {
-          ...c,
-          status: ((c.limit > 0 && c.usedCount >= c.limit ? 'EXPIRED' : 'ACTIVE') as EventCoupon['status']),
-          lockedByRegistrationId: null, lockedAt: null,
-        } : c),
+        coupons: t.coupons,
+        eventCoupons: t.eventCoupons,
         notifications: pushNotification(s, id, `Pendaftaran ${target.childFullName} ditolak: ${reason}.`, 'REJECTED', 'Pendaftaran ditolak'),
         auditLog: audit(s, 'Pendaftar ditolak', `${target.childFullName} · ${reason}`),
       }
@@ -1270,12 +1370,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     removeLocalArchiveMarks(orphanDesigns.map((d) => d.id))
     setState((s) => {
       const released = releaseCouponsForRegistration(s, id)
+      const registrations = s.registrations.filter((r) => r.id !== id)
       return {
         ...s,
-        registrations: s.registrations.filter((r) => r.id !== id),
+        registrations,
         generatedDesigns: (s.generatedDesigns ?? []).filter((d) => d.registrationId !== id),
         coupons: released.coupons,
-        eventCoupons: released.eventCoupons,
+        eventCoupons: refreshEventCouponSummary(released.eventCoupons, registrations),
         notifications: (s.notifications ?? []).filter((n) => n.registrationId !== id),
         auditLog: audit(s, 'Pendaftaran dihapus', `${target.childFullName} · Event #${target.eventId}`),
       }
@@ -2492,17 +2593,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // (async, best-effort — pendaftaran lokal tetap tersimpan bila gagal).
       // Jalur utama publik memakai submitRegistrationAsync (menunggu hasil);
       // mirror di sini dipertahankan untuk pemanggil lama.
-      const eventCoupon = (state.eventCoupons ?? []).find((c) => c.id === registration.eventCouponId)
-      const legacyCoupon = state.coupons.find((c) => c.id === registration.couponId)
+      const mirrorCodes = registrationCoupons(registration)
+        .filter((e) => e.source !== 'LEGACY')
+        .map((e) => e.code).filter(Boolean)
       void mirrorRegistrationToGas(registration, {
         reversePkgMap: buildReversePackageIdMap(state.events, state.eventPackages ?? []),
-        couponCode: eventCoupon?.code ?? legacyCoupon?.couponCode ?? '',
+        couponCodes: mirrorCodes.length ? mirrorCodes : (registration.couponCodes ?? []),
         onError: (message) => setGasError(`Sinkronisasi pendaftaran ke Google Sheets gagal: ${message}`),
       })
       return true
     },
 
-    submitRegistrationAsync: async (registration, couponCode, onProgress) => {
+    submitRegistrationAsync: async (registration, couponCodesArg, onProgress) => {
       // C7: validasi dulu (sebelum foto diunggah) — cermin server.
       const check = validateRegistrationInput(registration, state)
       if (!check.ok) return { ok: false, message: check.message }
@@ -2513,9 +2615,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           : { ok: false, message: 'Kupon tidak aktif.' }
       }
       // C6: sukses HANYA bila server menjawab ok — unggah foto + submit.
+      const couponCodes = normalizeCouponCodesArg(couponCodesArg)
       const mirror = await mirrorRegistrationToGas(registration, {
         reversePkgMap: buildReversePackageIdMap(state.events, state.eventPackages ?? []),
-        couponCode: couponCode ?? '',
+        couponCodes: couponCodes.length ? couponCodes : (registration.couponCodes ?? []),
         specialOfferId: registration.specialOfferId ?? '',
         expectedPromoPrice: registration.specialOfferId
           ? registration.originalAmount - (registration.promoDiscountAmount ?? 0)
@@ -2524,15 +2627,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         onError: (message) => setGasError(`Sinkronisasi pendaftaran ke Google Sheets gagal: ${message}`),
       })
       if (!mirror.ok) {
-        // M6: klaim kupon dilepas bila submit gagal.
-        if (registration.eventCouponId) {
+        // M6: klaim SEMUA kupon bertumpuk dilepas bila submit gagal.
+        const claimedIds = new Set(registrationCoupons(registration).map((e) => e.couponId).filter(Boolean))
+        if (claimedIds.size) {
           setState((s) => ({
             ...s,
-            eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === registration.eventCouponId && c.status === 'LOCKED' ? {
-              ...c,
-              status: ((c.limit > 0 && c.usedCount >= c.limit ? 'EXPIRED' : 'ACTIVE') as EventCoupon['status']),
-              lockedByRegistrationId: null, lockedAt: null,
-            } : c),
+            eventCoupons: refreshEventCouponSummary(
+              (s.eventCoupons ?? []).map((c) => claimedIds.has(c.id) && c.status === 'LOCKED'
+                ? { ...c, lockedByRegistrationId: null, lockedAt: null } : c),
+              s.registrations,
+            ),
           }))
         }
         return { ok: false, message: mirror.message ?? 'Pendaftaran gagal dikirim ke server.', code: mirror.code }
@@ -2547,7 +2651,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: 'Pendaftaran berhasil.' }
     },
 
-    submitManualRegistrationAsync: async (registration, paymentMethodKind, couponCode, onProgress) => {
+    submitManualRegistrationAsync: async (registration, paymentMethodKind, couponCodesArg, onProgress) => {
       // MA-13/14: validasi yang sama dengan jalur publik (server).
       const check = validateRegistrationInput(registration, state)
       if (!check.ok) return { ok: false, message: check.message }
@@ -2557,9 +2661,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ? { ok: true, message: 'Pendaftaran manual disimpan.' }
           : { ok: false, message: 'Kupon tidak aktif.' }
       }
+      const couponCodes = normalizeCouponCodesArg(couponCodesArg)
       const mirror = await mirrorManualRegistrationToGas(registration, {
         reversePkgMap: buildReversePackageIdMap(state.events, state.eventPackages ?? []),
-        couponCode: couponCode ?? '',
+        couponCodes: couponCodes.length ? couponCodes : (registration.couponCodes ?? []),
         specialOfferId: registration.specialOfferId ?? '',
         expectedPromoPrice: registration.specialOfferId
           ? registration.originalAmount - (registration.promoDiscountAmount ?? 0)
@@ -4674,9 +4779,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })()
       }
       const coupon = (state.eventCoupons ?? []).find((c) => c.code.trim().toLowerCase() === code.trim().toLowerCase())
-      const err = eventCouponClaimError(coupon, packageId)
+      const err = eventCouponClaimError(coupon, packageId, Date.now(),
+        coupon ? eventCouponPendingClaims(state.registrations, coupon.id) : 0)
       if (err) return { ok: false, message: err }
-      if (coupon!.status === 'LOCKED') return { ok: false, message: 'Kupon sedang diklaim pendaftar lain.' }
       setState((s) => ({
         ...s,
         eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === coupon!.id ? {
@@ -4689,16 +4794,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     releaseEventCoupon: (id) => {
       const coupon = (state.eventCoupons ?? []).find((c) => c.id === id)
       if (!coupon) return { ok: false, message: 'Kupon tidak ditemukan.' }
-      if (coupon.status !== 'LOCKED') return { ok: false, message: 'Kupon tidak sedang dikunci.' }
+      const hasPending = state.registrations.some((r) => r.status === 'PENDING_VERIFY'
+        && registrationCoupons(r).some((e) => e.couponId === id && e.status === 'LOCKED'))
+      if (coupon.status !== 'LOCKED' && !hasPending) return { ok: false, message: 'Kupon tidak sedang dikunci.' }
       const applyLocal = () => {
-        setState((s) => ({
-          ...s,
-          eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === id ? {
-            ...c,
-            status: ((c.limit > 0 && c.usedCount >= c.limit ? 'EXPIRED' : 'ACTIVE') as EventCoupon['status']),
-            lockedByRegistrationId: null, lockedAt: null,
-          } : c),
-        }))
+        setState((s) => {
+          const registrations = s.registrations.map((r) => {
+            if (r.status !== 'PENDING_VERIFY') return r
+            const entries = registrationCoupons(r)
+            if (!entries.some((e) => e.couponId === id && e.status === 'LOCKED')) return r
+            return { ...r, coupons: entries.map((e) => e.couponId === id ? { ...e, status: 'RELEASED' } : e) }
+          })
+          return {
+            ...s, registrations,
+            eventCoupons: refreshEventCouponSummary(
+              (s.eventCoupons ?? []).map((c) => c.id === id ? { ...c, lockedByRegistrationId: null, lockedAt: null } : c),
+              registrations,
+            ),
+          }
+        })
       }
       if (isGasEnabled()) {
         return (async () => {
@@ -4721,13 +4835,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const coupon = (state.eventCoupons ?? []).find((c) => c.id === id)
       if (!coupon) return { ok: false, message: 'Kupon tidak ditemukan.' }
       if (coupon.status !== 'LOCKED') return { ok: false, message: 'Kupon tidak sedang dikunci.' }
-      setState((s) => ({
-        ...s,
-        eventCoupons: (s.eventCoupons ?? []).map((c) => c.id === id ? {
-          ...c, status: 'REDEEMED' as const, usedCount: c.usedCount + 1,
-          lockedByRegistrationId: null, lockedAt: null,
-        } : c),
-      }))
+      setState((s) => {
+        let redeemedNow = 0
+        const registrations = s.registrations.map((r) => {
+          const entries = registrationCoupons(r)
+          if (!entries.some((e) => e.couponId === id && e.status === 'LOCKED')) return r
+          redeemedNow += 1
+          return { ...r, coupons: entries.map((e) => e.couponId === id ? { ...e, status: 'REDEEMED' } : e) }
+        })
+        return {
+          ...s, registrations,
+          eventCoupons: refreshEventCouponSummary(
+            (s.eventCoupons ?? []).map((c) => c.id === id
+              ? { ...c, usedCount: c.usedCount + Math.max(1, redeemedNow), lockedByRegistrationId: null, lockedAt: null } : c),
+            registrations,
+          ),
+        }
+      })
       return { ok: true, message: 'Kupon ditebus.' }
     },
 
@@ -4764,20 +4888,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: 'Klaim kupon dilepas; kupon kembali aktif.' }
     },
 
+    releaseRegistrationCoupons: async (registrationId) => {
+      const reg = state.registrations.find((r) => r.id === registrationId)
+      if (!reg) return { ok: false, message: 'Pendaftaran tidak ditemukan.' }
+      const entries = registrationCoupons(reg).filter((e) => e.status === 'LOCKED' || !e.status)
+      if (!entries.length) return { ok: false, message: 'Tidak ada kupon terkunci pada pendaftaran ini.' }
+      const applyLocal = () => {
+        setState((s) => {
+          const t = transitionRegistrationCoupons(s, registrationId, 'RELEASED', ['LOCKED'])
+          return { ...s, registrations: t.registrations, coupons: t.coupons, eventCoupons: t.eventCoupons }
+        })
+      }
+      if (isGasEnabled()) {
+        try {
+          await gas('releaseCoupon', {
+            registrationId: resolveGasRegistrationId(registrationId),
+            couponIds: entries.map((e) => e.couponId).filter(Boolean),
+          }, { withSession: true })
+          applyLocal()
+          return { ok: true, message: 'Semua kupon pendaftaran ini dilepas.' }
+        } catch (e) {
+          const message = e instanceof Error ? e.message : 'Gagal melepas kupon.'
+          setGasError(`Lepas kupon gagal: ${message}`)
+          return { ok: false, message }
+        }
+      }
+      applyLocal()
+      return { ok: true, message: 'Semua kupon pendaftaran ini dilepas.' }
+    },
+
     releaseStaleEventCouponClaims: () => {
       const staleLegacy = staleLockedCouponIds(state.coupons)
       const staleEvent = staleLockedCouponIds(state.eventCoupons ?? [])
-      const total = staleLegacy.length + staleEvent.length
+      const now = Date.now()
+      const staleRegs = state.registrations.filter((r) => r.status === 'PENDING_VERIFY'
+        && now - new Date(r.createdAt).getTime() > 48 * 3600 * 1000
+        && registrationCoupons(r).some((e) => e.status === 'LOCKED'))
+      const total = staleLegacy.length + staleEvent.length + staleRegs.length
       if (total === 0) return 0
-      setState((s) => ({
-        ...s,
-        coupons: s.coupons.map((c) => staleLegacy.includes(c.id)
-          ? { ...c, status: 'ACTIVE' as const, redeemedInRegistrationId: undefined, lockedAt: null } : c),
-        eventCoupons: (s.eventCoupons ?? []).map((c) => staleEvent.includes(c.id)
-          ? { ...c, status: ((c.limit > 0 && c.usedCount >= c.limit ? 'EXPIRED' : 'ACTIVE') as EventCoupon['status']), lockedByRegistrationId: null, lockedAt: null }
-          : c),
-        auditLog: audit(s, 'Klaim kupon basi dilepas', `${total} kupon (>48 jam)`),
-      }))
+      setState((s) => {
+        const registrations = s.registrations.map((r) => staleRegs.some((x) => x.id === r.id)
+          ? { ...r, coupons: registrationCoupons(r).map((e) => e.status === 'LOCKED' ? { ...e, status: 'RELEASED' } : e) }
+          : r)
+        return {
+          ...s, registrations,
+          coupons: s.coupons.map((c) => staleLegacy.includes(c.id)
+            ? { ...c, status: 'ACTIVE' as const, redeemedInRegistrationId: undefined, lockedAt: null } : c),
+          eventCoupons: refreshEventCouponSummary(
+            (s.eventCoupons ?? []).map((c) => staleEvent.includes(c.id)
+              ? { ...c, lockedByRegistrationId: null, lockedAt: null } : c),
+            registrations,
+          ),
+          auditLog: audit(s, 'Klaim kupon basi dilepas', `${total} kupon (>48 jam)`),
+        }
+      })
       return total
     },
 

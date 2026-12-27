@@ -65,7 +65,7 @@ export function AsetPemenang() {
   const dataOf = (w: Winner) => {
     const reg = regOf(w)
     return {
-      nama_anak: reg?.childFullName ?? '',
+      nama_anak: (reg?.childFullName ?? '').split(/\r\n|\r|\n/)[0]?.trim() ?? '',
       nomor_peserta: (reg ? participantLabelOf(reg) : participantLabelOf(w)) || '#000',
       kategori: w.categoryScope === 'ALL' ? (reg?.category ?? '') : w.categoryScope,
       predikat_juara: w.awardTitle,
@@ -133,7 +133,7 @@ export function AsetPemenang() {
   }
 
   const registrationData = (reg: Registration) => ({
-    nama_anak: reg.childFullName,
+    nama_anak: reg.childFullName.split(/\r\n|\r|\n/)[0]?.trim() ?? '',
     nomor_peserta: participantLabelOf(reg) || '#000',
     kategori: reg.category,
     predikat_juara: 'PESERTA ANTI ZONK',

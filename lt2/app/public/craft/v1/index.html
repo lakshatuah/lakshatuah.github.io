@@ -3295,6 +3295,7 @@ var TOKEN_DEFS=[
  {key:'tagline',label:'Tagline',kind:'text',aliases:['tagline']},
  {key:'usia',label:'Usia',kind:'text',aliases:['usia','umur','age']},
  {key:'domisili',label:'Domisili',kind:'text',aliases:['domisili','kota asal','kota','asal']},
+ {key:'ig',label:'Instagram',kind:'text',aliases:['ig','instagram']},
  {key:'biaya',label:'Biaya daftar',kind:'text',aliases:['biaya daftar','biaya','harga']},
  {key:'foto',label:'Foto peserta',kind:'image',aliases:['area foto','foto peserta','foto','photo','gambar peserta']}
 ];
@@ -3462,6 +3463,7 @@ function isUpperText(s){
 }
 function formatTokenValue(def,p,baselineText){
  var v=String(p[def.key]==null?'':p[def.key]).trim();
+ if(def.key==='nama')v=v.split(/\r\n|\r|\n/)[0].trim();
  if(!v)return null;
  var base=String(baselineText||'');
  if(def.key==='nomor'){
@@ -3481,7 +3483,7 @@ function formatTokenValue(def,p,baselineText){
  if(def.key==='kategori'&&/kategori/i.test(base)&&base.trim().split(/\s+/).length>1){
    return base.replace(/(kategori\s+)\S+/i,'$1'+(isUpperText(base)?v.toUpperCase():v));
  }
- if((def.key==='usia'||def.key==='domisili')&&base.indexOf(':')>=0){
+ if((def.key==='usia'||def.key==='domisili'||def.key==='ig')&&base.indexOf(':')>=0){
    var prefix=base.slice(0,base.indexOf(':')+1)+' ';
    var val=v.replace(new RegExp('^'+def.key+'\\s*:\\s*','i'),'');
    if(def.key==='usia'&&/\bth\b/.test(base))val=val.replace(/\btahun\b/i,'th');
@@ -3514,10 +3516,18 @@ function fitTokenText(e,def,base){
  }
  e.fontSize=base.fontSize;
  measureTextEl(e);
- var targetW=Math.max(40,Math.min(base.w*1.04,doc.w*0.94));
+ /* Kotak layer nama = kotak teks contoh ("Nama Anak"), bukan batas
+    data asli: nama panjang memakai lebar longgar 1,85x kotak (sama
+    APK/psdEngine, ruang kotak DATA PESERTA) lantai 55% ukuran
+    master, baru dipecah maks 2 baris bila tetap tidak muat.
+    Usia/domisili/ig longgar 1,15x. */
+ var loose=(def.key==='nama')?1.85:((def.key==='usia'||def.key==='domisili'||def.key==='ig')?1.15:1.04);
+ var targetW=Math.max(40,Math.min(base.w*loose,doc.w*0.94));
+ if(def.key==='nama'&&e.tx!=null)targetW=Math.max(40,Math.min(targetW,doc.w-e.tx-24));
+ var floorF=(def.key==='nama'&&e.text.indexOf('\n')<0)?0.55:0.42;
  var guard=0;
- while(e.w>targetW&&e.fontSize>base.fontSize*0.42&&guard++<24){
-   e.fontSize=Math.max(base.fontSize*0.42,e.fontSize*Math.max(0.82,targetW/e.w));
+ while(e.w>targetW&&e.fontSize>base.fontSize*floorF&&guard++<24){
+   e.fontSize=Math.max(base.fontSize*floorF,e.fontSize*Math.max(0.82,targetW/e.w));
    measureTextEl(e);
  }
  if(def.key==='tema'&&e.text.indexOf('\n')>=0){
@@ -3528,7 +3538,8 @@ function fitTokenText(e,def,base){
  }
  if(e.w>targetW&&def.key==='nama'&&e.text.indexOf('\n')<0){
    e.text=splitBalanced(e.text,2);
-   e.fontSize=base.fontSize*0.92;measureTextEl(e);
+   e.fontSize=Math.min(base.fontSize*0.92,Math.max(base.fontSize*0.62,e.fontSize));measureTextEl(e);
+   if(base.ty)e.ty=base.ty-e.fontSize*0.52;
    guard=0;
    while(e.w>targetW&&e.fontSize>base.fontSize*0.42&&guard++<24){
      e.fontSize=Math.max(base.fontSize*0.42,e.fontSize*Math.max(0.82,targetW/e.w));

@@ -44,7 +44,7 @@ import { fontPagesUrl, loadFontRegistry } from './fonts'
 /** Kunci token editor Craft (skema participant/tokenMap). */
 export type CraftTokenKey =
   | 'nama' | 'nomor' | 'kategori' | 'predikat' | 'tema' | 'tagline'
-  | 'usia' | 'domisili' | 'biaya' | 'foto'
+  | 'usia' | 'domisili' | 'ig' | 'biaya' | 'foto'
 
 /** tokenMap editor: kunci token → nama layer PSD (null = tidak terpetakan). */
 export type CraftTokenMap = Record<CraftTokenKey, string | null>
@@ -61,6 +61,7 @@ export interface CraftParticipant {
   predikat: string
   usia: string
   domisili: string
+  ig: string
   biaya: string
   fotoDataUrl: string
   /** Foto sebagai byte binary (transfer) — editor membuat object URL;
@@ -316,7 +317,9 @@ export const participantFromRow = (row: AssetRow): CraftParticipant => {
   const nomor = /^\d+$/.test(rawNomor) ? String(Number(rawNomor)) : rawNomor
   return {
     id: row.registrationId ?? row.key,
-    nama: v['nama_anak'] ?? '',
+    // Nama multi-baris data lama ("Nama\nUsia: …\nIG: …") hanya
+    // baris pertamanya yang masuk layer nama editor.
+    nama: String(v['nama_anak'] ?? '').split(/\r\n|\r|\n/)[0]?.trim() ?? '',
     nomor,
     kategori: v['kategori'] ?? '',
     tema: v['tema_event'] ?? '',
@@ -329,6 +332,7 @@ export const participantFromRow = (row: AssetRow): CraftParticipant => {
     // tetap benar: nilai polos tampil apa adanya.
     usia: String(v['usia'] ?? '').replace(/^usia\s*:\s*/i, ''),
     domisili: String(v['domisili'] ?? '').replace(/^domisili\s*:\s*/i, ''),
+    ig: String(v['ig'] ?? '').replace(/^ig\s*:\s*/i, ''),
     biaya: v['biaya_daftar'] ?? '',
     fotoDataUrl: row.photos?.find(Boolean) ?? '',
   }
@@ -371,6 +375,7 @@ export const tokenMapFromMapping = (
     tagline: off.has('tagline') ? null : pick('tagline'),
     usia: off.has('usia') ? null : pick('usia'),
     domisili: off.has('domisili') ? null : pick('domisili'),
+    ig: off.has('ig') ? null : pick('ig', 'instagram'),
     biaya: off.has('biaya_daftar') ? null : pick('biaya_daftar', 'biaya'),
     foto: pick('foto', 'foto_1', ...fotoKeys),
   }

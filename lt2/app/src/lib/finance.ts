@@ -1,5 +1,6 @@
 import type { AppState, CostItem, EventCoupon, EventPackage, Prize, Registration } from '../types'
 import { deriveCostQtyBasis, effectiveCostQty, effectiveCostRowTotal, type CostQtyContext } from './costBasis'
+import { registrationCoupons } from './utils'
 import { enabledCategoriesOf, isApprovedStatus, prizeCashBreakdown, prizeDisplayTitle, prizeSlotCount } from './utils'
 import { katalogVariantName } from './katalogHadiah'
 
@@ -400,15 +401,17 @@ export interface FinanceSummary {
   net: number
   /** Pendapatan setelah biaya kupon = grossIncome − couponCost (server: net). */
   netIncome: number
-  /** Biaya kupon = Σ discountAmount pendaftar belum ditolak yang kuponnya
-   *  REDEEMED (GT = harga paket penuh, Voucher = jumlah diskon; LOCKED
-   *  belum dihitung; server: couponCostForEvent_). */
+  /** Biaya kupon = Σ snapshot per kupon yang klaimnya REDEEMED (LOCKED
+   *  belum dihitung; server: couponCostBreakdownForEvent_). */
   couponCost: number
+  /** Rincian biaya kupon per kode (totalnya = couponCost). */
+  couponCostItems: { couponId?: string; code: string; count: number; discountAmount: number }[]
   /** Potongan promo = Σ promoDiscountAmount pendaftar belum
    *  ditolak yang memakai promo (server: promoDiscountForEvent_). Baris
    *  tersendiri seperti couponCost — omzet kotor tetap harga normal,
-   *  bersih/laba memakai harga promo yang dibayar. Tidak dobel dengan
-   *  kupon: promo dan kupon tidak pernah ditumpuk. */
+   *  bersih/laba memakai harga promo yang dibayar. Kupon ditumpuk di
+   *  atas harga promo, tetapi promoDiscountAmount hanya potongan promo
+   *  dan couponCost hanya snapshot kupon — tidak dobel. */
   promoDiscount: number
   /** Jumlah cashPrize pemenang — PER BARIS Winner (OM-23). */
   prizes: number
@@ -506,9 +509,8 @@ export const paymentMethodLabelOf = (state: AppState, r: Registration): string =
  * (`buildFinance_` di Code.gs, OC-5/OC-6/OM-23):
  * - Pendapatan = Σ originalAmount pendaftar BELUM DITOLAK (termasuk
  *   PENDING_VERIFY) — cara KOTOR, bukan bersih.
- * - Biaya kupon = Σ discountAmount pendaftar belum ditolak yang kuponnya
- *   REDEEMED (GT = harga paket penuh, Voucher = jumlah diskon). Kupon
- *   LOCKED belum dihitung; kupon retensi dihitung saat REDEEMED.
+ * - Biaya kupon = Σ snapshot per kupon bertumpuk yang klaimnya
+ *   REDEEMED. Kupon LOCKED belum dihitung; potongan promo tidak ikut.
  * - Hadiah tunai = Σ cashPrize PER BARIS Winner (bukan per prizeId —
  *   satu peserta boleh menang dua predikat, OM-23).
  * - Biaya barang = Σ totalCost CostItems kecuali kategori Voucher /
@@ -534,20 +536,31 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
   const grossIncome = counted.reduce((s, r) => s + r.originalAmount, 0)
   const discount = approved.reduce((s, r) => s + r.discountAmount, 0)
   const net = approved.reduce((s, r) => s + r.finalAmount, 0)
-  // Biaya kupon: hanya pendaftaran belum ditolak yang kuponnya REDEEMED.
-  // Cari di kupon event (eventCouponId) dulu, lalu kupon legacy (couponId).
+  // Biaya kupon: snapshot tiap kupon yang klaimnya REDEEMED. Baris lama
+  // tanpa status per klaim memakai status baris kuponnya; nominalnya
+  // couponDiscountAmount (bukan discountAmount yang kini promo+kupon).
   const eventCouponById = new Map(eventCoupons.map((c) => [c.id, c]))
   const legacyCouponById = new Map(coupons.map((c) => [c.id, c]))
-  const couponCost = counted.reduce((s, r) => {
-    const eventCoupon = r.eventCouponId ? eventCouponById.get(r.eventCouponId) : undefined
-    if (eventCoupon?.status === 'REDEEMED') return s + r.discountAmount
-    const legacy = r.couponId ? legacyCouponById.get(r.couponId) : undefined
-    if (legacy?.status === 'REDEEMED') return s + r.discountAmount
-    return s
-  }, 0)
-  const promoDiscount = counted.reduce(
-    (s, r) => s + (r.discountSource === 'PACKAGE_PROMO' ? (r.packagePromoDiscountAmount ?? r.discountAmount ?? 0) : r.specialOfferId ? (r.promoDiscountAmount ?? 0) : 0), 0,
-  )
+  const couponCostItemsMap = new Map<string, { couponId?: string; code: string; count: number; discountAmount: number }>()
+  let couponCost = 0
+  for (const r of counted) {
+    for (const e of registrationCoupons(r)) {
+      const rowStatus = e.couponId
+        ? (eventCouponById.get(e.couponId)?.status ?? legacyCouponById.get(e.couponId)?.status)
+        : undefined
+      const redeemed = e.status ? e.status === 'REDEEMED' : rowStatus === 'REDEEMED'
+      if (!redeemed) continue
+      couponCost += e.discountAmount
+      const key = e.couponId || e.code
+      const item = couponCostItemsMap.get(key) ?? { couponId: e.couponId, code: e.code, count: 0, discountAmount: 0 }
+      item.count += 1
+      item.discountAmount += e.discountAmount
+      if (!item.code && e.code) item.code = e.code
+      couponCostItemsMap.set(key, item)
+    }
+  }
+  const couponCostItems = [...couponCostItemsMap.values()]
+  const promoDiscount = counted.reduce((s, r) => s + Math.max(r.promoDiscountAmount ?? 0, r.packagePromoDiscountAmount ?? 0), 0)
   const netIncome = grossIncome - couponCost - promoDiscount
   const cashPrizes = winners.filter((w) => w.prizeChoice !== 'TROPHY').reduce((s, w) => s + w.cashPrize, 0)
   const totalPrizeValue = cashPrizes + couponCost
@@ -858,7 +871,7 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
 
   return {
     registrations, counted, approved, pending,
-    gross: grossIncome, grossIncome, discount, net, netIncome, couponCost, promoDiscount,
+    gross: grossIncome, grossIncome, discount, net, netIncome, couponCost, couponCostItems, promoDiscount,
     prizes: cashPrizes, cashPrizes, totalPrizeValue,
     costItemsTotal, excludedCosts,
     prizeCash: cashPrizes,

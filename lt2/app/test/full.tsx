@@ -11,7 +11,7 @@ import { Accordion, AnimatedNumber, Button, Lightbox as UiLightbox, Modal, Selec
 import { isValidGoogleClientId, shouldShowGoogleLogin } from '../src/lib/googleLogin'
 import { eventFormDirty, registrationDays, validateEventForm } from '../src/lib/eventForm'
 import { canonicalEventTitle, eventNumberConflict, nextEventNumber } from '../src/lib/eventTitle'
-import { activeSpecialOfferFor, dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive, normalizeSpecialOfferDisplayTypes, offerBarFrequency, offerHasDisplayType, offerPopupFrequency, parseSpecialOfferDisplayTypes, parseSpecialOfferFrequency, resolvePromoCoupon, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup, specialOfferCountdown, specialOfferDiscount } from '../src/lib/specialOffer'
+import { activeSpecialOfferFor, dismissSpecialOfferBar, dismissSpecialOfferPopup, isSpecialOfferLive, normalizeSpecialOfferDisplayTypes, offerBarFrequency, offerHasDisplayType, offerPopupFrequency, parseSpecialOfferDisplayTypes, parseSpecialOfferFrequency, resolveStackedDiscount, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup, specialOfferCountdown, specialOfferDiscount } from '../src/lib/specialOffer'
 import { canWaPaymentReminder, canWaPrizeShipped, canWaWinnerCongrats, normalizeWaNumber, waPaymentReminder, waPrizeShipped, waWinnerCongrats } from '../src/lib/waMessages'
 import { frameShareAvailability, frameShareFileName, frameShareText } from '../src/lib/shareFrame'
 import { participantCertificateAvailability, PARTICIPANT_CERTIFICATE_PREDICATE, participantCertificateFileName } from '../src/lib/participantCertificate'
@@ -32,7 +32,7 @@ import { eventDeleteConfirmMatches, eventDeleteConfirmPhrase, eventDeleteProgres
 import { waPackageUpgradeApproved, waPackageUpgradeRejected } from '../src/lib/waMessages'
 import { buildFinance } from '../src/lib/finance'
 import { EVENT_TEXT_KEYS, categorySourceLabel, frameCategoryTextOf, hasManualAge, isGolden, isManualCategory, manualAgeTextOf, packagePromoOf, participantLabelOf, renderEventText } from '../src/lib/limaFitur'
-import { valuesOf } from '../src/lib/assetGenerator'
+import { parseChildNameInfo, valuesOf } from '../src/lib/assetGenerator'
 import { createSeedState, defaultLayout, makeCatalogPackages, makeCostItems, makeFaqItems, makePackages, makePrizes, makeTemplates } from '../src/data/seed'
 import {
   MAIN_AWARDS, REQUIREMENTS, CRITERIA, uid, rupiah, formatBiayaRibu, formatDate, ageInMonths, defaultHomeConfig,
@@ -5371,7 +5371,9 @@ test('kupon event: klaim, lepas manual, klaim basi >48 jam dilepas', () => {
   const claimed = call(() => store.claimEventCoupon('hemat10', 'cat-3-REG_1'))
   assert.equal(claimed.ok, true)
   assert.equal(store.state.eventCoupons.find((c) => c.id === 'ec1')?.status, 'LOCKED')
-  assert.equal(call(() => store.claimEventCoupon('HEMAT10', 'cat-3-REG_1')).ok, false)
+  // Kuota limit 5: kode bersama masih bisa diklaim peserta lain selama
+  // klaim pending + redeemed belum mencapai limit.
+  assert.equal(call(() => store.claimEventCoupon('HEMAT10', 'cat-3-REG_1')).ok, true)
   assert.equal(call(() => store.releaseEventCoupon('ec1')).ok, true)
   assert.equal(store.state.eventCoupons.find((c) => c.id === 'ec1')?.status, 'ACTIVE')
   assert.equal(call(() => store.releaseEventCoupon('ec1')).ok, false)
@@ -8414,7 +8416,7 @@ test('Pengaturan awam: memetakan disabledTokens dua arah + default hijau + pilih
   // Semua bagian awam terpetakan, label bahasa sederhana.
   assert.deepEqual(
     PENGATURAN_BAGIAN.map((b) => b.label),
-    ['Tema', 'Tagline', 'Biaya', 'Nomor', 'Nama', 'Usia', 'Domisili', 'Predikat', 'Kategori'],
+    ['Tema', 'Tagline', 'Biaya', 'Nomor', 'Nama', 'Usia', 'Domisili', 'Instagram', 'Predikat', 'Kategori'],
   )
   // Bagian relevan mengikuti layer desain (tanpa usia -> tanpa saklar usia).
   const bagian = bagianUntukDesain({ foto: 'foto', nama_anak: 'nama_anak', biaya_daftar: 'biaya_daftar' })
@@ -10331,8 +10333,11 @@ test('approve menebus kupon event yang diklaim; reject melepaskannya kembali', (
   act(() => store.addRegistration(reg as any))
   act(() => store.approveRegistration('reg_ec_approve'))
   const redeemed = store.state.eventCoupons.find((c) => c.id === 'ec-int')!
-  assert.equal(redeemed.status, 'REDEEMED')
+  // Limit 5 belum habis: ringkasan baris kembali ACTIVE, usedCount naik,
+  // snapshot klaim pendaftaran inilah yang REDEEMED.
+  assert.equal(redeemed.status, 'ACTIVE')
   assert.equal(redeemed.usedCount, 1)
+  assert.equal(store.state.registrations.find((r) => r.id === 'reg_ec_approve')?.coupons?.[0]?.status, 'REDEEMED')
   // Pendaftaran kedua dengan kupon yang sama: klaim ulang ditolak, reject melepas.
   const coupon2 = { ...coupon, id: 'ec-int2', code: 'INTEGRASI20' }
   act(() => store.saveEventCoupon(coupon2))
@@ -11971,11 +11976,38 @@ test('special offer: live hanya aktif, belum berakhir, klaim tersisa', () => {
   assert.equal(specialOfferCountdown('2026-12-12T11:00:00.000Z', now).expired, true)
 })
 
-test('special offer vs kupon: tidak ditumpuk, yang lebih besar menang', () => {
-  assert.deepEqual(resolvePromoCoupon(15000, 10000), { source: 'PROMO', discount: 15000 })
-  assert.deepEqual(resolvePromoCoupon(10000, 30000), { source: 'COUPON', discount: 30000 })
-  assert.deepEqual(resolvePromoCoupon(10000, 10000), { source: 'PROMO', discount: 10000 }, 'seri: promo (kupon tetap bisa dipakai lain kali)')
-  assert.deepEqual(resolvePromoCoupon(0, 0), { source: 'NONE', discount: 0 })
+test('kupon bertumpuk di atas harga promo (POT BP 5 + POT BP 10 = 15.000)', () => {
+  const stacked = resolveStackedDiscount(30000, 10000, [5000, 10000], 'PROMO')
+  assert.equal(stacked.couponDiscount, 15000, 'dua kupon dijumlah')
+  assert.equal(stacked.finalAmount, 5000, 'harga promo 20.000 - kupon 15.000')
+  assert.equal(stacked.source, 'PROMO_COUPON')
+  assert.deepEqual(resolveStackedDiscount(30000, 20000, [5000, 10000], 'PACKAGE_PROMO').allocations, [5000, 5000], 'alokasi dibatasi harga sesudah promo')
+  assert.equal(resolveStackedDiscount(30000, 20000, [5000, 10000], 'PACKAGE_PROMO').finalAmount, 0, 'final tidak negatif')
+  assert.equal(resolveStackedDiscount(30000, 0, [], 'PROMO').source, 'NONE')
+})
+
+test('keuangan kupon bertumpuk + promo: total dan rincian, tidak dobel', () => {
+  const s = demoState()
+  const reg = s.registrations.find((r) => r.eventId === 2 && r.status !== 'REJECTED')!
+  const withStack: AppState = {
+    ...s,
+    registrations: s.registrations.map((r) => r.id === reg.id
+      ? { ...r, originalAmount: 30000, discountAmount: 25000, finalAmount: 5000,
+          specialOfferId: 'so-1', specialOfferTitle: 'Promo', promoDiscountAmount: 10000,
+          couponId: undefined, eventCouponId: 'ec-pot5', eventCouponIds: ['ec-pot5', 'ec-pot10'],
+          couponCodes: ['POT BP 5', 'POT BP 10'], couponDiscountAmount: 15000,
+          coupons: [
+            { couponId: 'ec-pot5', code: 'POT BP 5', discountAmount: 5000, status: 'REDEEMED', source: 'EVENT' as const },
+            { couponId: 'ec-pot10', code: 'POT BP 10', discountAmount: 10000, status: 'REDEEMED', source: 'EVENT' as const },
+          ] }
+      : r),
+  }
+  const f = buildFinance(withStack, 2)
+  assert.equal(f.couponCost, 15000, 'biaya kupon = snapshot kedua kupon, promo tidak ikut')
+  assert.deepEqual(f.couponCostItems.map((i) => [i.code, i.discountAmount]).sort(),
+    [['POT BP 10', 10000], ['POT BP 5', 5000]], 'rincian per kupon')
+  assert.equal(f.promoDiscount, 10000, 'promo sekali')
+  assert.equal(f.netIncome, f.grossIncome - 15000 - 10000, 'bersih tidak dobel')
 })
 
 test('keuangan special offer: potongan promo mengurangi bersih/laba, tidak dobel', () => {
@@ -13775,6 +13807,58 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.ok(sw.includes('laksha-tuah-v162'))
   assert.equal(WEBAPP_REVISION, 2026122705)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
+})
+
+test('frame Alyssa: nama multi-baris dipisah, domisili tidak dobel, antrean sisa bukan menunggu', async () => {
+  const info = parseChildNameInfo('Alyssa Felicia Brilianata\nUsia: 4 Bulan\nDomisili: Pringsewu Lampung\nIG: alyssafeliciabrilianata')
+  assert.deepEqual(info, {
+    nama: 'Alyssa Felicia Brilianata', usia: '4 Bulan',
+    domisili: 'Pringsewu Lampung', ig: 'alyssafeliciabrilianata',
+  })
+  const state = createSeedState()
+  const reg = {
+    id: 'reg-alyssa', eventId: state.events[0].id,
+    childFullName: 'Alyssa Felicia Brilianata\nUsia: 4 Bulan\nDomisili: Pringsewu Lampung\nIG: alyssafeliciabrilianata',
+    category: 'BABY', participantNumber: null, ageDisplay: '',
+    domicile: 'Pringsewu, Lampung', instagramHandle: '',
+  } as never
+  const vals = valuesOf(reg, state, 'Alyssa')
+  assert.equal(vals.nama_anak, 'Alyssa Felicia Brilianata', 'token nama hanya baris pertama')
+  assert.equal(vals.usia, 'Usia : 4 Bulan', 'usia cadangan dari baris info')
+  assert.equal(vals.domisili, 'Domisili : Pringsewu, Lampung', 'domisili satu kali dari field')
+  assert.equal(vals.ig, 'IG: alyssafeliciabrilianata')
+  assert.equal(vals.biaya_daftar, '20rbu')
+  const participant = participantFromRow({
+    key: 'k', registrationId: 'reg-alyssa', variant: 'v', title: 'Alyssa',
+    values: { ...vals, nama_anak: 'Alyssa Felicia Brilianata\nUsia: 4 Bulan\nIG: alyssafeliciabrilianata' },
+    photos: [],
+  })
+  assert.equal(participant.nama, 'Alyssa Felicia Brilianata', 'Craft: nama baris pertama')
+  assert.equal(participant.ig, 'alyssafeliciabrilianata', 'Craft: token ig terisi')
+  const { stripNameInfoLines, isPersonalDataLayer } = await import('../src/lib/psdEngine')
+  assert.equal(
+    stripNameInfoLines('Alyssa Felicia Brilianata\nUsia: 4 Bulan\nDomisili: Pringsewu Lampung'),
+    'Alyssa Felicia Brilianata',
+  )
+  assert.equal(stripNameInfoLines('Kalandra M. Ryu\nShankara'), 'Kalandra M. Ryu\nShankara', 'nama 2 baris sah dipertahankan')
+  assert.equal(isPersonalDataLayer('ig'), true)
+  assert.equal(isPersonalDataLayer('tagline'), false, 'ig tidak menelan tagline')
+  // Dedupe: entri antrean sisa untuk berkas berpenanda server tidak
+  // membuat status "Menunggu unggah".
+  const regSync = { id: 'reg-1', photos: [{ id: 'foto-1' }] } as never
+  const local = [{ id: 'd1', eventId: 5, registrationId: 'reg-1', templateType: 'PARTICIPANT_FRAME', variant: 'reg-1-foto-1', title: 'Alyssa · Foto 1', pngKey: 'png-1', psdStatus: 'none', createdAt: '2026-12-27T01:00:00.000Z' }] as never[]
+  const marks = {
+    [uploadQueueKey('reg-1', 'foto-1', 'PARTICIPANT_FRAME')]: { archiveId: 'arc-1', artworkKey: 'png-1', at: '2026-12-27T01:00:00.000Z' },
+  }
+  const done = planParticipantSync(regSync, local, [serverAsset({})], marks)
+  const staleEntry = {
+    key: uploadQueueKey('reg-1', 'foto-1', 'PARTICIPANT_FRAME'), registrationId: 'reg-1', eventId: 5,
+    photoId: 'foto-1', artifactKind: 'PARTICIPANT_FRAME', designId: 'd1', title: 'Alyssa · Foto 1',
+    subject: 'Alyssa', artworkKey: 'png-1', fileName: 'alyssa.png', status: 'pending',
+    attempts: 0, updatedAt: '2026-12-27T01:00:00.000Z',
+  } as GeneratedUploadEntry
+  assert.equal(photoSyncStatus(done[0], [staleEntry], marks).label, 'Tersimpan di server')
+  assert.equal(participantSyncStatus(done, [staleEntry], marks).label, 'Tersimpan di server')
 })
 
 test('sinkron arsip instan v162: thumbnail dulu, paralel maks 3, cache + header folder', async () => {

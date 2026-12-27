@@ -348,7 +348,7 @@ export function Paket() {
       <Card>
         <SectionTitle
           title="Special Offer"
-          subtitle="Promo terbatas satu paket yang tampil mencolok di Beranda dengan hitung mundur — satu promo aktif per event, promo tidak bisa digabung kupon (potongan terbesar yang dipakai)"
+          subtitle="Promo terbatas satu paket yang tampil mencolok di Beranda dengan hitung mundur — satu promo aktif per event, kupon bisa ditumpuk di atas harga promo"
           action={<Button onClick={openCreateOffer}><Plus size={15} /> Buat Promo</Button>}
         />
         {offers.length === 0 ? (

@@ -110,6 +110,8 @@ export interface UpgradeInfo {
   paidAmount: number
   /** Diskon kupon/promo awal yang tetap berlaku. */
   discountKept: number
+  couponDiscountKept?: number
+  coupons?: { couponId?: string; code: string; discountAmount: number; status?: string }[]
   options: UpgradeOption[]
   paymentMethods: UpgradePaymentMethod[]
   photoCount: number
@@ -184,6 +186,8 @@ export const localUpgradeInfo = (state: AppState, reg: Registration): UpgradeInf
     currentAmount: reg.originalAmount,
     paidAmount: reg.finalAmount,
     discountKept: reg.discountAmount,
+    couponDiscountKept: reg.couponDiscountAmount ?? 0,
+    coupons: reg.coupons ?? [],
     options,
     paymentMethods: state.paymentMethods
       .filter((m) => m.eventId === reg.eventId && m.isActive)
@@ -245,6 +249,12 @@ export const normalizeUpgradeInfo = (raw: unknown): UpgradeInfo | null => {
     currentAmount: num(r.currentAmount),
     paidAmount: num(r.paidAmount),
     discountKept: num(r.discountKept),
+    couponDiscountKept: num(r.couponDiscountKept),
+    coupons: Array.isArray(r.coupons) ? r.coupons.flatMap((e) => {
+      if (!e || typeof e !== 'object') return []
+      const o = e as Record<string, unknown>
+      return [{ couponId: str(o.couponId) || undefined, code: str(o.code), discountAmount: num(o.discountAmount ?? o.discount), status: str(o.status) || undefined }]
+    }) : [],
     options,
     paymentMethods,
     photoCount: num(r.photoCount),

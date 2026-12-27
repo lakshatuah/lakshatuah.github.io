@@ -27,7 +27,7 @@ import {
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
 import {
   enqueueParticipantDesignUploads, onGeneratedSyncChanged, participantSyncStatus, photoSyncStatus,
-  prefetchEventFrameThumbs, readGeneratedUploadQueue, resolveCachedFrameThumb, retryGeneratedUploads,
+  prefetchEventFrameThumbs, readGeneratedServerMarks, readGeneratedUploadQueue, resolveCachedFrameThumb, retryGeneratedUploads,
   serverAssetReady, syncParticipantGeneratedAssets,
   type ParticipantPhotoSyncPlan, type ParticipantSyncProgress, type ServerGeneratedAsset,
 } from '../../lib/generatedArchive'
@@ -589,10 +589,10 @@ export function AsetPeserta() {
       ? { kind: 'waiting' as const, label: 'Mengecek hasil generate di server…' }
       : syncInfo?.regId === reg.id && syncInfo.phase === 'error'
         ? { kind: 'failed' as const, label: `Gagal cek server: ${syncInfo.error ?? 'sebab tidak diketahui'}` }
-        : participantSyncStatus(syncPlans, syncQueue)
+        : participantSyncStatus(syncPlans, syncQueue, readGeneratedServerMarks())
     const photoStatusOf = (index: number) => {
       const plan = syncPlans.find((p) => p.index === index)
-      return plan ? photoSyncStatus(plan, syncQueue) : null
+      return plan ? photoSyncStatus(plan, syncQueue, readGeneratedServerMarks()) : null
     }
     const framedDisplayCount = framedDisplayCountOf(folder)
     const localFrameComplete = folder.rawCount > 0 && folder.framedDesigns.length >= folder.rawCount
@@ -898,7 +898,7 @@ export function AsetPeserta() {
                       {design.psdKey && <Button size="sm" variant="ghost" className="min-w-0 px-1" onClick={() => void downloadPsd(design)}><Download size={13} /> PSD</Button>}
                       <Button size="sm" variant="ghost" className="min-w-0 px-1" disabled={archiving === design.id} onClick={() => void archiveDesign(design, reg.childFullName)}>
                         {archiving === design.id ? <Loader2 size={13} className="animate-spin" /> : <Archive size={13} />}
-                        {archiveMarks[design.id]?.status === 'FAILED' ? 'Kirim ulang' : 'Arsipkan'}
+                        {archiveMarks[design.id]?.status === 'FAILED' ? 'Ulangi' : 'Arsip'}
                       </Button>
                       <Button size="sm" variant="ghost" className="min-w-0 px-1" aria-label={`Hapus Foto ${framedPhotoIndex(design)}`} onClick={() => { removeGeneratedDesign(design.id); toast('Hasil dihapus.') }}><Trash2 size={13} /> Hapus</Button>
                     </div>

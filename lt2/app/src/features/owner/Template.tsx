@@ -183,7 +183,7 @@ export const buildPreviewData = (
   const ordered = selected ? [selected, ...approved.filter((r) => r.id !== selected.id)] : approved
   // Biaya frame tetap 20rbu semua paket (FRAME_FEE_LABEL).
   const data: Record<string, string> = {
-    nama_anak: selected?.childFullName ?? PREVIEW_SAMPLE.nama_anak,
+    nama_anak: selected?.childFullName.split(/\r\n|\r|\n/)[0]?.trim() || PREVIEW_SAMPLE.nama_anak,
     nomor_peserta: selected ? `#${padNumber(selected.participantNumber ?? 0)}` : PREVIEW_SAMPLE.nomor_peserta,
     kategori: selected?.category ?? PREVIEW_SAMPLE.kategori,
     predikat_juara: PREVIEW_SAMPLE.predikat_juara,

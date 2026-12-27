@@ -38,6 +38,7 @@ export const MASTER_PSD_DEFAULT_LAYERS: Record<string, string> = {
   tagline: "tagline",
   usia: "usia",
   domisili: "domisili",
+  ig: "ig",
   biaya_daftar: "biaya_daftar",
 };
 
@@ -96,6 +97,7 @@ export const TOKEN_TOGGLES: { token: string; label: string; craftKey: string }[]
   { token: 'nama_anak', label: 'Nama Anak', craftKey: 'nama' },
   { token: 'usia', label: 'Usia', craftKey: 'usia' },
   { token: 'domisili', label: 'Domisili', craftKey: 'domisili' },
+  { token: 'ig', label: 'Instagram', craftKey: 'ig' },
 ]
 
 /** Token mati efektif sebuah desain: daftar tersimpan Owner menang;

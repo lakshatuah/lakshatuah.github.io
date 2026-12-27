@@ -99,11 +99,43 @@ export const TEMPLATE_LABELS: Record<TemplateType, string> = {
   CLOSE_BANNER: 'Banner Penutup',
 }
 
+/**
+ * Data lama bisa menyimpan info ikut di childFullName multi-baris
+ * ("Nama\nUsia: 4 Bulan\nDomisili: …\nIG: …" — Alyssa 2026-12-27).
+ * Token nama HANYA baris pertama; baris info menjadi cadangan token
+ * usia/domisili/ig. Tanpa ini seluruh blok info tergambar di layer
+ * nama_anak (font besar) menimpa baris usia/domisili dan domisili
+ * tampil dua kali. Murni, diuji.
+ */
+export interface ChildNameInfo {
+  nama: string
+  usia: string
+  domisili: string
+  ig: string
+}
+export const parseChildNameInfo = (childFullName: string): ChildNameInfo => {
+  const lines = String(childFullName ?? '').split(/\r\n|\r|\n/)
+    .map((l) => l.trim()).filter(Boolean)
+  const info: ChildNameInfo = { nama: lines[0] ?? '', usia: '', domisili: '', ig: '' }
+  for (const line of lines.slice(1)) {
+    const m = /^(usia|domisili|ig|instagram)\s*:\s*(.+)$/i.exec(line)
+    if (!m) continue
+    const key = m[1].toLowerCase()
+    if (key === 'usia' && !info.usia) info.usia = m[2].trim()
+    else if (key === 'domisili' && !info.domisili) info.domisili = m[2].trim()
+    else if ((key === 'ig' || key === 'instagram') && !info.ig) info.ig = m[2].trim()
+  }
+  return info
+}
+
 export const valuesOf = (reg: Registration, state: AppState, title: string): Record<string, string> => {
   // Biaya frame TETAP 20rbu semua paket (keputusan user 2026-12-26);
   // Golden FREE. Harga paket/promo tidak ikut tertulis di frame.
+  const nameInfo = parseChildNameInfo(reg.childFullName)
+  const domicile = reg.domicile || nameInfo.domisili
+  const igHandle = (reg.instagramHandle || nameInfo.ig).replace(/^@+/, '')
   return {
-    nama_anak: reg.childFullName,
+    nama_anak: nameInfo.nama,
     // Golden: token nomor = FREE (tanpa nomor). Kategori manual lama/
     // staf: token kategori = "Kategori: X" (frame tidak menampilkan
     // usia kosong). Usia manual: kategori kode biasa, usia "Usia: …".
@@ -116,8 +148,14 @@ export const valuesOf = (reg: Registration, state: AppState, title: string): Rec
     // tidak terpetakan — isi dari data pendaftar agar tidak bocor.
     // Format mengikuti teks contoh master ("Usia : 5,5 th",
     // "Domisili : Jember, Jawa Timur", "20rbu").
-    usia: hasManualAge(reg) ? manualAgeTextOf(reg) : isManualCategory(reg) ? frameCategoryTextOf(reg) : reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : '',
-    domisili: reg.domicile ? `Domisili : ${reg.domicile}` : '',
+    // Usia dari baris info nama menang atas teks kategori manual:
+    // peserta data lama (Alyssa) memang punya usia tertulis.
+    usia: hasManualAge(reg) ? manualAgeTextOf(reg) : reg.ageDisplay ? `Usia : ${reg.ageDisplay}` : nameInfo.usia ? `Usia : ${nameInfo.usia}` : isManualCategory(reg) ? frameCategoryTextOf(reg) : '',
+    domisili: domicile ? `Domisili : ${domicile}` : '',
+    // Token ig hanya tampil di master yang punya layer ig/instagram;
+    // master hijau Candid tidak punya layer itu (kotak DATA PESERTA =
+    // nama/usia/domisili), jadi IG tidak memaksa masuk frame.
+    ig: igHandle ? `IG: ${igHandle}` : '',
     biaya_daftar: FRAME_FEE_LABEL,
   }
 }
@@ -145,7 +183,7 @@ const perWinner = (
   key: `${prefix}`,
   registrationId: reg.id,
   variant: `${prefix}`,
-  title: `${winner.awardTitle} — ${reg.childFullName}`,
+  title: `${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}`,
   values: valuesOf(reg, state, winner.awardTitle),
   photos: [],
 })
@@ -174,12 +212,12 @@ export const gridWinnerEntries = (
     if (!reg) { skipped.push({ title: winner.awardTitle, reason: `Pendaftaran pemenang '${winner.awardTitle}' tidak ditemukan.` }); continue }
     if (winner.selectedPhotoId) {
       const chosen = reg.photos.find((p) => p.id === winner.selectedPhotoId)
-      if (!chosen) { skipped.push({ title: winner.awardTitle, reason: `'${winner.awardTitle} — ${reg.childFullName}': foto terpilih tidak ditemukan (sudah dihapus?).` }); continue }
+      if (!chosen) { skipped.push({ title: winner.awardTitle, reason: `'${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}': foto terpilih tidak ditemukan (sudah dihapus?).` }); continue }
       entries.push({ winner, reg, photoId: chosen.id })
     } else if (reg.photos[0]) {
       entries.push({ winner, reg, photoId: reg.photos[0].id })
     } else {
-      skipped.push({ title: winner.awardTitle, reason: `'${winner.awardTitle} — ${reg.childFullName}': pemenang tidak punya foto.` })
+      skipped.push({ title: winner.awardTitle, reason: `'${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}': pemenang tidak punya foto.` })
     }
   }
   return { entries, skipped }
@@ -213,16 +251,16 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
     if (!reg) return { skip: `Pendaftaran pemenang '${winner.awardTitle}' tidak ditemukan.` }
     if (winner.selectedPhotoId) {
       const chosen = reg.photos.find((p) => p.id === winner.selectedPhotoId)
-      if (!chosen) return { skip: `'${winner.awardTitle} — ${reg.childFullName}': foto terpilih tidak ditemukan (sudah dihapus?).` }
+      if (!chosen) return { skip: `'${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}': foto terpilih tidak ditemukan (sudah dihapus?).` }
       return { url: chosen.rawPhotoUrl }
     }
     const first = reg.photos[0]
-    if (!first) return { skip: `'${winner.awardTitle} — ${reg.childFullName}': pemenang tidak punya foto.` }
+    if (!first) return { skip: `'${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}': pemenang tidak punya foto.` }
     return { url: first.rawPhotoUrl }
   }
 
   if (type === 'PARTICIPANT_FRAME') {
-    return { rows: approved.flatMap((reg) => perPhoto(reg, state, reg.childFullName, reg.id)), skipped }
+    return { rows: approved.flatMap((reg) => perPhoto(reg, state, parseChildNameInfo(reg.childFullName).nama, reg.id)), skipped }
   }
   if (type === 'E_CERTIFICATE') {
     // Satu sertifikat per peserta (A5) — foto pertama bila ada (opsional).
@@ -231,7 +269,7 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
         key: `cert-${reg.id}`,
         registrationId: reg.id,
         variant: `cert-${reg.id}`,
-        title: `Sertifikat Partisipasi — ${reg.childFullName}`,
+        title: `Sertifikat Partisipasi — ${parseChildNameInfo(reg.childFullName).nama}`,
         values: valuesOf(reg, state, 'Peserta'),
         photos: reg.photos[0] ? [reg.photos[0].rawPhotoUrl] : [],
       })),
@@ -244,7 +282,7 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
       const reg = regOf(winner.registrationId)
       if (!reg) { skipped.push({ title: winner.awardTitle, reason: `Pendaftaran pemenang '${winner.awardTitle}' tidak ditemukan.` }); continue }
       const photo = winnerPhoto(winner)
-      if ('skip' in photo) { skipped.push({ title: `${winner.awardTitle} — ${reg.childFullName}`, reason: photo.skip }); continue }
+      if ('skip' in photo) { skipped.push({ title: `${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}`, reason: photo.skip }); continue }
       const row = perWinner(winner, reg, state, `${winner.id}-poster`)
       rows.push({ ...row, photos: [photo.url] })
     }
@@ -287,7 +325,7 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
       const reg = regOf(winner.registrationId)
       if (!reg) { skipped.push({ title: winner.awardTitle, reason: `Pendaftaran pemenang '${winner.awardTitle}' tidak ditemukan.` }); continue }
       const photo = winnerPhoto(winner)
-      if ('skip' in photo) { skipped.push({ title: `${winner.awardTitle} — ${reg.childFullName}`, reason: photo.skip }); continue }
+      if ('skip' in photo) { skipped.push({ title: `${winner.awardTitle} — ${parseChildNameInfo(reg.childFullName).nama}`, reason: photo.skip }); continue }
       const row = perWinner(winner, reg, state, `${winner.id}-stiker`)
       rows.push({ ...row, photos: [photo.url] })
     }
@@ -299,7 +337,7 @@ export const buildRowsDetailed = (state: AppState, eventId: number, type: Templa
         key: `anti-${reg.id}`,
         registrationId: reg.id,
         variant: `anti-${reg.id}`,
-        title: `PESERTA ANTI ZONK — ${reg.childFullName}`,
+        title: `PESERTA ANTI ZONK — ${parseChildNameInfo(reg.childFullName).nama}`,
         values: valuesOf(reg, state, 'PESERTA ANTI ZONK'),
         photos: reg.photos[0] ? [reg.photos[0].rawPhotoUrl] : [],
       })

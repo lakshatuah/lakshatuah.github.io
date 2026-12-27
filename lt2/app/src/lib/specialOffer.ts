@@ -4,9 +4,10 @@ import type { SpecialOffer, SpecialOfferDisplayType, SpecialOfferFrequency } fro
  * Promo terbatas Beranda (2026-12-12). Aturan yang sama
  * persis dengan server (Code.gs): satu promo aktif per event; promo live
  * hanya bila aktif, belum melewati batas waktu, dan klaim masih tersisa
- * (claimLimit 0 = tanpa batas jumlah). Promo TIDAK ditumpuk dengan
- * kupon — potongan lebih besar menang, seri → promo (kupon tetap bisa
- * dipakai lain kali). Server selalu penentu akhir saat submit.
+ * (claimLimit 0 = tanpa batas jumlah). Satu promo (promo paket vs
+ * Special Offer, lebih besar menang) memberi harga promo, lalu SEMUA
+ * kupon ditumpuk di atas harga promo itu (2026-12-27). Server selalu
+ * penentu akhir saat submit.
  */
 
 export const isSpecialOfferLive = (offer: SpecialOffer, now: Date = new Date()): boolean => {
@@ -32,18 +33,45 @@ export const activeSpecialOfferFor = (
 export const specialOfferDiscount = (offer: SpecialOffer, normalPrice: number): number =>
   Math.max(0, normalPrice - offer.promoPrice)
 
-export type DiscountSource = 'PROMO' | 'COUPON' | 'NONE'
+export type DiscountSource = 'PROMO' | 'PACKAGE_PROMO' | 'COUPON' | 'PROMO_COUPON' | 'PACKAGE_PROMO_COUPON' | 'NONE'
 
-/** Aturan tumpuk promo vs kupon: tidak dijumlah; lebih besar menang. */
-export const resolvePromoCoupon = (
+export interface StackedDiscount {
+  promoDiscount: number
+  couponDiscount: number
+  discount: number
+  finalAmount: number
+  allocations: number[]
+  source: DiscountSource
+}
+
+/** Aturan tumpuk final (cermin resolveStackedDiscount_ server): satu
+ *  promo memberi harga promo; semua kupon ditumpuk di atasnya, potongan
+ *  mentah tiap kupon dialokasikan berurutan dibatasi harga sesudah
+ *  promo. Jumlah alokasi = total kupon; final tidak negatif. */
+export const resolveStackedDiscount = (
+  price: number,
   promoDiscount: number,
-  couponDiscount: number,
-): { source: DiscountSource; discount: number } => {
-  const promo = Math.max(0, promoDiscount)
-  const coupon = Math.max(0, couponDiscount)
-  if (promo === 0 && coupon === 0) return { source: 'NONE', discount: 0 }
-  if (promo >= coupon) return { source: 'PROMO', discount: promo }
-  return { source: 'COUPON', discount: coupon }
+  couponRawDiscounts: number[],
+  promoSource: 'PROMO' | 'PACKAGE_PROMO' = 'PROMO',
+): StackedDiscount => {
+  const harga = Math.max(0, price)
+  const promo = Math.min(harga, Math.max(0, promoDiscount))
+  let sisa = harga - promo
+  const allocations = couponRawDiscounts.map((raw) => {
+    const alokasi = Math.min(sisa, Math.max(0, raw))
+    sisa -= alokasi
+    return alokasi
+  })
+  const couponTotal = allocations.reduce((s, n) => s + n, 0)
+  const source: DiscountSource = promo > 0 && couponTotal > 0
+    ? (promoSource === 'PACKAGE_PROMO' ? 'PACKAGE_PROMO_COUPON' : 'PROMO_COUPON')
+    : promo > 0 ? promoSource
+    : couponTotal > 0 ? 'COUPON' : 'NONE'
+  return {
+    promoDiscount: promo, couponDiscount: couponTotal,
+    discount: promo + couponTotal, finalAmount: harga - promo - couponTotal,
+    allocations, source,
+  }
 }
 
 export interface SpecialOfferCountdown {

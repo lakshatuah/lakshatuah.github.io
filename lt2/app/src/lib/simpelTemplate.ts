@@ -24,6 +24,7 @@ export const PENGATURAN_BAGIAN: { token: string; label: string; contoh: string }
   { token: 'nama_anak', label: 'Nama', contoh: 'nama anak' },
   { token: 'usia', label: 'Usia', contoh: 'usia anak' },
   { token: 'domisili', label: 'Domisili', contoh: 'domisili anak' },
+  { token: 'ig', label: 'Instagram', contoh: 'akun IG anak' },
   { token: 'predikat_juara', label: 'Predikat', contoh: 'predikat juara' },
   { token: 'kategori', label: 'Kategori', contoh: 'kategori Baby/Kids/Open' },
 ]
