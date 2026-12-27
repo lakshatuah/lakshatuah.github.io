@@ -31,8 +31,9 @@ import { localUpgradeInfo, normalizeUpgradeInfo, upgradeAmountDue, upgradeMaxAdd
 import { eventDeleteConfirmMatches, eventDeleteConfirmPhrase, eventDeleteProgressPct, eventDeleteSummaryLines, localEventDeletePreview } from '../src/lib/eventDelete'
 import { waPackageUpgradeApproved, waPackageUpgradeRejected } from '../src/lib/waMessages'
 import { buildFinance } from '../src/lib/finance'
-import { EVENT_TEXT_KEYS, categorySourceLabel, frameCategoryTextOf, hasManualAge, isGolden, isManualCategory, manualAgeTextOf, packagePromoOf, participantLabelOf, renderEventText } from '../src/lib/limaFitur'
+import { EVENT_TEXT_KEYS, EVENT_TEXT_LABELS, categorySourceLabel, frameCategoryTextOf, hasManualAge, isGolden, isManualCategory, manualAgeTextOf, packagePromoOf, participantLabelOf, renderEventText } from '../src/lib/limaFitur'
 import { parseChildNameInfo, valuesOf } from '../src/lib/assetGenerator'
+import { findDuplicateCandidates, parseTempelPeserta } from '../src/lib/tempelPeserta'
 import { createSeedState, defaultLayout, makeCatalogPackages, makeCostItems, makeFaqItems, makePackages, makePrizes, makeTemplates } from '../src/data/seed'
 import {
   MAIN_AWARDS, REQUIREMENTS, CRITERIA, uid, rupiah, formatBiayaRibu, formatDate, ageInMonths, defaultHomeConfig,
@@ -8987,7 +8988,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v166'), 'CACHE sw.js belum naik ke v166')
+  assert.ok(sw.includes('laksha-tuah-v167'), 'CACHE sw.js belum naik ke v167')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9006,7 +9007,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v166')
+  assert.equal(APP_VERSION, 'v167')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11057,12 +11058,13 @@ test('Manual: paket direset saat event aktif berganti (BUG-1)', () => {
         { createNodeMock: testNodeMock },
       )
     })
-    const pkgSelect = () => r.root.findAllByType(Select).find((n: any) => n.props.label === 'Paket')
-    // Event 3 (base 30): default paket aktif pertama = Reguler 1 Foto id 31.
-    assert.equal(pkgSelect().props.value, 31)
+    const pkgSelect = () => r.root.findAllByType(Select).find((n: any) => n.props.label === 'Paket *')
+    // Tempel & Share (2026-12-27): paket wajib dipilih sadar, tidak ada
+    // paket bawaan diam-diam — awal kosong, ganti event tetap kosong
+    // (bukan paket event lama yang stale).
+    assert.equal(pkgSelect().props.value, '')
     act(() => { localStore.setActiveEvent(2) })
-    // Event 2 (base 20): default pertama = Reguler 1 Foto id 21 — bukan 31 yang stale.
-    assert.equal(pkgSelect().props.value, 21)
+    assert.equal(pkgSelect().props.value, '')
   } finally {
     if (r) act(() => { r.unmount() })
   }
@@ -11763,7 +11765,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v166'), 'CACHE sw.js belum naik ke v166')
+  assert.ok(sw.includes('laksha-tuah-v167'), 'CACHE sw.js belum naik ke v167')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13490,9 +13492,9 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.ok(frameShareText({ childName: 'Anak Uji', eventNumber: 5, label: 'FREE' }).includes('(FREE)'))
   const pkg = { id: 1, packageName: 'Reguler 3 Foto', price: 20000, normalPrice: 20000, effectivePrice: 15000, promoLive: true, promoPrice: 15000, promoRemainingQuota: 2 } as never
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
-  assert.equal(EVENT_TEXT_KEYS.length, 13)
+  assert.equal(EVENT_TEXT_KEYS.length, 14)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122709)
+  assert.equal(WEBAPP_REVISION, 2026122710)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
@@ -13548,6 +13550,114 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.ok(daftar.includes('manualAge, ageYears, ageMonths,'), 'draft harus menyimpan mode + ageYears/ageMonths')
 })
 
+
+
+test('tempel peserta: parser rapi/berantakan/Alyssa multi-baris/usia ambigu/WA/duplikat', () => {
+  const pkgs = [
+    { id: 11, packageName: 'Reguler 1 Foto', photoQuota: 1, groupLabel: 'Paket Reguler' },
+    { id: 13, packageName: 'Reguler 3 Foto', photoQuota: 3, groupLabel: 'Paket Reguler' },
+    { id: 23, packageName: 'Anti Zonk 3 Foto', photoQuota: 3, groupLabel: 'Promo Anti Zonk' },
+    { id: 16, packageName: 'Reguler 6 Foto', photoQuota: 6, groupLabel: 'Paket Reguler' },
+  ]
+  // Rapi sesuai template isian.
+  const rapi = parseTempelPeserta([
+    'Nama: Alyssa Felicia Brilianata', 'Usia: 4 bulan', 'Domisili: Pringsewu, Lampung',
+    'IG: @alyssafeliciabrilianata', 'WA: 0812-3456-7890', 'Paket: 3 foto',
+  ].join('\n'), pkgs)
+  assert.equal(rapi.name.value, 'Alyssa Felicia Brilianata')
+  assert.equal(rapi.name.status, 'terbaca')
+  assert.equal(rapi.ageYears.value, 0)
+  assert.equal(rapi.ageMonths.value, 4)
+  assert.equal(rapi.domicile.value, 'Pringsewu, Lampung')
+  assert.equal(rapi.instagram.value, 'alyssafeliciabrilianata')
+  assert.equal(rapi.whatsapp.value, '081234567890')
+  assert.equal(rapi.whatsapp.status, 'terbaca')
+  // 3 foto ambigu (Reguler + Anti Zonk) = perlu dicek, tidak menebak.
+  assert.equal(rapi.packageId.value, null)
+  assert.equal(rapi.packageId.status, 'perlu-dicek')
+  // Alyssa multi-baris: baris Usia/Domisili/IG tidak masuk nama.
+  const multi = parseTempelPeserta([
+    'Halo kak ini data anakku', 'Nama Anak = Alyssa Felicia Brilianata',
+    'Usia: 4 bulan', 'Domisili: Pringsewu', 'Instagram: alyssafeliciabrilianata',
+    'Paket Reguler 3 Foto', 'sudah transfer ya kak',
+  ].join('\n'), pkgs)
+  assert.equal(multi.name.value, 'Alyssa Felicia Brilianata')
+  assert.equal(multi.name.value?.includes('Usia'), false)
+  assert.equal(multi.packageId.value, 13)
+  assert.equal(multi.paymentHint, 'PAID')
+  // Usia variasi + ambigu.
+  assert.deepEqual(
+    (() => { const r = parseTempelPeserta('Nama: B\nUmur: 1 tahun 3 bulan', pkgs); return [r.ageYears.value, r.ageMonths.value, r.ageYears.status] })(),
+    [1, 3, 'terbaca'])
+  assert.deepEqual(
+    (() => { const r = parseTempelPeserta('Nama: B\nUsia: 18 bulan', pkgs); return [r.ageYears.value, r.ageMonths.value] })(),
+    [1, 6])
+  const ambigu = parseTempelPeserta('Nama: B\nUsia: 1,5 tahun', pkgs)
+  assert.equal(ambigu.ageYears.status, 'perlu-dicek')
+  assert.equal(ambigu.ageYears.value, 1)
+  assert.equal(ambigu.ageMonths.value, 6)
+  assert.ok(ambigu.perluDicekLabels.includes('Usia'))
+  // Tanggal lahir format Indonesia.
+  assert.equal(parseTempelPeserta('Nama: B\nTanggal Lahir: 12 Maret 2024', pkgs).birthDate.value, '2024-03-12')
+  assert.equal(parseTempelPeserta('Nama: B\nTTL: 12/03/2024', pkgs).birthDate.value, '2024-03-12')
+  // WA +62 dan digit kurang.
+  assert.equal(parseTempelPeserta('Nama: B\nNo WA: +62 812 3456 7890', pkgs).whatsapp.value, '081234567890')
+  const waKurang = parseTempelPeserta('Nama: B\nWA: 08123', pkgs)
+  assert.equal(waKurang.whatsapp.status, 'perlu-dicek')
+  // Berantakan tanpa label: usia/paket petunjuk, nama/domisili tidak dikarang.
+  const bebas = parseTempelPeserta('Kak ini anakku Alyssa umur 4 bulan dari Pringsewu ya, paket 6 foto sudah transfer', pkgs)
+  assert.equal(bebas.name.value, null)
+  assert.equal(bebas.name.status, 'kosong')
+  assert.equal(bebas.domicile.value, null)
+  assert.equal(bebas.ageMonths.value, 4)
+  assert.equal(bebas.ageYears.status, 'perlu-dicek')
+  assert.equal(bebas.packageId.value, 16)
+  // Kembar satu entri + kupon bertumpuk + Golden berkode.
+  const kembar = parseTempelPeserta([
+    'Nama: Aira', 'Nama Kembar: Aira Kedua', 'Usia: 2 tahun', 'Domisili: Temanggung',
+    'Kupon: POT5 + POT10', 'Paket: Reguler 6 Foto',
+  ].join('\n'), pkgs)
+  assert.equal(kembar.isTwin, true)
+  assert.equal(kembar.twinName.value, 'Aira Kedua')
+  assert.deepEqual(kembar.couponCodes.value, ['POT5', 'POT10'])
+  const golden = parseTempelPeserta('Nama: G\nUsia: 3 tahun\nDomisili: X\nKode: GT-ABCD-2345', pkgs)
+  assert.equal(golden.goldenCode.value, 'GT-ABCD-2345')
+  const goldenTanpaKode = parseTempelPeserta('Nama: G\nGolden Ticket ya kak', pkgs)
+  assert.equal(goldenTanpaKode.goldenCode.value, null)
+  assert.equal(goldenTanpaKode.goldenCode.status, 'perlu-dicek')
+  // IG panitia tidak terambil; dua IG = perlu dicek.
+  const igPanitia = parseTempelPeserta('Nama: B\nDM @lakshaphotocontest ya', pkgs)
+  assert.equal(igPanitia.instagram.value, null)
+  // Template isian Pusat Teks terdaftar.
+  assert.ok(EVENT_TEXT_KEYS.includes('template_isian_peserta'))
+  assert.equal(EVENT_TEXT_LABELS.template_isian_peserta, 'Template isian peserta')
+  // Permukaan Daftar Manual tempel + bukti bayar + duplikat terpasang.
+  const staff = readFileSync('src/components/LimaFiturStaff.tsx', 'utf8')
+  for (const label of ['Tempel data peserta', 'Baca data', 'Bersihkan', 'Salin template isian',
+    'Bagikan template', 'Tandai bukti bayar', 'Foto belum penuh', 'Mungkin peserta yang sama',
+    'Daftar lagi sebagai entri baru', 'allowDuplicateEntry', 'paymentProofPhotoId',
+    'template_isian_peserta', 'Sudah bayar']) {
+    assert.ok(staff.includes(label), `label tempel "${label}" hilang`)
+  }
+  assert.ok(staff.includes("useState<'PAID' | 'UNPAID'>('PAID')"), 'bawaan Sudah bayar hilang')
+  // Duplikat: WA/IG/nama mirip event sama; event lain + REJECTED tidak.
+  const regs = [
+    { id: 'r1', eventId: 5, childFullName: 'Alyssa Felicia', instagramHandle: 'alyssa', whatsappNumber: '6281234567890', domicile: 'Pringsewu', status: 'REGISTERED', category: 'BABY', participantNumber: 3 },
+    { id: 'r2', eventId: 4, childFullName: 'Alyssa Felicia', instagramHandle: 'alyssa', whatsappNumber: '6281234567890', domicile: 'Pringsewu', status: 'REGISTERED', category: 'BABY', participantNumber: 1 },
+    { id: 'r3', eventId: 5, childFullName: 'Alyssa Felicia', instagramHandle: 'alyssa', whatsappNumber: '6281234567890', domicile: 'Pringsewu', status: 'REJECTED', category: 'BABY', participantNumber: 9 },
+  ]
+  const dup = findDuplicateCandidates(regs, {
+    eventId: 5, name: 'Alyssa Felicia Brilianata', instagram: '@alyssa',
+    whatsapp: '081234567890', domicile: 'Pringsewu',
+  })
+  assert.equal(dup.length, 1)
+  assert.equal(dup[0].participantLabel, '#003')
+  assert.ok(dup[0].reasons.includes('WA sama'))
+  assert.ok(dup[0].reasons.includes('IG sama'))
+  assert.equal(findDuplicateCandidates(regs, {
+    eventId: 5, name: 'Anak Lain', instagram: '', whatsapp: '', domicile: 'Kota Lain',
+  }).length, 0)
+})
 
 test('frame FREE + kategori manual: subText FREE, biodata Kategori: Baby', () => {
   const canvas = new fabricModule.fabric.Canvas(null, { width: 1254, height: 1254 })
@@ -13814,8 +13924,8 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v166'))
-  assert.equal(WEBAPP_REVISION, 2026122709)
+  assert.ok(sw.includes('laksha-tuah-v167'))
+  assert.equal(WEBAPP_REVISION, 2026122710)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
@@ -13908,8 +14018,8 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v166'))
-  assert.equal(WEBAPP_REVISION, 2026122709)
+  assert.ok(sw.includes('laksha-tuah-v167'))
+  assert.equal(WEBAPP_REVISION, 2026122710)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })
 

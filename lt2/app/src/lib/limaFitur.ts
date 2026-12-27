@@ -170,6 +170,7 @@ export const EVENT_TEXT_KEYS = [
   'wa_diterima', 'wa_pengingat_belum_bayar', 'wa_frame_posting',
   'wa_pemenang', 'wa_pengiriman_hadiah',
   'dm_rekrut', 'dm_kirim_golden', 'pengumuman', 'syarat_singkat', 'bagikan_link',
+  'template_isian_peserta',
 ] as const
 export type EventTextKey = (typeof EVENT_TEXT_KEYS)[number]
 
@@ -187,6 +188,7 @@ export const EVENT_TEXT_LABELS: Record<EventTextKey, string> = {
   pengumuman: 'Pengumuman',
   syarat_singkat: 'Syarat singkat',
   bagikan_link: 'Bagikan link',
+  template_isian_peserta: 'Template isian peserta',
 }
 
 export const EVENT_TEXT_TOKENS = [

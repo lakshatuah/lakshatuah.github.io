@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122709
+export const WEBAPP_REVISION = 2026122710
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-tempel-share-peserta-v167",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Tempel data peserta di Daftar Manual + template isian di Pusat Teks",
+    "items": [
+      "Daftar Manual Admin/Owner webapp kini punya kotak Tempel data peserta: tempel chat peserta, tekan Baca data, formulir terisi dengan tanda Terbaca, Perlu dicek, atau Kosong per kolom. Parser membaca label Indonesia yang bervariasi (nama, kembar, usia, tanggal lahir, domisili, IG, WA, paket, kupon, kode Golden) dan tidak menebak data yang tidak tertulis. Tidak ada simpan otomatis dan teks chat asli tidak disimpan di server.",
+      "Status bawaan Reguler Daftar Manual kini Sudah bayar (tetap bisa diubah), Golden tetap FREE. Foto unggah sampai 10, satu foto bisa ditandai Bukti bayar dan keluar dari kuota, foto melebihi kuota paket memberi peringatan dan menahan simpan, foto boleh menyusul. Nama, usia, domisili, dan paket wajib; IG dan WA boleh kosong. Peserta yang mungkin duplikat diperingatkan sebelum simpan dengan pilihan entri baru atau batal.",
+      "Pusat Teks bertambah satu teks: Template isian peserta (kunci template_isian_peserta), bisa diedit per event, disalin, dan dibagikan ke DM/WA; berlaku untuk event lama dan baru karena teks bawaan server yang dipakai sampai variasi aktif disimpan. Simpan dobel dengan draft yang sama kini dicegah server: kiriman ulang mengembalikan peserta yang sudah tersimpan, bukan membuat peserta kedua. Data peserta, harga, dan kupon tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-aset-lebih-cepat-v166",
     "date": "2026-12-27",

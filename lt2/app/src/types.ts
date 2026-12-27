@@ -433,7 +433,7 @@ export interface ContestEvent {
   couponCost?: number
   /** Total nilai hadiah = tunai per slot + nilai kupon (dari getEvent). */
   totalPrizeValue?: number
-  /** Pusat Teks: peta 13 kunci → teks aktif event (backend v91). */
+  /** Pusat Teks: peta 14 kunci → teks aktif event (backend v91). */
   texts?: Record<string, string>
 }
 

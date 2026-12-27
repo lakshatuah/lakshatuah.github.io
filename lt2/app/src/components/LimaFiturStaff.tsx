@@ -2,7 +2,7 @@
  *  Promo Paket (Owner), Daftar Manual. Dipakai Ruang Admin + Owner
  *  supaya setara APK; semua aksi lewat kontrak KONTRAK.md. */
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Ban, CalendarClock, Copy, Link2, MessageCircle, Plus, Ticket, Trash2, UserPlus } from 'lucide-react'
+import { Ban, CalendarClock, ClipboardPaste, Copy, Eraser, Link2, MessageCircle, Plus, Share2, Ticket, Trash2, UserPlus } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, SectionTitle, Select, Textarea, Toggle, useToast } from './ui'
 import { BirthDateInput } from '../features/public/Daftar'
@@ -15,6 +15,10 @@ import {
 import { classifyAge, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, manualAgeError, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
 import { resolveStackedDiscount } from '../lib/specialOffer'
 import { ManualAgeFields } from './ManualAgeFields'
+import {
+  findDuplicateCandidates, parseTempelPeserta,
+  type DuplicateCandidate, type TempelFieldStatus, type TempelParseResult,
+} from '../lib/tempelPeserta'
 import type { Category } from '../types'
 
 const useActiveEvent = () => {
@@ -262,10 +266,24 @@ export function PusatTeksPanel() {
     } finally { setBusy(false) }
   }
 
+  // Template isian: token peserta TIDAK diisi data contoh — hanya
+  // {event}/{tema}/{ig} panitia yang diganti, kolom isian tetap kosong.
+  const templateText = renderEventText(draft, {
+    event: `Event Ke-${event.eventNumber}`, tema: event.theme, ig: '@lakshaphotocontest',
+  })
+  const shareText = async (text: string, label: string) => {
+    try {
+      if (navigator.share) { await navigator.share({ text }); return }
+      throw new Error('share tidak tersedia')
+    } catch {
+      toast(await copyText(text) ? `${label} disalin — tempel ke DM/WA peserta.` : `Gagal menyalin ${label.toLowerCase()}.`, 'success')
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-3">
       <Card>
-        <SectionTitle title="Pusat Teks" subtitle={`13 teks Event Ke-${event.eventNumber} tersimpan di server per event · tepat satu variasi aktif per teks · caption/WA/DM memakai teks aktif`} />
+        <SectionTitle title="Pusat Teks" subtitle={`14 teks Event Ke-${event.eventNumber} tersimpan di server per event · tepat satu variasi aktif per teks · caption/WA/DM memakai teks aktif`} />
         <div className="flex flex-wrap gap-1.5">
           {EVENT_TEXT_KEYS.map((k) => (
             <button key={k} type="button" onClick={() => { setOpenKey(k); setEditingId('') }}
@@ -289,6 +307,7 @@ export function PusatTeksPanel() {
             pengumuman: 'Dipakai: tampil di Beranda publik sebagai pengumuman panitia.',
             syarat_singkat: 'Dipakai: tampil di langkah Paket halaman Daftar.',
             bagikan_link: 'Dipakai: teks Bagikan Frame di Cek Status.',
+            template_isian_peserta: 'Dipakai: template isian yang disalin/dibagikan ke DM/WA peserta supaya data yang dikirim rapi dan langsung terbaca kotak Tempel data peserta di Daftar Manual. Token {event}/{tema} terisi otomatis saat disalin.',
           } as Record<string, string>)[openKey] ?? ''}
         </p>
         {row && (
@@ -319,6 +338,16 @@ export function PusatTeksPanel() {
               <Button variant="ghost" onClick={async () => toast(await copyText(preview) ? 'Teks DM rekrut aktif disalin — tempel ke DM Instagram.' : 'Gagal menyalin teks DM rekrut.', 'success')}>
                 <Copy size={14} /> Salin teks DM rekrut aktif
               </Button>
+            )}
+            {openKey === 'template_isian_peserta' && (
+              <>
+                <Button variant="ghost" onClick={async () => toast(await copyText(templateText) ? 'Template isian peserta disalin — tempel ke DM/WA peserta.' : 'Gagal menyalin template isian.', 'success')}>
+                  <Copy size={14} /> Salin template isian
+                </Button>
+                <Button variant="ghost" onClick={() => void shareText(templateText, 'Template isian peserta')}>
+                  <Share2 size={14} /> Bagikan template
+                </Button>
+              </>
             )}
             <Button variant="ghost" disabled={busy || !gasEnabled} onClick={() => void save(false)}>Simpan variasi</Button>
             <Button disabled={busy || !gasEnabled} onClick={() => void save(true)}>{editingId ? 'Simpan & aktifkan' : 'Simpan & jadikan aktif'}</Button>
@@ -442,6 +471,20 @@ export function PromoPaketPanel() {
 }
 
 // --- Daftar Manual ---------------------------------------------------------
+type ManualPhoto = { url: string; isProof: boolean }
+type StatusMap = Partial<Record<string, { status: TempelFieldStatus; note?: string }>>
+
+const STATUS_LABEL: Record<TempelFieldStatus, string> = {
+  terbaca: 'Terbaca', 'perlu-dicek': 'Perlu dicek', kosong: 'Kosong',
+}
+const STATUS_CLASS: Record<TempelFieldStatus, string> = {
+  terbaca: 'bg-emerald-50 text-emerald-700',
+  'perlu-dicek': 'bg-amber-50 text-amber-800',
+  kosong: 'bg-rose-50 text-rose-700',
+}
+
+const TEMPLATE_ISIAN_BAWAAN = 'Halo kak, silakan isi data peserta {event} tema {tema} ya:\n\nNama:\nUsia:\nDomisili:\nIG:\nWA:\nPaket:\n\nLalu kirim foto anaknya ya kak. Terima kasih!'
+
 export function DaftarManualForm() {
   const event = useActiveEvent()
   const { state, gasEnabled, gasRefresh, gasValidateCoupon } = useStore()
@@ -453,19 +496,30 @@ export function DaftarManualForm() {
   const [category, setCategory] = useState<Category>('BABY')
   // Pola sama form peserta: mode tanggal (default) atau usia manual
   // lewat tulisan kecil "Tidak mau isi tanggal lahir?" di bawah tanggal.
-  // Usia manual boleh kosong dua-duanya (kategori default terpilih);
-  // terisi sebagian divalidasi sama seperti form peserta.
   const [manualAge, setManualAge] = useState(false)
   const [ageYears, setAgeYears] = useState('')
   const [ageMonths, setAgeMonths] = useState('')
   const [birth, setBirth] = useState('')
+  // Paket wajib dipilih sadar (tidak ada paket bawaan diam-diam):
+  // 0 = belum dipilih, simpan tertahan sampai admin memilih.
   const [packageId, setPackageId] = useState<number>(0)
-  const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'UNPAID'>('UNPAID')
+  // Jalur DM/WA: peserta bayar dulu baru kirim data — bawaan Sudah
+  // bayar untuk Reguler, tetap bisa diubah. Golden selalu FREE.
+  const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'UNPAID'>('PAID')
   const [goldenCode, setGoldenCode] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
   const [handle, setHandle] = useState('')
   const [domicile, setDomicile] = useState('')
-  const [photos, setPhotos] = useState<string[]>([])
+  // Foto unggah maks 10 total; satu/lebih boleh ditandai Bukti bayar
+  // (keluar kuota, tidak masuk galeri/frame). Foto boleh menyusul.
+  const [photos, setPhotos] = useState<ManualPhoto[]>([])
+  // Tempel data peserta: teks asli hanya draf di perangkat ini,
+  // tidak pernah dikirim/disimpan server.
+  const [pasteText, setPasteText] = useState('')
+  const [fieldStatus, setFieldStatus] = useState<StatusMap>({})
+  const [pendingParse, setPendingParse] = useState<TempelParseResult | null>(null)
+  const [duplicateCandidates, setDuplicateCandidates] = useState<DuplicateCandidate[]>([])
+  const [perluDicekAck, setPerluDicekAck] = useState<string[]>([])
   // Kupon bertumpuk Daftar Manual (setara form peserta): tambah kode
   // satu per satu, daftar terpasang + potongan + lepas, total dijumlah
   // di atas harga promo paket. Golden tidak menampilkan kupon.
@@ -486,15 +540,16 @@ export function DaftarManualForm() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  // draftId stabil satu formulir: kiriman ulang sesudah jaringan putus
+  // memakai draft yang sama, server mengembalikan peserta yang sudah
+  // tersimpan (idempotensi), bukan membuat peserta kedua. Foto yang
+  // sudah terunggah tidak diunggah ulang.
+  const draftIdRef = useRef('')
+  if (!draftIdRef.current) draftIdRef.current = uid('reg')
+  const uploadedRef = useRef(new Map<string, string>())
 
   const cats = event ? enabledCategoriesOf(event) : []
   useEffect(() => { if (cats.length && !cats.includes(category)) setCategory(cats[0]) }, [cats, category])
-  useEffect(() => {
-    if (event && !event.packages.some((p) => p.id === packageId && p.isActive)) {
-      setPackageId(event.packages.find((p) => p.isActive)?.id ?? 0)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [event?.id])
   // Draft Daftar Manual web: hanya daftar kode kupon yang disimpan;
   // dipulihkan + divalidasi ulang terhadap paket terpilih.
   useEffect(() => {
@@ -519,20 +574,17 @@ export function DaftarManualForm() {
 
   if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
   const pkg = event.packages.find((p) => p.id === packageId)
-  const quota = entryType === 'GOLDEN' ? 3 : (pkg?.photoQuota ?? 1)
+  const quota = entryType === 'GOLDEN' ? 3 : (pkg?.photoQuota ?? 0)
+  const contestPhotos = photos.filter((p) => !p.isProof)
+  const proofPhotos = photos.filter((p) => p.isProof)
+  const overQuota = quota > 0 && contestPhotos.length > quota
   const methods = state.paymentMethods.filter((m) => m.eventId === event.id && m.isActive)
-  // Kategori terkirim selalu ada: mode tanggal + tanggal terisi valid ->
-  // hitung dari tanggal (acuan tanggal buka event, sama form peserta)
-  // bila hasilnya kategori yang dibuka; selain itu kategori terpilih
-  // terakhir/default (usia manual kosong). Tanggal manual boleh kosong.
   const birthCategory = !manualAge && /^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(new Date(birth).getTime())
     ? classifyAge(birth, new Date(event.openDate), {
       babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: cats,
     }).category
     : null
   const effectiveCategory: Category = birthCategory && cats.includes(birthCategory) ? birthCategory : category
-  // Usia manual terisi (salah satu kotak) → payload usia manual, server
-  // menghitung kategori; dua kotak kosong → usia kosong seperti dulu.
   const manualAgeFilled = manualAge && (ageYears.trim() !== '' || ageMonths.trim() !== '')
 
   const pkgPromo = pkg ? packagePromoOf(pkg) : null
@@ -541,41 +593,169 @@ export function DaftarManualForm() {
     appliedCoupons.map((a) => a.raw), 'PACKAGE_PROMO')
   const manualFinal = entryType === 'GOLDEN' ? 0 : manualStacked.finalAmount
 
-  const addManualCoupon = async (codeRaw: string): Promise<boolean> => {
+  const clearStatus = (key: string) => setFieldStatus((s) => {
+    if (!s[key]) return s
+    const next = { ...s }
+    delete next[key]
+    return next
+  })
+  const statusBadge = (key: string) => {
+    const st = fieldStatus[key]
+    if (!st) return null
+    return (
+      <p className={`mt-1 rounded-md px-2 py-1 text-[11px] font-semibold ${STATUS_CLASS[st.status]}`}>
+        {STATUS_LABEL[st.status]}{st.note ? ` — ${st.note}` : ''}
+      </p>
+    )
+  }
+
+  const addManualCoupon = async (
+    codeRaw: string,
+    opts?: { pkgId?: number; existing?: { code: string; couponId?: string; raw: number }[] },
+  ): Promise<boolean> => {
     const code = codeRaw.trim().toUpperCase()
+    const targetPkg = opts?.pkgId
+      ? event.packages.find((p) => p.id === opts.pkgId)
+      : pkg
+    const existing = opts?.existing ?? appliedCoupons
     if (!code) { setCouponError('Masukkan kode kupon.'); return false }
-    if (!pkg) { setCouponError('Pilih paket dulu.'); return false }
-    if (appliedCoupons.some((a) => a.code === code)) {
+    if (!targetPkg) { setCouponError('Pilih paket dulu.'); return false }
+    if (existing.some((a) => a.code === code)) {
       setCouponError(`Kode kupon ${code} sudah terpasang. Satu kode hanya boleh dipakai sekali.`)
       return false
     }
     let raw = 0
     let couponId: string | undefined
     if (gasEnabled) {
-      const res = await gasValidateCoupon(code, pkg.gasId ?? pkg.id)
+      const res = await gasValidateCoupon(code, targetPkg.gasId ?? targetPkg.id)
       if (!res.ok) { setCouponError(res.message); return false }
       raw = res.discount
       couponId = res.couponId
     } else {
       const found = (state.eventCoupons ?? []).find((c) => c.code.trim().toUpperCase() === code && c.eventId === event.id)
-      const err = eventCouponClaimError(found, pkg.gasId ?? pkg.id)
+      const err = eventCouponClaimError(found, targetPkg.gasId ?? targetPkg.id)
       if (err || !found) { setCouponError(err ?? 'Kupon tidak ditemukan.'); return false }
-      raw = eventCouponDiscount(found, { id: pkg.gasId ?? pkg.id, price: pkg.price })
+      raw = eventCouponDiscount(found, { id: targetPkg.gasId ?? targetPkg.id, price: targetPkg.price })
       couponId = found.id
     }
     if (raw <= 0) { setCouponError('Kupon tidak berlaku untuk paket ini.'); return false }
-    const trial = resolveStackedDiscount(pkg.price, manualPromoDiscount,
-      [...appliedCoupons.map((a) => a.raw), raw], 'PACKAGE_PROMO')
+    const targetPromo = packagePromoOf(targetPkg)
+    const targetPromoDiscount = targetPromo.promoLive ? targetPkg.price - targetPromo.effectivePrice : 0
+    const trial = resolveStackedDiscount(targetPkg.price, targetPromoDiscount,
+      [...existing.map((a) => a.raw), raw], 'PACKAGE_PROMO')
     if (trial.allocations[trial.allocations.length - 1] <= 0) {
       setCouponError('Tagihan sudah Rp0 — kupon tambahan tidak memberi potongan lagi.')
       return false
     }
-    setAppliedCoupons((prev) => prev.some((a) => a.code === code) ? prev : [...prev, { code, couponId, raw }])
+    const entry = { code, couponId, raw }
+    if (opts?.existing) opts.existing.push(entry)
+    setAppliedCoupons((prev) => prev.some((a) => a.code === code) ? prev : [...prev, entry])
     setCouponError('')
     return true
   }
 
-  addManualCouponRef.current = addManualCoupon
+  addManualCouponRef.current = (code: string) => addManualCoupon(code)
+
+  // --- Tempel data peserta ---------------------------------------------
+  const templateIsian = renderEventText(
+    (event.texts?.template_isian_peserta ?? '').trim() || TEMPLATE_ISIAN_BAWAAN,
+    { event: `Event Ke-${event.eventNumber}`, tema: event.theme, ig: '@lakshaphotocontest' },
+  )
+  const shareTemplate = async () => {
+    try {
+      if (navigator.share) { await navigator.share({ text: templateIsian }); return }
+      throw new Error('share tidak tersedia')
+    } catch {
+      toast(await copyText(templateIsian)
+        ? 'Template isian peserta disalin — tempel ke DM/WA peserta.'
+        : 'Gagal menyalin template isian.', 'success')
+    }
+  }
+
+  const applyParse = async (parsed: TempelParseResult) => {
+    const status: StatusMap = {}
+    const put = (key: string, f: { status: TempelFieldStatus; note?: string }) => {
+      status[key] = { status: f.status, note: f.note }
+    }
+    if (parsed.name.value) setName(parsed.name.value)
+    put('name', parsed.name)
+    setIsTwin(parsed.isTwin)
+    if (parsed.twinName.value) setTwinName(parsed.twinName.value)
+    if (parsed.isTwin) put('twinName', parsed.twinName)
+    if (parsed.birthDate.value) {
+      setManualAge(false)
+      setBirth(parsed.birthDate.value)
+      put('age', parsed.birthDate)
+    } else if (parsed.ageYears.value != null && parsed.ageMonths.value != null) {
+      setManualAge(true)
+      setAgeYears(String(parsed.ageYears.value))
+      setAgeMonths(String(parsed.ageMonths.value))
+      setBirth('')
+      put('age', parsed.ageYears)
+    } else {
+      put('age', parsed.ageYears.status !== 'kosong' ? parsed.ageYears : parsed.birthDate)
+    }
+    if (parsed.domicile.value) setDomicile(parsed.domicile.value)
+    put('domicile', parsed.domicile)
+    if (parsed.instagram.value) setHandle(`@${parsed.instagram.value}`)
+    put('instagram', parsed.instagram)
+    if (parsed.whatsapp.value) setWhatsapp(parsed.whatsapp.value)
+    put('whatsapp', parsed.whatsapp)
+    if (parsed.packageId.value) setPackageId(parsed.packageId.value)
+    put('package', parsed.packageId)
+    if (parsed.goldenCode.value) {
+      setEntryType('GOLDEN')
+      setGoldenCode(parsed.goldenCode.value)
+      put('golden', parsed.goldenCode)
+    } else if (parsed.goldenCode.status === 'perlu-dicek') {
+      put('golden', parsed.goldenCode)
+    }
+    if (parsed.paymentHint && !parsed.goldenCode.value) {
+      setPaymentStatus(parsed.paymentHint)
+    }
+    setFieldStatus(status)
+    // Kupon dari teks: dipasang satu per satu + divalidasi server;
+    // yang tidak valid tampil sebagai error, tidak dibuang diam-diam.
+    const codes = parsed.couponCodes.value ?? []
+    if (codes.length && !parsed.goldenCode.value) {
+      const targetPkgId = parsed.packageId.value ?? packageId
+      if (!targetPkgId) {
+        setCouponError(`Kupon terbaca (${codes.join(', ')}) — pilih paket dulu, lalu pasang kuponnya.`)
+        setCouponInput(codes[0])
+      } else {
+        const existing = [...appliedCoupons]
+        for (const code of codes) {
+          // eslint-disable-next-line no-await-in-loop
+          await addManualCoupon(code, { pkgId: targetPkgId, existing })
+        }
+      }
+    }
+    const perlu = parsed.perluDicekLabels.length
+    toast(perlu
+      ? `Data terbaca — ${perlu} kolom perlu dicek: ${parsed.perluDicekLabels.join(', ')}. Periksa lalu simpan.`
+      : 'Data terbaca. Periksa formulir lalu tekan simpan — belum tersimpan otomatis.', 'success')
+  }
+
+  const readPaste = () => {
+    if (!pasteText.trim()) { toast('Tempel chat peserta dulu.', 'error'); return }
+    const parsed = parseTempelPeserta(
+      pasteText,
+      event.packages.filter((p) => p.isActive).map((p) => ({
+        id: p.id, packageName: p.packageName, photoQuota: p.photoQuota,
+        groupLabel: p.groupLabel, packageCode: p.packageCode,
+      })),
+    )
+    const formTerisi = !!(name.trim() || domicile.trim() || handle.trim()
+      || whatsapp.trim() || birth || ageYears || ageMonths || twinName.trim())
+    if (formTerisi) { setPendingParse(parsed); return }
+    void applyParse(parsed)
+  }
+
+  const clearPaste = () => {
+    setPasteText('')
+    setFieldStatus({})
+    setPendingParse(null)
+  }
 
   const onFiles = async (e: ChangeEvent<HTMLInputElement>) => {
     const urls: string[] = []
@@ -584,34 +764,82 @@ export function DaftarManualForm() {
       if (f.size > 10 * 1024 * 1024) { toast(`Ukuran ${f.name} melebihi 10 MB.`, 'error'); continue }
       urls.push(await readFileAsDataURL(f))
     }
-    setPhotos((prev) => [...prev, ...urls].slice(0, quota))
+    setPhotos((prev) => {
+      const room = Math.max(0, 10 - prev.length)
+      if (urls.length > room) {
+        toast(`Maksimal 10 foto — ${urls.length - room} foto tidak diterima.`, 'error')
+      }
+      return [...prev, ...urls.slice(0, room).map((url) => ({ url, isProof: false }))]
+    })
     e.target.value = ''
   }
 
-  const submit = async () => {
+  const submit = async (force?: { duplicate?: boolean; ackPerluDicek?: boolean }) => {
     if (!name.trim()) { toast('Nama anak wajib diisi.', 'error'); return }
     if (isTwin && !twinName.trim()) { toast('Nama anak kembar kedua wajib diisi.', 'error'); return }
+    if (!domicile.trim()) { toast('Domisili wajib diisi.', 'error'); return }
+    if (!birth && !manualAgeFilled) {
+      toast('Usia wajib diisi — isi tanggal lahir atau usia tahun dan bulan.', 'error'); return
+    }
     if (whatsapp.trim()) {
       const wa = validateWaNumber(whatsapp)
       if (!wa.ok) { toast(wa.message ?? 'Nomor WhatsApp tidak valid.', 'error'); return }
     }
-    if (entryType === 'REGULAR' && !pkg) { toast('Pilih paket dulu.', 'error'); return }
+    if (entryType === 'REGULAR' && !pkg) { toast('Pilih paket dulu — paket wajib dipilih.', 'error'); return }
+    if (overQuota) {
+      toast(`Foto peserta ${contestPhotos.length} dari kuota ${quota} — hapus foto berlebih, tandai bukti bayar, atau ganti paket sebelum simpan.`, 'error')
+      return
+    }
     if (manualAgeFilled) {
       const manualError = manualAgeError(ageYears, ageMonths, {
         babyMaxMonths: event.babyMaxMonths, kidsMaxMonths: event.kidsMaxMonths, enabledCategories: cats,
       }, true)
       if (manualError) { toast(manualError, 'error'); return }
     }
+    // Ringkasan kolom Perlu dicek sebelum simpan (keputusan admin).
+    const perluLabels = Object.entries(fieldStatus)
+      .filter(([, v]) => v?.status === 'perlu-dicek')
+      .map(([k]) => ({ name: 'Nama', twinName: 'Nama kembar', age: 'Usia', domicile: 'Domisili', instagram: 'Instagram', whatsapp: 'WhatsApp', package: 'Paket', golden: 'Golden Ticket' } as Record<string, string>)[k] ?? k)
+    if (perluLabels.length && !force?.ackPerluDicek) {
+      setPerluDicekAck(perluLabels)
+      return
+    }
+    // Peringatan duplikat peserta event yang sama sebelum simpan.
+    if (!force?.duplicate) {
+      const candidates = findDuplicateCandidates(state.registrations, {
+        eventId: event.id, name: name.trim(),
+        instagram: handle.trim(), whatsapp: whatsapp.trim(), domicile: domicile.trim(),
+      })
+      if (candidates.length) { setDuplicateCandidates(candidates); return }
+    }
     setBusy(true); setResult('')
     try {
-      const draftId = uid('reg')
-      const photoIds: string[] = []
-      for (let i = 0; i < photos.length; i++) {
-        const resized = await resizeImageToJpeg(photos[i])
-        const up = await uploadPhotoToGas(resized, { caption: `Foto peserta ${name.trim()}`, photoIndex: i + 1, draftId, childName: name.trim() })
-        photoIds.push(up.photoId)
+      const draftId = draftIdRef.current
+      const uploadOne = async (photo: ManualPhoto, index: number): Promise<string> => {
+        const key = `${photo.isProof ? 'proof' : 'foto'}:${photo.url.length}:${photo.url.slice(-80)}`
+        const cached = uploadedRef.current.get(key)
+        if (cached) return cached
+        const resized = await resizeImageToJpeg(photo.url)
+        const up = await uploadPhotoToGas(resized, {
+          caption: photo.isProof ? `Bukti bayar ${name.trim()}` : `Foto peserta ${name.trim()}`,
+          photoIndex: index + 1, draftId, childName: name.trim(),
+          isPaymentProof: photo.isProof,
+        })
+        uploadedRef.current.set(key, up.photoId)
+        return up.photoId
       }
-      const res = await gas<{ participantLabel: string; status: string; paymentStatus: string; message: string }>(
+      const photoIds: string[] = []
+      for (let i = 0; i < contestPhotos.length; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        photoIds.push(await uploadOne(contestPhotos[i], i))
+      }
+      let paymentProofPhotoId = ''
+      for (let i = 0; i < proofPhotos.length; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        const id = await uploadOne(proofPhotos[i], i)
+        if (!paymentProofPhotoId) paymentProofPhotoId = id
+      }
+      const res = await gas<{ participantLabel: string; status: string; paymentStatus: string; message: string; duplicate?: boolean }>(
         'createManualRegistration', {
           eventId: event.id, entryType,
           childFullName: name.trim(), isTwin, twinName: isTwin ? twinName.trim() : '',
@@ -625,13 +853,18 @@ export function DaftarManualForm() {
                 ...(manualPromoDiscount > 0 && pkgPromo ? { expectedPackagePromoPrice: pkgPromo.effectivePrice } : {}),
                 ...(methods[0] ? { paymentMethodLabel: methods[0].label } : {}) }
             : (goldenCode.trim() ? { goldenTicketCode: goldenCode.trim().toUpperCase() } : {})),
+          ...(force?.duplicate ? { allowDuplicateEntry: true } : {}),
+          ...(paymentProofPhotoId && entryType === 'REGULAR' ? { paymentProofPhotoId } : {}),
           photoIds, draftId,
           whatsappNumber: whatsapp.trim(), instagramHandle: handle.trim(), domicile: domicile.trim(),
         }, { withSession: true })
       const label = res.participantLabel || (entryType === 'GOLDEN' ? 'FREE' : '')
-      setResult(`${name.trim()} terdaftar langsung terverifikasi${label ? ` · label ${label}` : ''} · ${res.paymentStatus === 'UNPAID' ? 'belum bayar (tandai lunas di Verifikasi)' : res.paymentStatus === 'FREE' ? 'gratis' : 'lunas'}${photos.length === 0 ? ' · foto menyusul' : ''}.`)
+      setResult(`${name.trim()} terdaftar langsung terverifikasi${label ? ` · label ${label}` : ''} · ${res.paymentStatus === 'UNPAID' ? 'belum bayar (tandai lunas di Verifikasi)' : res.paymentStatus === 'FREE' ? 'gratis' : 'lunas'}${contestPhotos.length === 0 ? ' · foto menyusul' : ''}${proofPhotos.length ? ` · ${proofPhotos.length} bukti bayar tersimpan terpisah` : ''}.`)
       toast(res.message || 'Peserta manual terdaftar.', 'success')
       setName(''); setTwinName(''); setIsTwin(false); setBirth(''); setManualAge(false); setAgeYears(''); setAgeMonths(''); setWhatsapp(''); setHandle(''); setDomicile(''); setPhotos([]); setGoldenCode(''); setAppliedCoupons([]); setCouponInput(''); setCouponError('')
+      setPasteText(''); setFieldStatus({}); setPackageId(0); setPaymentStatus('PAID'); setEntryType('REGULAR')
+      draftIdRef.current = uid('reg')
+      uploadedRef.current.clear()
       await gasRefresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Gagal mendaftarkan peserta manual.', 'error')
@@ -641,70 +874,113 @@ export function DaftarManualForm() {
   return (
     <div className="mx-auto max-w-4xl space-y-3">
       <Card>
-        <SectionTitle title="Daftar Manual" subtitle={`Event Ke-${event.eventNumber} · langsung terverifikasi · foto/WA/IG/tanggal lahir boleh kosong menyusul`}
+        <SectionTitle title="Daftar Manual" subtitle={`Event Ke-${event.eventNumber} · langsung terverifikasi · nama/usia/domisili/paket wajib · IG/WA/foto boleh menyusul`}
           action={<Badge tone="amber">Reguler bernomor · Golden FREE</Badge>} />
         <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-alt)] p-1" role="tablist" aria-label="Jenis pendaftaran manual">
           {(['REGULAR', 'GOLDEN'] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={entryType === t} onClick={() => { setEntryType(t); setPhotos((p) => p.slice(0, t === 'GOLDEN' ? 3 : quota)) }}
+            <button key={t} type="button" role="tab" aria-selected={entryType === t} onClick={() => setEntryType(t)}
               className={`rounded-lg px-3 py-2 text-sm font-bold ${entryType === t ? 'bg-brand-700 text-white' : 'text-slate-500'}`}>
               {t === 'REGULAR' ? 'Reguler' : 'Golden (FREE)'}
             </button>
           ))}
         </div>
+        {/* Tempel data peserta: chat DM/WA dibaca parser, formulir
+            terisi sebagai draf bertanda Terbaca/Perlu dicek/Kosong.
+            Tidak simpan otomatis; teks asli tidak disimpan server. */}
+        <div className="mb-3 rounded-xl border border-[var(--line)] p-3">
+          <p className="text-sm font-bold text-slate-900">Tempel data peserta</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Tempel chat peserta dari DM/WA, tekan Baca data, periksa kolom bertanda, lalu simpan.
+            Teks asli hanya di perangkat ini dan tidak disimpan di server.
+          </p>
+          <div className="mt-2">
+            <Textarea label="Chat peserta" rows={5} value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              placeholder={'Nama:\nUsia:\nDomisili:\nIG:\nWA:\nPaket:'} />
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" onClick={readPaste}><ClipboardPaste size={14} /> Baca data</Button>
+            <Button size="sm" variant="ghost" onClick={clearPaste}><Eraser size={14} /> Bersihkan</Button>
+            <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(templateIsian) ? 'Template isian peserta disalin — tempel ke DM/WA peserta.' : 'Gagal menyalin template isian.', 'success')}>
+              <Copy size={14} /> Salin template isian
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void shareTemplate()}>
+              <Share2 size={14} /> Bagikan template
+            </Button>
+          </div>
+        </div>
         <label className="mb-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-gold-200 bg-gold-50/70 p-3">
           <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#7c1d3e]" checked={isTwin} onChange={(e) => setIsTwin(e.target.checked)} />
           <span className="text-sm"><strong className="text-slate-900">Anak kembar — satu entri</strong><span className="block text-xs text-slate-600">Satu paket, satu nomor/FREE, satu kuota foto.</span></span>
         </label>
-        {/* Urutan sama form peserta: Nama full, Tanggal Lahir/Kategori +
-            Domisili, Instagram + WhatsApp, lalu paket/pembayaran/golden.
-            grid-cols-2 eksplisit di semua lebar; col-span di pembungkus
-            (className Input nempel ke <input> dalam, bukan item grid). */}
         <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
           <div className="col-span-2">
-            <Input label="Nama lengkap anak *" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input label="Nama lengkap anak *" value={name} onChange={(e) => { setName(e.target.value); clearStatus('name') }} />
+            {statusBadge('name')}
           </div>
           {isTwin && (
             <div className="col-span-2">
-              <Input label="Nama kembar kedua *" value={twinName} onChange={(e) => setTwinName(e.target.value)} />
+              <Input label="Nama kembar kedua *" value={twinName} onChange={(e) => { setTwinName(e.target.value); clearStatus('twinName') }} />
+              {statusBadge('twinName')}
             </div>
           )}
           {!manualAge ? (
             <div>
-              <BirthDateInput label="Tanggal lahir dd/mm/yyyy (boleh kosong)" value={birth} onChange={setBirth} />
+              <BirthDateInput label="Tanggal lahir dd/mm/yyyy *" value={birth} onChange={(v) => { setBirth(v); clearStatus('age') }} />
               <button type="button" className="mt-1 text-[11px] font-semibold text-brand-700 underline"
                 onClick={() => { if (birthCategory && cats.includes(birthCategory)) setCategory(birthCategory); setManualAge(true); setBirth('') }}>
                 Tidak mau isi tanggal lahir?
               </button>
+              {statusBadge('age')}
             </div>
           ) : (
-            <ManualAgeFields
-              ageYears={ageYears} ageMonths={ageMonths}
-              onAgeYears={setAgeYears} onAgeMonths={setAgeMonths}
-              babyMaxMonths={event.babyMaxMonths} kidsMaxMonths={event.kidsMaxMonths}
-              enabledCategories={cats}
-              allowEmpty
-              onBackToBirthDate={() => setManualAge(false)}
-            />
+            <div>
+              <ManualAgeFields
+                ageYears={ageYears} ageMonths={ageMonths}
+                onAgeYears={(v) => { setAgeYears(v); clearStatus('age') }}
+                onAgeMonths={(v) => { setAgeMonths(v); clearStatus('age') }}
+                babyMaxMonths={event.babyMaxMonths} kidsMaxMonths={event.kidsMaxMonths}
+                enabledCategories={cats}
+                allowEmpty
+                onBackToBirthDate={() => setManualAge(false)}
+              />
+              {statusBadge('age')}
+            </div>
           )}
-          <Input label="Domisili (boleh kosong)" value={domicile} onChange={(e) => setDomicile(e.target.value)} />
-          <Input label="Instagram (boleh kosong)" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@username" />
-          <Input label="Nomor WhatsApp (boleh kosong)" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
+          <div>
+            <Input label="Domisili *" value={domicile} onChange={(e) => { setDomicile(e.target.value); clearStatus('domicile') }} />
+            {statusBadge('domicile')}
+          </div>
+          <div>
+            <Input label="Instagram (boleh kosong)" value={handle} onChange={(e) => { setHandle(e.target.value); clearStatus('instagram') }} placeholder="@username" />
+            {statusBadge('instagram')}
+          </div>
+          <div>
+            <Input label="Nomor WhatsApp (boleh kosong)" value={whatsapp} onChange={(e) => { setWhatsapp(e.target.value); clearStatus('whatsapp') }} />
+            {statusBadge('whatsapp')}
+          </div>
           {entryType === 'REGULAR' ? (
             <>
-              <Select label="Paket" value={pkg?.id ?? ''} onChange={(e) => setPackageId(Number(e.target.value))}>
-                {event.packages.filter((p) => p.isActive).map((p) => {
-                  const v = packagePromoOf(p)
-                  return <option key={p.id} value={p.id}>{p.packageName} · {v.promoLive ? `PROMO ${rupiah(v.effectivePrice)} (normal ${rupiah(v.normalPrice)})` : rupiah(p.price)} · {p.photoQuota} foto</option>
-                })}
-              </Select>
+              <div>
+                <Select label="Paket *" value={pkg?.id ?? ''} onChange={(e) => { setPackageId(Number(e.target.value)); clearStatus('package') }}>
+                  <option value="">Pilih paket</option>
+                  {event.packages.filter((p) => p.isActive).map((p) => {
+                    const v = packagePromoOf(p)
+                    return <option key={p.id} value={p.id}>{p.packageName} · {v.promoLive ? `PROMO ${rupiah(v.effectivePrice)} (normal ${rupiah(v.normalPrice)})` : rupiah(p.price)} · {p.photoQuota} foto</option>
+                  })}
+                </Select>
+                {statusBadge('package')}
+              </div>
               <Select label="Pembayaran" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as 'PAID' | 'UNPAID')}>
+                <option value="PAID">Sudah bayar</option>
                 <option value="UNPAID">Belum bayar</option>
-                <option value="PAID">Sudah lunas</option>
               </Select>
             </>
           ) : (
             <div className="col-span-2">
-              <Input label="Kode Golden Ticket (boleh kosong = dibuat langsung Admin)" value={goldenCode} onChange={(e) => setGoldenCode(e.target.value.toUpperCase())} placeholder="GT-XXXX-XXXX" />
+              <Input label="Kode Golden Ticket (boleh kosong = dibuat langsung Admin)" value={goldenCode} onChange={(e) => { setGoldenCode(e.target.value.toUpperCase()); clearStatus('golden') }} placeholder="GT-XXXX-XXXX" />
+              {statusBadge('golden')}
+              <p className="mt-1 text-xs font-semibold text-emerald-700">Golden Ticket FREE — paket 3 foto gratis, tanpa nomor peserta, pembayaran dilewati.</p>
             </div>
           )}
         </div>
@@ -738,27 +1014,88 @@ export function DaftarManualForm() {
           </div>
         )}
         <div className="mt-4">
-          <p className="text-sm font-bold text-slate-800">Foto (boleh menyusul, maks {quota})</p>
+          <p className="text-sm font-bold text-slate-800">
+            Foto peserta {contestPhotos.length}{quota > 0 ? ` dari kuota ${quota}` : ''} · unggah maks 10 foto · boleh menyusul
+            {proofPhotos.length > 0 ? ` · ${proofPhotos.length} bukti bayar (di luar kuota)` : ''}
+          </p>
+          {quota > 0 && contestPhotos.length > 0 && contestPhotos.length < quota && (
+            <p className="mt-1 text-xs font-semibold text-amber-700">Foto belum penuh: {contestPhotos.length} dari {quota} — boleh simpan, foto menyusul.</p>
+          )}
+          {contestPhotos.length === 0 && (
+            <p className="mt-1 text-xs text-slate-500">Belum ada foto — boleh simpan data dulu, foto menyusul.</p>
+          )}
+          {overQuota && (
+            <p className="mt-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700" role="alert">
+              Foto peserta {contestPhotos.length} dari kuota {quota} — simpan tertahan. Hapus foto berlebih, tandai satu sebagai Bukti bayar, atau ganti paket.
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
-            {photos.map((url, i) => (
-              <span key={i} className="relative">
-                <img src={url} alt={`Foto ${i + 1}`} className="h-20 w-20 rounded-lg object-cover" />
+            {photos.map((photo, i) => (
+              <span key={i} className="relative w-20">
+                <img src={photo.url} alt={photo.isProof ? `Bukti bayar ${i + 1}` : `Foto ${i + 1}`} className="h-20 w-20 rounded-lg object-cover" />
                 <button type="button" aria-label={`Hapus foto ${i + 1}`} className="absolute -right-1.5 -top-1.5 rounded-full bg-rose-600 px-1.5 text-xs font-bold text-white"
                   onClick={() => setPhotos((p) => p.filter((_, x) => x !== i))}>×</button>
+                {photo.isProof && (
+                  <span className="absolute inset-x-0 bottom-6 bg-slate-900/70 px-1 py-0.5 text-center text-[10px] font-bold text-white">Bukti bayar</span>
+                )}
+                <button type="button" className="mt-1 w-full rounded-md bg-[var(--surface-alt)] px-1 py-1 text-[10px] font-bold text-slate-700"
+                  onClick={() => setPhotos((p) => p.map((x, xi) => xi === i ? { ...x, isProof: !x.isProof } : x))}>
+                  {photo.isProof ? 'Jadikan foto peserta' : 'Tandai bukti bayar'}
+                </button>
               </span>
             ))}
-            {photos.length < quota && <Button variant="ghost" onClick={() => fileRef.current?.click()}><Plus size={14} /> Tambah foto</Button>}
+            {photos.length < 10 && <Button variant="ghost" onClick={() => fileRef.current?.click()}><Plus size={14} /> Tambah foto</Button>}
           </div>
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={onFiles} />
         </div>
         {result && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{result}</p>}
         <div className="mt-4 flex justify-end">
-          <Button onClick={() => void submit()} disabled={busy || !gasEnabled} className="px-6">
-            <UserPlus size={15} /> {busy ? 'Mendaftarkan…' : entryType === 'GOLDEN' ? 'Daftarkan Golden (FREE)' : 'Daftarkan Reguler'}
+          <Button onClick={() => void submit()} disabled={busy || !gasEnabled || overQuota} className="px-6">
+            <UserPlus size={15} /> {busy ? 'Menyimpan…' : entryType === 'GOLDEN' ? 'Simpan Golden (FREE)' : 'Simpan pendaftaran'}
           </Button>
         </div>
         {!gasEnabled && <p className="mt-2 text-xs text-amber-700">Daftar manual memerlukan server (mode GAS).</p>}
       </Card>
+      <ConfirmDialog
+        open={!!pendingParse}
+        title="Timpa isian sekarang?"
+        message="Formulir sudah terisi. Baca data akan menimpa isian sekarang dengan hasil bacaan teks tempel. Foto yang sudah dipilih tidak berubah."
+        confirmLabel="Ya, timpa isian"
+        onConfirm={() => {
+          const parsed = pendingParse
+          setPendingParse(null)
+          if (parsed) void applyParse(parsed)
+        }}
+        onClose={() => setPendingParse(null)}
+      />
+      <ConfirmDialog
+        open={perluDicekAck.length > 0}
+        title="Masih ada data perlu dicek"
+        message={`Masih ada ${perluDicekAck.length} data perlu dicek: ${perluDicekAck.join(', ')}. Tetap simpan dengan nilai sekarang?`}
+        confirmLabel="Tetap simpan"
+        onConfirm={() => { setPerluDicekAck([]); void submit({ ackPerluDicek: true }) }}
+        onClose={() => setPerluDicekAck([])}
+      />
+      <ConfirmDialog
+        open={duplicateCandidates.length > 0}
+        title="Mungkin peserta yang sama"
+        message={duplicateCandidates.map((c) =>
+          `${c.participantLabel ? `${c.participantLabel} ` : ''}${c.childFullName}${c.category ? ` — ${c.category}` : ''} — ${c.reasons.join(', ')}`).join('\n')}
+        confirmLabel="Daftar lagi sebagai entri baru"
+        onConfirm={() => { setDuplicateCandidates([]); void submit({ duplicate: true, ackPerluDicek: true }) }}
+        onClose={() => setDuplicateCandidates([])}
+      >
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" onClick={() => {
+            setDuplicateCandidates([])
+            toast('Simpan dibatalkan — peserta lama bisa dibuka di Verifikasi/Aset peserta.', 'success')
+          }}>Ini peserta yang sama</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDuplicateCandidates([])}>Batal</Button>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          WA orang tua yang sama bisa berarti kakak-adik — entri baru tetap sah, termasuk Golden yang daftar Reguler terpisah.
+        </p>
+      </ConfirmDialog>
     </div>
   )
 }
