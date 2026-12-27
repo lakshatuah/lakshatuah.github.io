@@ -14,7 +14,6 @@ import {
 } from '../lib/specialOffer'
 import { SpecialOfferBar, SpecialOfferPopup } from './SpecialOfferCard'
 import ArchiveProgressStrip from './ArchiveProgressStrip'
-import { ensureCraftWarm } from '../lib/craftWarm'
 import { WEBAPP_REVISION } from '../lib/changelog'
 import type { Role } from '../types'
 
@@ -280,10 +279,8 @@ export function Layout({ children }: { children: ReactNode }) {
     setMeta('meta[name="twitter:description"]', desc)
   }, [openEvent, state.prizes])
 
-  const sessionRole = session?.role
-  useEffect(() => {
-    if (sessionRole === 'ADMIN' || sessionRole === 'OWNER') ensureCraftWarm()
-  }, [sessionRole])
+  // Editor Craft tidak dipanaskan sejak staf masuk: iframe editor +
+  // font hanya dimuat saat Edit/Template benar-benar dibuka (RAM 4 GB).
   useEffect(() => { setSheetOpen(false) }, [location.pathname])
   useEffect(() => { setEventMenu(false) }, [location.pathname])
   useEffect(() => {

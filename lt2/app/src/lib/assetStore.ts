@@ -21,9 +21,12 @@ const openDb = (): Promise<IDBDatabase> => {
   return dbPromise
 }
 
-export const saveArtwork = async (file: Blob, fallbackDataUrl: string): Promise<string> => {
+export const saveArtwork = async (file: Blob, fallbackDataUrl?: string): Promise<string> => {
   const key = uid('art')
-  memory.set(key, fallbackDataUrl)
+  // Tanpa fallback data URL (unduhan server): jangan duplikasi PNG/thumb
+  // sebagai base64 di memori — blob + IndexedDB cukup, resolveArtwork
+  // mengonversi hanya saat benar-benar dibutuhkan.
+  if (fallbackDataUrl) memory.set(key, fallbackDataUrl)
   blobCache.set(key, file)
   if (typeof indexedDB !== 'undefined') {
     try {
@@ -60,6 +63,16 @@ export const resolveArtwork = async (key?: string): Promise<string | undefined> 
   if (!key) return undefined
   const cached = memory.get(key)
   if (cached) return cached
+  const memBlob = blobCache.get(key)
+  if (memBlob) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(memBlob)
+    }).catch(() => undefined)
+    if (dataUrl) { memory.set(key, dataUrl); return dataUrl }
+  }
   if (typeof indexedDB === 'undefined') return undefined
   try {
     const db = await openDb()

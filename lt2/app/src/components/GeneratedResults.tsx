@@ -50,6 +50,8 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
   const [archiving, setArchiving] = useState<string | null>(null)
   // Preview besar: ketuk thumbnail, geser antar hasil dalam folder ini.
   const [preview, setPreview] = useState<{ groupKey: string; index: number } | null>(null)
+  // Folder dirender bertahap (20 dulu) — 100 folder sekaligus berat.
+  const [groupLimit, setGroupLimit] = useState(20)
 
   const archiveDesign = async (design: GeneratedDesign, groupName: string) => {
     // Frame peserta: antrean unggah lintas device (frame + PSD,
@@ -160,7 +162,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setGroupLimit(20) }}
           placeholder="Cari nama atau nomor peserta…"
           aria-label="Cari hasil generate menurut nama atau nomor peserta"
           className="min-h-11 w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-brand-400"
@@ -170,7 +172,7 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
         <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm text-slate-500">
           Tidak ada hasil untuk “{query.trim()}”. Coba nama atau nomor peserta lain.
         </p>
-      ) : visible.map((group) => {
+      ) : visible.slice(0, groupLimit).map((group) => {
         const open = isOpen(group)
         const psdCount = group.designs.filter((d) => d.psdKey).length
         return (
@@ -253,6 +255,13 @@ export function GeneratedResults({ designs, registrations, emptyText, canEdit, o
           </div>
         )
       })}
+      {visible.length > groupLimit && (
+        <div className="flex justify-center pt-1">
+          <Button size="sm" variant="ghost" onClick={() => setGroupLimit((v) => v + 20)}>
+            Tampilkan lebih banyak ({Math.min(groupLimit, visible.length)} dari {visible.length} folder)
+          </Button>
+        </div>
+      )}
       {preview && (() => {
         const group = visible.find((g) => g.key === preview.groupKey)
         if (!group) return null

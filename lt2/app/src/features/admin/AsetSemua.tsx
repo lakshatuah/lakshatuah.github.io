@@ -1,11 +1,12 @@
-import { useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Loader2, MoreVertical, Package, Search, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Button, Card, ConfirmDialog, Select } from '../../components/ui'
 import { useToast } from '../../components/ui'
 import { cleanupOrphanArtwork, resolveArtwork } from '../../lib/assetStore'
 import { GeneratedResults } from '../../components/GeneratedResults'
-import { FabricDesignEditor } from '../../components/FabricDesignEditor'
+import { EditorLoading } from '../../components/EditorLoading'
+const FabricDesignEditor = lazy(() => import('../../components/FabricDesignEditor').then((m) => ({ default: m.FabricDesignEditor })))
 import { resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { mapWithConcurrency, GENERATED_PNG_CONCURRENCY } from '../../lib/generatedArchive'
 import { buildRowsDetailed, downloadAllZip, downloadTypeZip, effectiveTemplate, generateType, templateHasMaster, TEMPLATE_LABELS } from '../../lib/assetGenerator'
@@ -61,10 +62,6 @@ export function AsetSemua() {
     return queueRef.current
   }
   const event = getEvent(state.events, eventId)
-  const designs = (state.generatedDesigns ?? []).filter((d) =>
-    d.eventId === eventId
-    && (filterType === 'ALL' || d.templateType === filterType),
-  )
 
   // Baris template efektif: baris tersimpan bila ada; bila belum ada
   // dipakai baris sintetis desain resmi — event lama tetap bisa
@@ -76,7 +73,10 @@ export function AsetSemua() {
     // (temuan live 2026-12-11: poster pemenang 0 aset tanpa penjelasan).
     const detailed = template ? buildRowsDetailed(state, eventId, type) : { rows: [], skipped: [] }
     return { type, template, rows: detailed.rows.length, skipped: detailed.skipped }
-  }), [event, state, eventId])
+  // buildRowsDetailed hanya membaca registrations/winners/events/prizes:
+  // perubahan state lain (antrean, sesi) tidak menghitung ulang 15 jenis.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [event, state.registrations, state.winners, state.events, state.prizes, eventId])
 
   const runTypeNow = async (type: TemplateType) => {
     const template = effectiveTemplate(event, type)
@@ -187,7 +187,7 @@ export function AsetSemua() {
     (filterType === 'ALL' || item.type === filterType)
     && (!query.trim() || TEMPLATE_LABELS[item.type].toLowerCase().includes(query.trim().toLowerCase())),
   )
-  const allDesigns = (state.generatedDesigns ?? []).filter((d) => d.eventId === eventId)
+  const allDesigns = useMemo(() => (state.generatedDesigns ?? []).filter((d) => d.eventId === eventId), [state.generatedDesigns, eventId])
 
   return (
     <div className="space-y-3">
@@ -308,7 +308,7 @@ export function AsetSemua() {
         danger
         onConfirm={() => void cleanupOrphans()}
       />
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={designs} />
+      {editingDesign && (<Suspense fallback={<EditorLoading />}><FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} /></Suspense>)}
     </div>
   )
 }

@@ -97,6 +97,30 @@ function useCountdown(closeDate: string) {
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
+/** Hitung mundur terisolasi: tick 1 dtk hanya me-render komponen kecil
+ *  ini, bukan seluruh Beranda (dulu useCountdown di induk = render
+ *  ulang halaman penuh tiap detik di HP lemah). */
+function CloseCountdown({ closeDate }: { closeDate: string }) {
+  const countdown = useCountdown(closeDate)
+  if (countdown.expired) return null
+  return (
+    <div className="mt-2.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-2xl bg-brand-800 py-1.5 pl-2.5 pr-3 text-white shadow-[0_8px_20px_-10px_rgba(101,45,63,0.7)] md:mt-5 md:rounded-full" role="timer" aria-label="Sisa waktu pendaftaran">
+      <span className="pulse-dot h-2 w-2 rounded-full bg-gold-400" aria-hidden="true" />
+      <Timer size={14} className="text-gold-300" />
+      <span className="text-[11px] font-semibold text-brand-100 md:text-xs">Pendaftaran ditutup dalam</span>
+      <span className="font-display text-[12px] font-extrabold tabular-nums tracking-wide md:text-sm">
+        {countdown.days > 0 ? `${countdown.days} hari ` : ''}{pad2(countdown.hours)}:{pad2(countdown.minutes)}:{pad2(countdown.seconds)}
+      </span>
+    </div>
+  )
+}
+
+function AnnouncementCountdown({ announcementDate }: { announcementDate: string }) {
+  const countdown = useCountdown(announcementDate)
+  if (countdown.expired) return null
+  return <> — {countdown.days} hari {pad2(countdown.hours)}:{pad2(countdown.minutes)}:{pad2(countdown.seconds)} lagi</>
+}
+
 const HERO_SLIDES = [
   { src: heroImg, alt: 'Ilustrasi anak-anak ceria dengan kamera dan piala lomba foto' },
   { src: carouselFotoImg, alt: 'Ilustrasi anak memotret dengan kamera mainan di depan deretan foto peserta yang digantung' },
@@ -185,6 +209,8 @@ function HeroCarousel({ slides }: { slides: { src: string; alt: string }[] }) {
           alt={s.alt}
           aria-hidden={i !== idx}
           draggable={false}
+          loading={i === 0 ? 'eager' : 'lazy'}
+          decoding="async"
           onError={handleImgError}
           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${i === idx ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
         />
@@ -247,8 +273,6 @@ export function Beranda() {
   )
   const touchX = useRef<number | null>(null)
   const event = publicEventFor(state.events, state.activeEventId)
-  const countdown = useCountdown(event?.closeDate ?? '1970-01-01')
-  const announcementCountdown = useCountdown(event?.announcementDate ?? '1970-01-01')
   if (!event) return (
     <div className="mx-auto max-w-xl space-y-3 px-4 py-10 text-center">
       <h1 className="font-display text-2xl font-extrabold text-slate-900">Lomba Foto Laksha Tuah</h1>
@@ -462,21 +486,12 @@ export function Beranda() {
                 <Link to="/public/status" className="btn btn-ghost px-3.5 py-2 text-[13px] md:px-5 md:py-3 md:text-base">{home.ctaSecondaryLabel}</Link>
               )}
             </div>
-            {home.showCountdown && isOpen && !countdown.expired && (
-              <div className="mt-2.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-2xl bg-brand-800 py-1.5 pl-2.5 pr-3 text-white shadow-[0_8px_20px_-10px_rgba(101,45,63,0.7)] md:mt-5 md:rounded-full" role="timer" aria-label="Sisa waktu pendaftaran">
-                <span className="pulse-dot h-2 w-2 rounded-full bg-gold-400" aria-hidden="true" />
-                <Timer size={14} className="text-gold-300" />
-                <span className="text-[11px] font-semibold text-brand-100 md:text-xs">Pendaftaran ditutup dalam</span>
-                <span className="font-display text-[12px] font-extrabold tabular-nums tracking-wide md:text-sm">
-                  {countdown.days > 0 ? `${countdown.days} hari ` : ''}{pad2(countdown.hours)}:{pad2(countdown.minutes)}:{pad2(countdown.seconds)}
-                </span>
-              </div>
-            )}
+            {home.showCountdown && isOpen && <CloseCountdown closeDate={event.closeDate} />}
             {registrationClosed && event.status === 'OPEN' && (
               <div className="mt-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 md:text-xs" role="status">
                 <strong>Pendaftaran ditutup</strong> sejak {formatDate(event.closeDate)} pukul 23.59 WIB.
                 Pengumuman pemenang {formatDate(event.announcementDate)}
-                {!announcementCountdown.expired && <> — {announcementCountdown.days} hari {pad2(announcementCountdown.hours)}:{pad2(announcementCountdown.minutes)}:{pad2(announcementCountdown.seconds)} lagi</>}.
+                <AnnouncementCountdown announcementDate={event.announcementDate} />.
                 Peserta yang sudah mendaftar bisa memantau lewat Cek Status.
               </div>
             )}

@@ -4,7 +4,6 @@ import {
   activateWaitingSw, cleanFontOverrides, craftExpectedOrigin, fontOverrideSadarLayers, craftFontsPayload, craftIframeUrl, isCraftMessageFrom, warmCraftEditorCache,
   type CraftParticipant, type CraftTokenMap,
 } from '../lib/craftEngine'
-import { ensureCraftWarm } from '../lib/craftWarm'
 import { APP_VERSION } from '../lib/appUpdate'
 import { uid } from '../lib/utils'
 
@@ -112,10 +111,8 @@ export function TemplateMiniEditor({ title, loadKey, loadPsd, onSavePsd, openSig
   const reloadEditorRef = useRef(reloadEditor)
   reloadEditorRef.current = reloadEditor
 
-  // Panaskan editor layar-penuh + font di latar: cache SW/HTTP yang
-  // sama membuat iframe mini ini (dan Edit berikutnya) tidak lagi
-  // menunggu unduhan font/editor.
-  useEffect(() => { ensureCraftWarm() }, [])
+  // Tanpa iframe pemanasan kedua: mini editor ini sendiri editornya;
+  // iframe hangat layar-penuh hanya dibuat saat Edit Aset dibuka.
 
   // Fullscreen mini editor harus menutupi navbar + tombol melayang app:
   // editor tinggal di dalam <main> yang punya konteks tumpuk sendiri

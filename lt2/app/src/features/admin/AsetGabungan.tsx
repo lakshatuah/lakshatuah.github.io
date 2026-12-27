@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Award, MoreVertical, Package } from 'lucide-react'
 import { AsetPeserta } from './AsetPeserta'
-import { AsetPemenang } from './AsetPemenang'
-import { AsetSemua } from './AsetSemua'
+// Jenis lain hanya dimuat saat tabnya dibuka — daftar peserta (jalur
+// utama) tidak ikut mem-parse Aset Pemenang/Semua Jenis.
+const AsetPemenang = lazy(() => import('./AsetPemenang').then((m) => ({ default: m.AsetPemenang })))
+const AsetSemua = lazy(() => import('./AsetSemua').then((m) => ({ default: m.AsetSemua })))
 
 /**
  * Menu "Aset & Generate" sederhana (persetujuan pengguna 2026-12-16,
@@ -37,7 +39,7 @@ export function AsetGabungan() {
           </button>
           <p className="text-sm font-bold text-slate-700">{tab === 'pemenang' ? 'Aset Pemenang' : 'Semua Jenis Aset'}</p>
         </div>
-        {tab === 'pemenang' ? <AsetPemenang /> : <AsetSemua />}
+        <Suspense fallback={<p className="px-1 py-3 text-sm text-slate-500">Memuat…</p>}>{tab === 'pemenang' ? <AsetPemenang /> : <AsetSemua />}</Suspense>
       </div>
     )
   }

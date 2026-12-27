@@ -8,7 +8,11 @@
  *   `{eventId}` semua peserta event) →
  *   `{items:[{archiveId,kind,artifactKind,photoId,registrationId,
  *   fileName,sizeBytes,status,sentAt,createdAt}]}` terbaru dulu,
- *   termasuk thumbnail FRAME_THUMB + PARTICIPANT_FRAME/PSD.
+ *   termasuk thumbnail FRAME_THUMB + PARTICIPANT_FRAME/PSD. Prefetch
+ *   daftar memakai filter backend `kinds` + `artifactKinds` +
+ *   `fields:'minimal'` (archiveId,kind,artifactKind,photoId,
+ *   registrationId,winnerId,sentAt,createdAt) — backend lama yang
+ *   mengabaikan param tetap toleran (item penuh, disaring lokal).
  * - `archiveTelegramFile` kind GENERATED, artifactKind
  *   PARTICIPANT_FRAME (dengan thumbBase64 sampul galeri) /
  *   PARTICIPANT_PSD, photoId terisi; server mengganti bersih arsip
@@ -25,8 +29,10 @@
  * callback progres; frame server yang belum ada lokal (atau lebih
  * baru dari lokal) disimpan ke penyimpanan hasil lokal yang ada
  * (IndexedDB artwork + meta) dan langsung tampil TANPA generate
- * ulang. Daftar Aset dibuka → prefetch thumbnail semua peserta
- * event (bulk eventId) di antrean latar. Hasil lokal yang belum ada di
+ * ulang. Daftar Aset dibuka → SATU bulk listGeneratedAssets {eventId}
+ * (cache TTL + dedupe in-flight) untuk hitungan saja; thumbnail hanya
+ * diunduh untuk baris halaman yang terlihat / folder yang dibuka,
+ * bukan semua peserta (HP RAM 4 GB). Hasil lokal yang belum ada di
  * server (peserta lama) diunggah latar belakang lewat antrean
  * persisten di bawah. Generate ulang hanya paksa user atau arsip
  * server memang belum ada (auto-regen lama = fallback di AsetPeserta).
@@ -34,7 +40,7 @@
  */
 import { gas, isGasEnabled, GAS_UPLOAD_TIMEOUT_MS } from './gas'
 import { resolveGasRegistrationId } from './gasMap'
-import { getArtworkBlob, resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetStore'
+import { artworkObjectUrl, getArtworkBlob, resolveArtwork, saveArtwork, saveGeneratedDesignMeta } from './assetStore'
 import { archiveTelegramFile, blobToBase64, writeLocalArchiveMark } from './telegramArchive'
 import { makeFrameThumbBase64 } from './frameThumb'
 import { framedPhotoIndex } from './participantFolders'
@@ -425,6 +431,7 @@ export const processGeneratedUploadQueue = (): Promise<void> => {
             at: new Date().toISOString(),
           })
           writeLocalArchiveMark(entry.designId, { status: 'SENT', at: new Date().toISOString(), message: res.message })
+          invalidateGeneratedAssetsCache(entry.eventId)
           done++; setArchiveProgress({ done, total, current: entry.title })
         } else {
           patch({ status: 'failed', attempts: entry.attempts + 1, error: res.message || 'Gagal mengunggah ke server.' })
@@ -592,6 +599,21 @@ export const resolveCachedFrameThumb = async (
   return key ? resolveArtwork(key) : undefined
 }
 
+/** Thumbnail cache sebagai object URL (tanpa decode base64/FileReader). */
+export const resolveCachedFrameThumbObjectUrl = async (
+  registrationId: string,
+  photoId: string,
+  archiveId: string,
+): Promise<string | undefined> => {
+  const key = cachedFrameThumbArtworkKey(registrationId, photoId, archiveId)
+  if (!key) return undefined
+  const blob = await getArtworkBlob(key)
+  if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    try { return artworkObjectUrl(key, blob) } catch { /* jatuh ke data URL */ }
+  }
+  return resolveArtwork(key)
+}
+
 // --- Unduh dari server ------------------------------------------------------
 
 /** Daftar arsip hasil generate satu peserta dari server (staf). */
@@ -604,14 +626,142 @@ export const listGeneratedAssets = async (registrationId: string): Promise<Serve
   return Array.isArray(res.items) ? res.items : []
 }
 
+/** 'list' = prefetch daftar (minimal, tanpa PSD/status); 'full' = folder/Edit. */
+export type GeneratedListScope = 'list' | 'full'
+
 /** Daftar arsip hasil generate semua peserta satu event (staf, bulk). */
-export const listGeneratedAssetsForEvent = async (eventId: number): Promise<ServerGeneratedAsset[]> => {
+export const listGeneratedAssetsForEvent = async (
+  eventId: number,
+  scope: GeneratedListScope = 'full',
+): Promise<ServerGeneratedAsset[]> => {
   const res = await gas<{ items: ServerGeneratedAsset[] }>(
     'listGeneratedAssets',
-    { eventId },
+    scope === 'list'
+      ? {
+        eventId,
+        kinds: ['GENERATED', 'FRAME_THUMB'],
+        artifactKinds: [PARTICIPANT_FRAME_ARTIFACT, FRAME_THUMB_ARTIFACT],
+        fields: 'minimal',
+      }
+      : { eventId },
     { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
   )
-  return Array.isArray(res.items) ? res.items : []
+  const items = Array.isArray(res.items) ? res.items : []
+  // Backend lama mengabaikan filter: saring lokal supaya daftar tidak
+  // ikut membawa PSD, dan item minimal tetap berbentuk sama.
+  return scope === 'list'
+    ? items.filter((item) => [PARTICIPANT_FRAME_ARTIFACT, FRAME_THUMB_ARTIFACT]
+      .includes((item.artifactKind || ((item.kind ?? '').toUpperCase() === 'FRAME_THUMB' ? FRAME_THUMB_ARTIFACT : '')).toUpperCase()))
+    : items
+}
+
+// --- Cache bulk listGeneratedAssets (satu batch per event) -----------------
+// Daftar Aset + folder peserta + Edit PSD dulu masing-masing memanggil
+// listGeneratedAssets sendiri-sendiri. Kini satu bulk per event di-cache
+// TTL singkat + dedupe in-flight: daftar tampil dari cache seketika,
+// refresh latar satu request, folder memakai bulk yang masih segar
+// (force = tombol coba lagi / sesudah unggah, cache dibuang).
+export const GENERATED_LIST_CACHE_TTL_MS = 60_000
+/** Bulk dianggap cukup segar untuk folder tanpa request baru. */
+export const GENERATED_LIST_FOLDER_FRESH_MS = 30_000
+
+interface GeneratedListCacheEntry { items: ServerGeneratedAsset[]; at: number; scope: GeneratedListScope }
+const generatedListCache = new Map<number, GeneratedListCacheEntry>()
+const generatedListInflight = new Map<string, Promise<ServerGeneratedAsset[]>>()
+
+export const peekGeneratedAssetsForEvent = (
+  eventId: number,
+  maxAgeMs: number = GENERATED_LIST_CACHE_TTL_MS,
+  now: number = Date.now(),
+  scope: GeneratedListScope = 'list',
+): ServerGeneratedAsset[] | null => {
+  const entry = generatedListCache.get(eventId)
+  if (!entry || now - entry.at > maxAgeMs) return null
+  // Cache 'full' adalah superset daftar; cache 'list' (minimal, tanpa
+  // PSD/status) TIDAK cukup untuk folder/Edit.
+  if (scope === 'full' && entry.scope !== 'full') return null
+  return entry.items
+}
+
+export const invalidateGeneratedAssetsCache = (eventId?: number): void => {
+  if (eventId === undefined) generatedListCache.clear()
+  else generatedListCache.delete(eventId)
+}
+
+/** Hanya untuk tes. */
+export const resetGeneratedListCacheForTest = (): void => {
+  generatedListCache.clear()
+  generatedListInflight.clear()
+}
+
+export const listGeneratedAssetsForEventCached = (
+  eventId: number,
+  opts: { force?: boolean; maxAgeMs?: number; scope?: GeneratedListScope } = {},
+): Promise<ServerGeneratedAsset[]> => {
+  if (!eventId) return Promise.resolve([])
+  const scope = opts.scope ?? 'full'
+  if (!opts.force) {
+    const hit = peekGeneratedAssetsForEvent(eventId, opts.maxAgeMs ?? GENERATED_LIST_CACHE_TTL_MS, Date.now(), scope)
+    if (hit) return Promise.resolve(hit)
+  }
+  const inflightKey = `${eventId}:${scope}`
+  const existing = generatedListInflight.get(inflightKey)
+    // Bulk full yang sedang jalan juga menjawab kebutuhan daftar.
+    ?? (scope === 'list' ? generatedListInflight.get(`${eventId}:full`) : undefined)
+  if (existing) return existing
+  const job = listGeneratedAssetsForEvent(eventId, scope)
+    .then((items) => {
+      const prev = generatedListCache.get(eventId)
+      // Jangan turunkan cache full segar menjadi minimal.
+      if (!(scope === 'list' && prev?.scope === 'full' && Date.now() - prev.at <= GENERATED_LIST_CACHE_TTL_MS)) {
+        generatedListCache.set(eventId, { items, at: Date.now(), scope })
+      }
+      return items
+    })
+    .finally(() => { generatedListInflight.delete(inflightKey) })
+  generatedListInflight.set(inflightKey, job)
+  return job
+}
+
+/**
+ * Item bulk milik satu peserta — murni, diuji. registrationId bulk =
+ * id GAS; photoId jadi jangkar cadangan bila id lokal/GAS berbeda.
+ */
+export const generatedAssetsForRegistration = (
+  items: ServerGeneratedAsset[],
+  registration: Pick<Registration, 'id' | 'photos'>,
+): ServerGeneratedAsset[] => {
+  const gasId = resolveGasRegistrationId(registration.id)
+  const photoIds = new Set(registration.photos.map((ph) => ph.id))
+  return (items ?? []).filter((item) =>
+    item.registrationId === registration.id || item.registrationId === gasId || photoIds.has(item.photoId))
+}
+
+/**
+ * Indeks bulk per peserta lokal sekali jalan (daftar Aset): baris tidak
+ * lagi memfilter seluruh bulk tiap render. Kunci = id lokal peserta.
+ */
+export const indexGeneratedAssetsByRegistration = (
+  items: ServerGeneratedAsset[],
+  registrations: Pick<Registration, 'id' | 'photos'>[],
+): Map<string, ServerGeneratedAsset[]> => {
+  const byGas = new Map<string, string>()
+  const byPhoto = new Map<string, string>()
+  for (const reg of registrations) {
+    byGas.set(reg.id, reg.id)
+    byGas.set(resolveGasRegistrationId(reg.id), reg.id)
+    for (const ph of reg.photos) byPhoto.set(ph.id, reg.id)
+  }
+  const out = new Map<string, ServerGeneratedAsset[]>()
+  for (const item of items ?? []) {
+    const localId = (item.registrationId ? byGas.get(item.registrationId) : undefined)
+      ?? byPhoto.get(item.photoId)
+    if (!localId) continue
+    const list = out.get(localId)
+    if (list) list.push(item)
+    else out.set(localId, [item])
+  }
+  return out
 }
 
 const base64ToBytes = (base64: string): Uint8Array => {
@@ -676,8 +826,7 @@ export const ensureFrameThumbCached = (
       const { bytes, mimeType } = await downloadServerGeneratedAsset(item)
       const type = mimeType.startsWith('image/') ? mimeType : 'image/jpeg'
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type })
-      const dataUrl = `data:${type};base64,${await blobToBase64(blob)}`
-      const artworkKey = await saveArtwork(blob, dataUrl)
+      const artworkKey = await saveArtwork(blob)
       rememberFrameThumb(registrationId, item.photoId, item.archiveId, artworkKey)
       return true
     } catch {
@@ -696,57 +845,71 @@ export interface EventThumbPrefetchResult {
   downloaded: number
 }
 
-const prefetchInflight = new Map<number, Promise<EventThumbPrefetchResult>>()
+const prefetchInflight = new Map<string, Promise<EventThumbPrefetchResult>>()
+
+export interface PrefetchEventFrameThumbsOptions {
+  /**
+   * Peserta yang thumbnail sampulnya boleh diunduh (baris halaman
+   * terlihat). Kosong/tidak diisi = TIDAK ada thumbnail diunduh —
+   * hanya daftar bulk untuk hitungan. Dulu semua peserta × semua foto
+   * diunduh saat daftar dibuka dan berebut GAS/CPU dengan foto baris.
+   */
+  thumbRegistrationIds?: string[]
+  /** Paksa bulk segar (abaikan cache TTL). */
+  force?: boolean
+}
 
 /**
- * Prefetch thumbnail frame semua peserta event saat daftar Aset
- * dibuka: satu panggilan bulk listGeneratedAssets {eventId}, lalu
- * thumbnail FRAME_THUMB terbaru per peserta+foto yang belum ada di
- * cache diunduh antrean latar maks 2. `onItems` dipanggil segera
- * sesudah daftar bulk tiba (hitungan Ber-frame server + label grid
- * langsung benar sebelum thumbnail selesai). Dedupe panggilan
- * bersamaan per event; gagal = items kosong, tidak melempar.
+ * Daftar arsip event untuk menu Aset: satu bulk listGeneratedAssets
+ * {eventId} lewat cache TTL/dedupe, `onItems` segera sesudah daftar
+ * tiba (hitungan Ber-frame server langsung benar). Thumbnail hanya
+ * untuk peserta di `thumbRegistrationIds` (halaman terlihat), foto
+ * pertama saja, antrean latar maks 2. Gagal = items kosong (cache
+ * lama bila ada), tidak melempar.
  */
 export const prefetchEventFrameThumbs = (
   eventId: number,
-  registrations: Pick<Registration, 'id'>[] = [],
+  registrations: Pick<Registration, 'id' | 'photos'>[] = [],
   onItems?: (items: ServerGeneratedAsset[]) => void,
+  opts: PrefetchEventFrameThumbsOptions = {},
 ): Promise<EventThumbPrefetchResult> => {
   if (!isGasEnabled() || !eventId) return Promise.resolve({ items: [], downloaded: 0 })
-  const existing = prefetchInflight.get(eventId)
+  const thumbIds = [...new Set(opts.thumbRegistrationIds ?? [])].sort()
+  const inflightKey = `${eventId}:${thumbIds.join(',')}:${opts.force ? 'force' : 'cache'}`
+  const existing = prefetchInflight.get(inflightKey)
   if (existing) return existing
   const job = (async (): Promise<EventThumbPrefetchResult> => {
     let items: ServerGeneratedAsset[] = []
     try {
-      items = await listGeneratedAssetsForEvent(eventId)
+      items = await listGeneratedAssetsForEventCached(eventId, { force: opts.force, scope: 'list' })
     } catch {
-      return { items: [], downloaded: 0 }
+      return { items: peekGeneratedAssetsForEvent(eventId, Number.POSITIVE_INFINITY) ?? [], downloaded: 0 }
     }
     onItems?.(items)
-    // registrationId bulk = id GAS; petakan ke id lokal bila dikenal.
-    const localByGas = new Map<string, string>()
-    for (const reg of registrations) localByGas.set(resolveGasRegistrationId(reg.id), reg.id)
-    const latestThumb = new Map<string, { registrationId: string; item: ServerGeneratedAsset }>()
-    for (const item of items) {
-      const kind = (item.kind ?? '').toUpperCase()
-      const artifactKind = (item.artifactKind || '').toUpperCase()
-      if (kind !== 'FRAME_THUMB' && artifactKind !== FRAME_THUMB_ARTIFACT) continue
-      if (!item.registrationId || !item.photoId || !serverAssetReady(item)) continue
-      const registrationId = localByGas.get(item.registrationId) ?? item.registrationId
-      const key = `${registrationId}:${item.photoId}`
-      const prev = latestThumb.get(key)
-      if (!prev || assetTime(item) > assetTime(prev.item)) latestThumb.set(key, { registrationId, item })
+    if (!thumbIds.length) return { items, downloaded: 0 }
+    const wanted = new Set(thumbIds)
+    const byReg = indexGeneratedAssetsByRegistration(items, registrations)
+    const jobs: Array<{ registrationId: string; item: ServerGeneratedAsset }> = []
+    for (const reg of registrations) {
+      if (!wanted.has(reg.id) || !reg.photos[0]) continue
+      const cover = (byReg.get(reg.id) ?? [])
+        .filter((item) => item.photoId === reg.photos[0]!.id
+          && ((item.kind ?? '').toUpperCase() === 'FRAME_THUMB'
+            || (item.artifactKind || '').toUpperCase() === FRAME_THUMB_ARTIFACT)
+          && serverAssetReady(item))
+        .sort((a, b) => assetTime(b) - assetTime(a))[0]
+      if (cover) jobs.push({ registrationId: reg.id, item: cover })
     }
     let downloaded = 0
-    await mapWithConcurrency([...latestThumb.values()], GENERATED_THUMB_CONCURRENCY, async ({ registrationId, item }) => {
+    await mapWithConcurrency(jobs, GENERATED_THUMB_CONCURRENCY, async ({ registrationId, item }) => {
       const wasCached = !!cachedFrameThumbArtworkKey(registrationId, item.photoId, item.archiveId)
       if (await ensureFrameThumbCached(registrationId, item)) {
         if (!wasCached) downloaded++
       }
     })
     return { items, downloaded }
-  })().finally(() => { prefetchInflight.delete(eventId) })
-  prefetchInflight.set(eventId, job)
+  })().finally(() => { prefetchInflight.delete(inflightKey) })
+  prefetchInflight.set(inflightKey, job)
   return job
 }
 
@@ -786,12 +949,20 @@ export const syncParticipantGeneratedAssets = (
   localDesigns: GeneratedDesign[],
   saveDesign: (design: GeneratedDesign) => void,
   onProgress?: (progress: ParticipantSyncProgress) => void,
+  opts: { forceFreshList?: boolean } = {},
 ): Promise<ParticipantSyncResult> => {
   if (!isGasEnabled()) return Promise.resolve({ items: [], plans: [], downloadedIndexes: [], downloadErrors: [] })
   const existing = syncInflight.get(registration.id)
   if (existing) return existing
   const job = (async (): Promise<ParticipantSyncResult> => {
-    const items = await listGeneratedAssets(registration.id)
+    // Folder memakai bulk event yang masih segar (daftar Aset baru saja
+    // mengambilnya) — tanpa request listGeneratedAssets kedua. Bulk
+    // basi/force = satu bulk segar yang sekaligus menyegarkan daftar.
+    const bulk = await listGeneratedAssetsForEventCached(registration.eventId, {
+      force: opts.forceFreshList,
+      maxAgeMs: GENERATED_LIST_FOLDER_FRESH_MS,
+    })
+    const items = generatedAssetsForRegistration(bulk, registration)
     const plans = planParticipantSync(registration, localDesigns, items, readGeneratedServerMarks())
     const downloadedIndexes: number[] = []
     const downloadErrors: string[] = []
@@ -814,8 +985,7 @@ export const syncParticipantGeneratedAssets = (
       try {
         const { bytes } = await downloadServerGeneratedAsset(plan.serverFrame!)
         const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' })
-        const dataUrl = `data:image/png;base64,${await blobToBase64(blob)}`
-        const pngKey = await saveArtwork(blob, dataUrl)
+        const pngKey = await saveArtwork(blob)
         const local = plan.localDesign
         const design: GeneratedDesign = {
           id: uid('gen'),
@@ -887,13 +1057,18 @@ export const syncParticipantGeneratedAssets = (
  * kegagalan jaringan sesudah arsipnya diketahui ada.
  */
 export const fetchServerParticipantPsd = async (
-  registration: Pick<Registration, 'id' | 'photos'>,
+  registration: Pick<Registration, 'id' | 'photos'> & { eventId?: number },
   design: Pick<GeneratedDesign, 'variant' | 'title'>,
 ): Promise<ArrayBuffer | null> => {
   if (!isGasEnabled()) return null
   const photoId = photoIdForDesign(design, registration)
   if (!photoId) return null
-  const items = await listGeneratedAssets(registration.id)
+  const items = registration.eventId
+    ? generatedAssetsForRegistration(
+      await listGeneratedAssetsForEventCached(registration.eventId, { maxAgeMs: GENERATED_LIST_FOLDER_FRESH_MS }),
+      registration,
+    )
+    : await listGeneratedAssets(registration.id)
   const latest = latestServerAssets(items).get(`${PARTICIPANT_PSD_ARTIFACT}:${photoId}`)
   if (!latest || !serverAssetReady(latest)) return null
   const { bytes } = await downloadServerGeneratedAsset(latest)

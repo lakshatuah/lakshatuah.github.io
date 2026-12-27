@@ -46,7 +46,7 @@ import {
 } from '../src/lib/utils'
 import { sha256Hex, randomRecoveryCode, hashRecoveryCode, randomSalt, hashPassword, verifyPassword } from '../src/lib/hash'
 import { buildGasPayload, clearGasSession, computeResizeDimensions, dataUrlToBase64, gas, gasCreateStaffUser, gasSetStaffPassword, gasUploadMaster, isGasEnabled, isInstagramPostUrl, normalizePostUrl, setGasSession, getGasSession, isGasSessionValid, unwrapGasResponse, GasError, uploadPhotoToGas, validateTestimonialMediaFile, GAS_REQUEST_TIMEOUT_MS, GAS_UPLOAD_TIMEOUT_MS } from '../src/lib/gas'
-import { applyGasHydration, applyServerPhotoIds, buildPackageIdMap, buildReversePackageIdMap, catalogPackageCode, clearUploadResumeCache, dedupeFaqItems, eventCouponToGasRow, loadGasState, mapGasCouponToLocal, mapGasFaqItemToLocal, mapGasGalleryItemToLocal, mapGasPrizeToLocal, mapGasRegistrationToLocal, mapGasTemplateToLocal, mapGasTestimonialToLocal, mapGasWinnerListItemToLocal, mapGasWinnerToLocal, mapGasEventToLocal, eventToGasRow, publicFaqItemsForEvent, registerGasRegistrationId, resolveGasRegistrationId, resumeCacheKey, seedUploadResumeCache, testimonialToGasRow, uploadResumeCacheSize } from '../src/lib/gasMap'
+import { applyGasHydration, mergeWebappChangelog, applyServerPhotoIds, buildPackageIdMap, buildReversePackageIdMap, catalogPackageCode, clearUploadResumeCache, dedupeFaqItems, eventCouponToGasRow, loadGasState, mapGasCouponToLocal, mapGasFaqItemToLocal, mapGasGalleryItemToLocal, mapGasPrizeToLocal, mapGasRegistrationToLocal, mapGasTemplateToLocal, mapGasTestimonialToLocal, mapGasWinnerListItemToLocal, mapGasWinnerToLocal, mapGasEventToLocal, eventToGasRow, publicFaqItemsForEvent, registerGasRegistrationId, resolveGasRegistrationId, resumeCacheKey, seedUploadResumeCache, testimonialToGasRow, uploadResumeCacheSize } from '../src/lib/gasMap'
 import { clearPhotoCache, fetchPhotoDataUrl, fetchPhotoDataUrlTimed, fetchTestimonialMediaDataUrl, PHOTO_LOAD_TIMEOUT_MS, PHOTO_MAX_CONCURRENT, PHOTO_CACHE_TTL_MS, planPhotoCacheEviction, resetPhotoMemoryCache, setPhotoCacheBackendForTest } from '../src/lib/gasPhoto'
 import { scheduleHeavyChunkPrefetch, shouldPrefetchHeavyChunks } from '../src/lib/prefetch'
 import { buildParticipantCaption, getCaptionCatalog, getSopPosters } from '../src/lib/publication'
@@ -8987,7 +8987,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v164'), 'CACHE sw.js belum naik ke v164')
+  assert.ok(sw.includes('laksha-tuah-v166'), 'CACHE sw.js belum naik ke v166')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9006,7 +9006,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v164')
+  assert.equal(APP_VERSION, 'v166')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -9057,9 +9057,11 @@ test('auto-update: reload sekali per update, tunda saat sibuk, banner', async ()
   assert.ok(readSrc('src/components/Layout.tsx').includes('Versi {APP_VERSION}'), 'indikator versi hilang')
 })
 
-test('editor Craft hangat: dipanaskan di Aset, dipakai ulang, bridge preload/adopt', () => {
+test('editor Craft: tidak dipanaskan sebelum Edit, dipakai ulang sesudahnya, bridge preload/adopt', () => {
   const editor = readSrc('src/components/CraftDesignEditor.tsx')
-  assert.ok(editor.includes('ensureCraftWarm({ urgent: true })'), 'editor harus dipanaskan saat halaman Aset dibuka')
+  assert.equal(editor.includes('ensureCraftWarm'), false, 'editor Craft tidak dipanaskan sebelum Edit dibuka (RAM 4 GB)')
+  assert.equal(readSrc('src/components/Layout.tsx').includes('ensureCraftWarm'), false, 'staf masuk tidak memanaskan editor')
+  assert.equal(readSrc('src/components/TemplateMiniEditor.tsx').includes('ensureCraftWarm'), false, 'mini editor tanpa iframe pemanasan kedua')
   assert.ok(editor.includes('acquireCraftWarm('), 'Edit harus memakai editor hangat, bukan iframe baru')
   assert.ok(editor.includes('alreadyLoaded'), 'desain sama harus tampil seketika tanpa muat ulang')
   assert.ok(editor.includes('getArtworkBlob(design.pngKey)'), 'kanvas sementara PNG harus tampil selama PSD dimuat')
@@ -11619,6 +11621,99 @@ test('percepat-2: foto kedua dari cache perangkat tanpa panggilan getPhoto, keda
   }
 })
 
+test('percepat Aset: satu bulk listGeneratedAssets cache TTL/dedupe, thumbnail hanya halaman terlihat', async () => {
+  const proc = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process
+  const prevUrl = proc?.env?.VITE_GAS_API_URL
+  const prevToken = proc?.env?.VITE_GAS_API_TOKEN
+  const prevFetch = (globalThis as unknown as { fetch?: unknown }).fetch
+  if (proc?.env) {
+    proc.env.VITE_GAS_API_URL = 'https://script.google.com/macros/s/UJI/exec'
+    proc.env.VITE_GAS_API_TOKEN = 'token-uji'
+  }
+  setGasSession('sesi-uji')
+  resetGeneratedListCacheForTest()
+  const regs = [1, 2, 3].map((n) => ({ id: `reg-${n}`, eventId: 9, photos: [{ id: `foto-${n}` }, { id: `foto-${n}b` }] })) as never[]
+  const bulk = [1, 2, 3].flatMap((n) => [
+    serverAsset({ archiveId: `arc-thumb-${n}`, kind: 'FRAME_THUMB', artifactKind: 'FRAME_THUMB', photoId: `foto-${n}`, registrationId: `reg-${n}` }),
+    serverAsset({ archiveId: `arc-frame-${n}`, photoId: `foto-${n}`, registrationId: `reg-${n}` }),
+  ])
+  let listCalls = 0
+  let thumbCalls = 0
+  const listParams: Record<string, unknown>[] = []
+  ;(globalThis as unknown as { fetch: unknown }).fetch = async (_url: unknown, init?: { body?: string }) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+    if (body.action === 'listGeneratedAssets') {
+      listCalls++
+      listParams.push(body)
+      return { json: async () => ({ ok: true, items: bulk }) }
+    }
+    if (body.action === 'getPhoto') {
+      thumbCalls++
+      return { json: async () => ({ ok: true, mimeType: 'image/jpeg', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }) }
+    }
+    return { json: async () => ({ ok: true }) }
+  }
+  try {
+    // Buka daftar: 1 bulk, 0 thumbnail (dulu semua peserta x foto).
+    const first = await prefetchEventFrameThumbs(9, regs as never)
+    assert.equal(first.items.length, 6)
+    assert.equal(listCalls, 1, 'satu batch listGeneratedAssets')
+    // Kontrak backend baru untuk prefetch daftar: filter + fields minimal.
+    assert.deepEqual(listParams[0].artifactKinds, ['PARTICIPANT_FRAME', 'FRAME_THUMB'])
+    assert.deepEqual(listParams[0].kinds, ['GENERATED', 'FRAME_THUMB'])
+    assert.equal(listParams[0].fields, 'minimal')
+    assert.equal(thumbCalls, 0, 'tanpa thumbnail semua peserta saat daftar dibuka')
+    // Kunjungan ulang dalam TTL + panggilan bersamaan: tanpa request baru.
+    const [a, b] = await Promise.all([
+      listGeneratedAssetsForEventCached(9, { scope: 'list' }),
+      prefetchEventFrameThumbs(9, regs as never),
+    ])
+    assert.equal(a.length, 6)
+    assert.equal(b.items.length, 6)
+    assert.equal(listCalls, 1, 'cache TTL + dedupe in-flight')
+    assert.ok(peekGeneratedAssetsForEvent(9), 'cache bisa dibaca seketika untuk render daftar')
+    assert.equal(peekGeneratedAssetsForEvent(9, 0, Date.now() + GENERATED_LIST_CACHE_TTL_MS + 1), null, 'cache kedaluwarsa tidak dipakai')
+    // Halaman terlihat 1 peserta: hanya sampulnya, tetap tanpa bulk baru.
+    const scoped = await prefetchEventFrameThumbs(9, regs as never, undefined, { thumbRegistrationIds: ['reg-2'] })
+    assert.equal(scoped.downloaded, 1)
+    assert.equal(thumbCalls, 1, 'thumbnail hanya baris terlihat')
+    assert.equal(listCalls, 1, 'thumbnail halaman memakai bulk cache')
+    // Force (coba lagi folder) = bulk segar PENUH (tanpa fields minimal,
+    // folder butuh PSD/status); cache minimal tidak dipakai untuk full.
+    await listGeneratedAssetsForEventCached(9, { force: true })
+    assert.equal(listCalls, 2)
+    assert.equal(listParams[1].fields, undefined, 'bulk folder penuh, bukan minimal')
+    assert.equal(peekGeneratedAssetsForEvent(9, 60_000, Date.now(), 'full')?.length, 6, 'cache full menjawab daftar juga')
+    // Indeks per peserta + filter folder dari bulk yang sama.
+    const byReg = indexGeneratedAssetsByRegistration(bulk, regs as never)
+    assert.equal(byReg.get('reg-1')?.length, 2)
+    assert.equal(generatedAssetsForRegistration(bulk, regs[2] as never).length, 2)
+  } finally {
+    resetGeneratedListCacheForTest()
+    clearGasSession()
+    if (proc?.env) {
+      if (prevUrl === undefined) delete proc.env.VITE_GAS_API_URL
+      else proc.env.VITE_GAS_API_URL = prevUrl
+      if (prevToken === undefined) delete proc.env.VITE_GAS_API_TOKEN
+      else proc.env.VITE_GAS_API_TOKEN = prevToken
+    }
+    ;(globalThis as unknown as { fetch: unknown }).fetch = prevFetch
+  }
+  // Kontrak sumber permukaan lain yang disisir.
+  assert.ok(readSrc('src/features/admin/Verifikasi.tsx').includes('visibleRegs = regs.slice(0, listLimit)'), 'Verifikasi dirender bertahap')
+  assert.ok(readSrc('src/components/GeneratedResults.tsx').includes('visible.slice(0, groupLimit)'), 'folder hasil generate dirender bertahap')
+  assert.ok(readSrc('src/features/public/Beranda.tsx').includes('function CloseCountdown'), 'countdown Beranda terisolasi dari render halaman')
+  assert.ok(readSrc('src/features/admin/AsetGabungan.tsx').includes("lazy(() => import('./AsetSemua')"), 'tab Semua Jenis hanya dimuat saat dibuka')
+  // Bootstrap changelogSinceRevision: kosong = tidak berubah, lokal utuh.
+  const known = { revision: 2026122708, changelog: [{ id: 'x', date: '2026-12-27', scope: 'webapp' as const, version: 'Webapp', title: 'X', items: ['a'] }] }
+  assert.deepEqual(mergeWebappChangelog({ revision: 2026122708, changelog: [] }, known), known)
+  assert.equal(mergeWebappChangelog({ revision: 2026122709, changelog: [{ ...known.changelog[0], id: 'y' }] }, known)?.changelog?.[0].id, 'y',
+    'backend lama/revision baru: changelog masuk menang')
+  assert.deepEqual(mergeWebappChangelog(undefined, known), known)
+  assert.ok(readSrc('src/lib/gasMap.ts').includes('changelogSinceRevision'), 'bootstrap mengirim revision changelog lokal')
+  assert.ok(readSrc('src/lib/telegramArchive.ts').includes('skipQueueProcess'), 'cek status arsip ringan tanpa proses antrean')
+})
+
 test('percepat-2: eviksi cache foto membuang kedaluwarsa + tertua sampai di bawah batas', () => {
   const now = 1_000_000_000
   const entries = [
@@ -11641,6 +11736,8 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
   assert.equal(shouldPrefetchHeavyChunks({ role: 'OWNER', effectiveType: '2g' }), false)
   assert.equal(shouldPrefetchHeavyChunks({ role: 'OWNER', effectiveType: 'slow-2g' }), false)
   assert.equal(shouldPrefetchHeavyChunks({ role: 'OWNER', effectiveType: '4g' }), true)
+  assert.equal(shouldPrefetchHeavyChunks({ role: 'OWNER', deviceMemory: 4 }), false, 'HP RAM 4 GB tidak prefetch chunk berat')
+  assert.equal(shouldPrefetchHeavyChunks({ role: 'OWNER', deviceMemory: 8 }), true)
   // Scheduler: loader TIDAK jalan sebelum idle; pemanggilan kembali seketika.
   let idleCb: (() => void) | null = null
   let loaded = 0
@@ -11666,7 +11763,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v164'), 'CACHE sw.js belum naik ke v164')
+  assert.ok(sw.includes('laksha-tuah-v166'), 'CACHE sw.js belum naik ke v166')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12529,9 +12626,14 @@ test('aset sederhana 1+2+3: daftar peserta jalur utama, jenis lain di titik tiga
   assert.ok(store.includes('snapshotAfterApprove'), 'approve memicu frame dengan snapshot nomor baru')
   assert.ok(store.includes("gas('markFrameReady'"), 'frame lengkap ditandai frameReady ke server')
   assert.ok(store.includes('triggerApprovedFrames'), 'approve massal memicu frame berurutan')
-  const pemenang = renderPublic('/admin/aset-semua?tab=pemenang', AsetGabungan)
+  // Tab jenis lain lazy (hanya dimuat saat dibuka): render statis
+  // menampilkan fallback, isinya diverifikasi dari sumber komponennya.
+  const gabungan = readSrc('src/features/admin/AsetGabungan.tsx')
+  assert.ok(gabungan.includes("lazy(() => import('./AsetPemenang')") && gabungan.includes("lazy(() => import('./AsetSemua')"),
+    'tab pemenang/semua lazy, tidak ikut parse daftar peserta')
+  const pemenang = readSrc('src/features/admin/AsetPemenang.tsx')
   assert.ok(pemenang.includes('Aset Pemenang') && pemenang.includes('Cari nama / nomor'), 'tab pemenang tidak pola folder Frame Peserta')
-  const semua = renderPublic('/admin/aset-semua?tab=semua', AsetGabungan)
+  const semua = readSrc('src/features/admin/AsetSemua.tsx')
   assert.ok(semua.includes('Semua Jenis Aset') && semua.includes('Cari jenis aset'), 'tab semua jenis tidak pola folder Frame Peserta')
   const srcSemua = readSrc('src/features/admin/AsetSemua.tsx')
   assert.ok(srcSemua.includes('Bersihkan file yatim') && srcSemua.includes('Generate Semua') && srcSemua.includes('enqueue'), 'aksi titik tiga semua jenis + antrean generate hilang')
@@ -13390,7 +13492,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 13)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122707)
+  assert.equal(WEBAPP_REVISION, 2026122709)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
@@ -13712,14 +13814,16 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v164'))
-  assert.equal(WEBAPP_REVISION, 2026122707)
+  assert.ok(sw.includes('laksha-tuah-v166'))
+  assert.equal(WEBAPP_REVISION, 2026122709)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
 import {
-  frameThumbCacheKey, GENERATED_PNG_CONCURRENCY, GENERATED_THUMB_CONCURRENCY, latestServerAssets, mapWithConcurrency, participantSyncStatus, photoIdForDesign, photoSyncStatus,
-  planParticipantSync, uploadQueueKey, type GeneratedUploadEntry, type ServerGeneratedAsset,
+  frameThumbCacheKey, GENERATED_LIST_CACHE_TTL_MS, GENERATED_PNG_CONCURRENCY, GENERATED_THUMB_CONCURRENCY, generatedAssetsForRegistration,
+  indexGeneratedAssetsByRegistration, latestServerAssets, listGeneratedAssetsForEventCached, mapWithConcurrency, participantSyncStatus,
+  peekGeneratedAssetsForEvent, photoIdForDesign, photoSyncStatus, planParticipantSync, prefetchEventFrameThumbs,
+  resetGeneratedListCacheForTest, uploadQueueKey, type GeneratedUploadEntry, type ServerGeneratedAsset,
 } from '../src/lib/generatedArchive'
 
 const serverAsset = (patch: Partial<ServerGeneratedAsset>): ServerGeneratedAsset => ({
@@ -13804,8 +13908,8 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v164'))
-  assert.equal(WEBAPP_REVISION, 2026122707)
+  assert.ok(sw.includes('laksha-tuah-v166'))
+  assert.equal(WEBAPP_REVISION, 2026122709)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })
 
@@ -13895,12 +13999,14 @@ test('sinkron arsip instan v162: thumbnail dulu, paralel terbatas, cache + heade
   assert.ok(gen.includes('laksha-frame-thumb-cache-v1') && gen.includes('saveArtwork'), 'cache thumbnail persisten IndexedDB + peta localStorage')
   assert.ok(gen.includes("phase: 'thumb'") && gen.includes("phase: 'frame'"), 'thumbnail dulu, PNG menyusul berprogres')
   const aset = readSrc('src/features/admin/AsetPeserta.tsx')
-  assert.ok(aset.includes('prefetchEventFrameThumbs(eventId'), 'daftar Aset membuka prefetch semua peserta')
+  assert.ok(aset.includes('prefetchEventFrameThumbs(eventId'), 'daftar Aset mengambil satu bulk listGeneratedAssets')
+  assert.ok(aset.includes('thumbRegistrationIds: pageFolders.map'), 'thumbnail hanya baris halaman terlihat, bukan semua peserta')
+  assert.equal(aset.includes('prefetchPhotos('), false, 'folder tidak lagi prefetch semua foto mentah')
+  assert.ok(aset.includes("lazy(() => import('../../components/FabricDesignEditor')"), 'editor hanya dimuat saat Edit dibuka')
   assert.ok(aset.includes('Mengunduh frame dari server'), 'label unduh server, bukan Frame belum dibuat')
   assert.ok(aset.includes('Unduh frame dari server') && aset.includes('Generate frame') && aset.includes('Bagikan / Unduh untuk IG'),
     'tombol utama folder tiga keadaan')
   assert.ok(aset.includes('framedDisplayCountOf'), 'hitungan Ber-frame server+lokal')
   assert.ok(aset.includes('>Usia<') && aset.includes('>Domisili<') && aset.includes('>Instagram<'), 'header folder baris info berlabel')
-  assert.ok(CHANGELOG[0].id.includes('anti-force-close'), 'changelog teratas anti force close v164')
   assert.ok(CHANGELOG.some((e) => e.id.includes('sinkron-arsip-instan')), 'changelog sinkron arsip instan tetap ada')
 })

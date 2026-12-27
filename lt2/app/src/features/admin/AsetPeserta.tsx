@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, ArrowLeft, Check, ChevronRight, ClipboardCopy, Download, Heart, Image as ImageIcon, Loader2, MessageCircle, MoreVertical, Package, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select } from '../../components/ui'
@@ -9,12 +9,15 @@ import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate } from '
 import { renderFramePng } from '../../lib/protoEngine/render'
 import { frameInputFromRow } from '../../lib/protoEngine/generateFrame'
 import { resolveArtwork } from '../../lib/assetStore'
-import { fetchPhotoDataUrl, prefetchPhotos, resolveRegistrationPhotos } from '../../lib/gasPhoto'
+import { fetchPhotoDataUrl, resolveRegistrationPhotos } from '../../lib/gasPhoto'
 import { PhotoImg } from '../../components/PhotoImg'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { GeneratedThumb } from '../../components/GeneratedThumb'
 import { PhotoPreview, type PhotoPreviewItem } from '../../components/PhotoPreview'
-import { FabricDesignEditor } from '../../components/FabricDesignEditor'
+// Editor Craft + Fabric lama hanya dimuat saat Edit benar-benar dibuka
+// (chunk editor tidak ikut parse saat daftar Aset tampil di HP RAM 4 GB).
+import { EditorLoading } from '../../components/EditorLoading'
+const FabricDesignEditor = lazy(() => import('../../components/FabricDesignEditor').then((m) => ({ default: m.FabricDesignEditor })))
 import { buildRowsDetailed, downloadTypeZip, effectiveTemplate, generateType, loadRenderSetup, templateHasMaster, valuesOf } from '../../lib/assetGenerator'
 import { renderPsdPngFromParsedDetailed } from '../../lib/psdEngine'
 import { designForTemplate } from '../../assets/masterPsd'
@@ -26,8 +29,8 @@ import {
 } from '../../lib/participantFolders'
 import { archiveGeneratedDesign, readLocalArchiveMarks, type LocalArchiveMark } from '../../lib/telegramArchive'
 import {
-  enqueueParticipantDesignUploads, GENERATED_PNG_CONCURRENCY, mapWithConcurrency, onGeneratedSyncChanged, participantSyncStatus, photoSyncStatus,
-  prefetchEventFrameThumbs, readGeneratedServerMarks, readGeneratedUploadQueue, resolveCachedFrameThumb, retryGeneratedUploads,
+  enqueueParticipantDesignUploads, GENERATED_PNG_CONCURRENCY, indexGeneratedAssetsByRegistration, mapWithConcurrency, onGeneratedSyncChanged, participantSyncStatus, peekGeneratedAssetsForEvent, photoSyncStatus,
+  prefetchEventFrameThumbs, readGeneratedServerMarks, readGeneratedUploadQueue, resolveCachedFrameThumbObjectUrl, retryGeneratedUploads,
   serverAssetReady, syncParticipantGeneratedAssets,
   type ParticipantPhotoSyncPlan, type ParticipantSyncProgress, type ServerGeneratedAsset,
 } from '../../lib/generatedArchive'
@@ -54,7 +57,7 @@ function ServerFrameThumb({ registrationId, photoId, archiveId, alt, className, 
   const [src, setSrc] = useState<string | undefined>(undefined)
   useEffect(() => {
     let alive = true
-    void resolveCachedFrameThumb(registrationId, photoId, archiveId)
+    void resolveCachedFrameThumbObjectUrl(registrationId, photoId, archiveId)
       .then((url) => { if (alive) setSrc(url) })
       .catch(() => { if (alive) setSrc(undefined) })
     return () => { alive = false }
@@ -136,13 +139,28 @@ export function AsetPeserta() {
   const [syncNonce, setSyncNonce] = useState(0)
   // Prefetch bulk event (daftar Aset dibuka): arsip server semua
   // peserta event + progres unduh folder yang sedang dibuka.
-  const [serverItems, setServerItems] = useState<{ eventId: number; items: ServerGeneratedAsset[] }>({ eventId: 0, items: [] })
+  // Daftar tampil seketika dari store/cache bulk; refresh latar hanya
+  // strip kecil, bukan layar kosong menunggu GAS.
+  const [serverItems, setServerItems] = useState<{ eventId: number; items: ServerGeneratedAsset[] }>(
+    () => ({ eventId, items: peekGeneratedAssetsForEvent(eventId) ?? [] }),
+  )
+  const [serverRefreshing, setServerRefreshing] = useState(false)
   const [syncProgress, setSyncProgress] = useState<ParticipantSyncProgress | null>(null)
   const [queueVersion, setQueueVersion] = useState(0)
-  useEffect(() => onGeneratedSyncChanged(() => {
-    setQueueVersion((v) => v + 1)
-    setArchiveMarks(readLocalArchiveMarks())
-  }), [])
+  useEffect(() => {
+    // Antrean/thumb berubah beruntun: gabung jadi satu render per
+    // 250 ms, jangan render ulang seluruh daftar per thumbnail.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const off = onGeneratedSyncChanged(() => {
+      if (timer !== undefined) return
+      timer = setTimeout(() => {
+        timer = undefined
+        setQueueVersion((v) => v + 1)
+        setArchiveMarks(readLocalArchiveMarks())
+      }, 250)
+    })
+    return () => { off(); if (timer !== undefined) clearTimeout(timer) }
+  }, [])
   // Auto-update: jangan reload di tengah generate/upload berjalan.
   const anyJobGenerating = Object.values(state.autoGenerateJobs ?? {}).some((job) => job?.status === 'generating')
   useEffect(() => {
@@ -168,33 +186,52 @@ export function AsetPeserta() {
   const safePage = Math.min(page, pageCount)
   const pageFolders = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
-  // Prefetch thumbnail semua peserta saat daftar Aset dibuka (bulk
-  // eventId, antrean latar maks 2 di generatedArchive): hitungan
-  // Ber-frame server langsung benar dan folder yang dibuka sesudahnya
-  // langsung menampilkan thumbnail frame dari cache.
+  // Satu bulk listGeneratedAssets per event (cache TTL/dedupe di
+  // generatedArchive) untuk hitungan Ber-frame server. Thumbnail TIDAK
+  // diunduh untuk semua peserta: hanya sampul baris halaman terlihat
+  // (efek di bawah), folder mengunduh thumbnail fotonya sendiri.
   const approvedSignature = approved.map((r) => r.id).join(',')
-  const prefetchTried = useRef<Set<string>>(new Set())
   useEffect(() => {
     if (!eventId || !approved.length) return
-    const key = `${eventId}:${approvedSignature}`
-    if (prefetchTried.current.has(key)) return
-    prefetchTried.current.add(key)
+    let alive = true
+    const cached = peekGeneratedAssetsForEvent(eventId)
+    if (cached) setServerItems({ eventId, items: cached })
+    else setServerRefreshing(true)
     void prefetchEventFrameThumbs(eventId, approved, (items) => {
-      setServerItems({ eventId, items })
-    })
+      if (alive) setServerItems({ eventId, items })
+    }).finally(() => { if (alive) setServerRefreshing(false) })
+    return () => { alive = false }
     // approvedSignature mewakili daftar peserta; approved sendiri
     // berubah identitas tiap hidrasi dan tidak boleh memicu ulang.
+    // Cache TTL membuat kunjungan ulang dalam 60 dtk tanpa request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, approvedSignature])
 
+  // Indeks bulk per peserta sekali per daftar bulk (bukan filter
+  // seluruh bulk per baris per render).
+  const serverItemsByReg = useMemo(
+    () => (serverItems.eventId === eventId
+      ? indexGeneratedAssetsByRegistration(serverItems.items, approved)
+      : new Map<string, ServerGeneratedAsset[]>()),
+    [serverItems, eventId, approved],
+  )
   /** Item arsip server satu peserta (bulk event + sinkron folder). */
-  const serverItemsOf = (reg: Registration): ServerGeneratedAsset[] => {
-    const photoIds = new Set(reg.photos.map((ph) => ph.id))
-    const bulk = serverItems.eventId === eventId
-      ? serverItems.items.filter((item) => item.registrationId === reg.id || photoIds.has(item.photoId))
-      : []
-    return bulk
-  }
+  const serverItemsOf = (reg: Registration): ServerGeneratedAsset[] =>
+    serverItemsByReg.get(reg.id) ?? []
+
+  // Thumbnail sampul hanya untuk baris halaman yang sedang terlihat
+  // (maks PAGE_SIZE, antrean maks 2 di generatedArchive).
+  const pageThumbKey = pageFolders.map((f) => f.registration.id).join(',')
+  useEffect(() => {
+    if (!eventId || openKey || !pageFolders.length) return
+    void prefetchEventFrameThumbs(eventId, approved, undefined, {
+      thumbRegistrationIds: pageFolders.map((f) => f.registration.id),
+    })
+    // pageThumbKey mewakili halaman terlihat; approved/serverItems
+    // tidak boleh memicu unduh ulang (ensureFrameThumbCached dedupe).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, openKey, pageThumbKey, serverItems])
+
   /** Indeks foto (1-based) yang frame-nya ada di server. */
   const serverFramedIndexesOf = (reg: Registration): Set<number> => {
     const indexes = new Set<number>()
@@ -214,6 +251,30 @@ export function AsetPeserta() {
     for (const design of folder.framedDesigns) indexes.add(framedPhotoIndex(design))
     return Math.min(folder.rawCount, indexes.size)
   }
+  const framedCountByKey = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const folder of folders) map.set(folder.key, framedDisplayCountOf(folder))
+    return map
+    // framedDisplayCountOf membaca serverItemsByReg + syncInfo di atas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folders, serverItemsByReg, syncInfo])
+  /** Sampul frame server foto pertama per peserta (baris daftar). */
+  const coverThumbByReg = useMemo(() => {
+    const map = new Map<string, ServerGeneratedAsset>()
+    for (const folder of folders) {
+      const reg = folder.registration
+      if (!reg.photos[0]) continue
+      const cover = serverItemsOf(reg)
+        .filter((item) => item.photoId === reg.photos[0]!.id
+          && ((item.kind || '').toUpperCase() === 'FRAME_THUMB'
+            || (item.artifactKind || '').toUpperCase() === 'FRAME_THUMB')
+          && serverAssetReady(item))
+        .sort((a, b) => Date.parse(b.sentAt || b.createdAt || '') - Date.parse(a.sentAt || a.createdAt || ''))[0]
+      if (cover) map.set(reg.id, cover)
+    }
+    return map
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folders, serverItemsByReg])
 
   // Arsip hasil generate lintas device (2026-12-27): folder dibuka →
   // listGeneratedAssets; frame PNG server per photoId yang belum ada
@@ -235,7 +296,7 @@ export function AsetPeserta() {
     let alive = true
     syncParticipantGeneratedAssets(folder.registration, folder.framedDesigns, saveGeneratedDesign, (progress) => {
       if (alive) setSyncProgress(progress)
-    })
+    }, { forceFreshList: syncNonce > 0 })
       .then((result) => {
         if (!alive) return
         setSyncProgress(null)
@@ -292,9 +353,10 @@ export function AsetPeserta() {
   if (!template) return <Card><p className="text-sm text-slate-500">Template frame peserta belum tersedia.</p></Card>
 
   const enterFolder = (folder: ParticipantFolder) => {
-    // Foto mentah peserta diambil sekaligus (satu batch getPhotos)
-    // sejak folder dibuka — grid Mentah tidak menunggu satu-satu.
-    prefetchPhotos(folder.registration.photos.map((ph) => ph.id))
+    // Foto mentah TIDAK di-prefetch semua saat folder dibuka (sampai
+    // 10 foto penuh berebut GAS dengan thumbnail/PNG frame): grid
+    // memuat lazy per foto terlihat, Bagikan/generate mengambil
+    // saat dibutuhkan (batch getPhotos tetap menggabungkan).
     setOpenKey(folder.key)
     setShareKind('framed')
     setPreview(null)
@@ -1019,7 +1081,7 @@ export function AsetPeserta() {
           confirmLabel="Ya, generate ulang"
           onConfirm={() => { const res = forceRegenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}
         />
-        <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
+        {editingDesign && (<Suspense fallback={<EditorLoading />}><FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} /></Suspense>)}
       </div>
     )
   }
@@ -1032,6 +1094,11 @@ export function AsetPeserta() {
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-bold text-slate-900">Aset Peserta</h2>
             <p className="text-xs text-slate-500">{folders.length} peserta · {notPostedCount} belum posting · frame siap {frameReadyCount}</p>
+            {serverRefreshing && (
+              <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-brand-700">
+                <Loader2 size={12} className="animate-spin" /> Memperbarui status frame dari server…
+              </p>
+            )}
           </div>
           <Select value={eventId} onChange={(e) => { setEventId(Number(e.target.value)); setOpenKey(null); setPage(1) }} className="w-36" aria-label="Pilih event">
             {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
@@ -1104,13 +1171,15 @@ export function AsetPeserta() {
                     <div key={folder.key} className="py-2.5">
                     <button type="button" onClick={() => enterFolder(folder)} aria-label={`Buka folder ${reg.childFullName}`} className="app-press flex min-h-14 w-full items-center gap-3 text-left">
                       {reg.photos[0]
-                        ? <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />
+                        ? (coverThumbByReg.get(reg.id)
+                          ? <ServerFrameThumb registrationId={reg.id} photoId={reg.photos[0].id} archiveId={coverThumbByReg.get(reg.id)!.archiveId} alt={`Sampul frame ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" version={queueVersion} fallback={<PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />} />
+                          : <PhotoImg photoId={reg.photos[0].id} src={reg.photos[0].rawPhotoUrl} alt={`Foto ${reg.childFullName}`} className="h-11 w-11 shrink-0 rounded-xl border border-slate-200 object-cover" />)
                         : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500"><ImageIcon size={17} /></span>}
                       <span className="min-w-0 flex-1">
                         <span className="block break-words text-sm font-bold text-slate-900">{participantLabelOf(reg) || '#000'} · {reg.childFullName}</span>
                         <span className="block text-xs text-slate-500">
                           <span className={folder.posted ? 'font-bold text-emerald-700' : 'font-bold text-amber-700'}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
-                          {` · Mentah ${folder.rawCount} · Ber-frame ${framedDisplayCountOf(folder)}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
+                          {` · Mentah ${folder.rawCount} · Ber-frame ${framedCountByKey.get(folder.key) ?? 0}/${folder.rawCount} · ${categoryLabel(reg.category)}`}
                           {job?.status === 'generating' ? ' · frame dibuat…' : job?.status === 'failed' ? ' · frame gagal, buka untuk coba lagi' : ''}
                         </span>
                       </span>
@@ -1154,7 +1223,7 @@ export function AsetPeserta() {
           </>
         )}
       </Card>
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
+      {editingDesign && (<Suspense fallback={<EditorLoading />}><FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} /></Suspense>)}
     </div>
   )
 }

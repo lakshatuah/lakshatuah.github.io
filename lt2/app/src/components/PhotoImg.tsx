@@ -108,6 +108,7 @@ export function PhotoImg({ photoId, src, alt, className, eager = false, onClick 
   }
   return (
     <img
+      decoding="async"
       ref={ref}
       src={url ?? TRANSPARENT}
       alt={alt}

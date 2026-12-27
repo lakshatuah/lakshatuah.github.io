@@ -191,10 +191,10 @@ function RoleRoutes() {
   useEffect(() => {
     if (gasStatus === 'loading') return
     return scheduleHeavyChunkPrefetch(prefetchContextFromNavigator(role), {
+      // Hanya menu Aset (jalur staf tersering). Template Designer +
+      // mesin generate/editor dimuat saat dibuka, bukan di latar.
       loaders: [
-        () => import('./features/owner/Template'),
         () => import('./features/admin/AsetGabungan'),
-        () => import('./lib/assetGenerator'),
       ],
     })
   }, [role, gasStatus])

@@ -14,12 +14,17 @@ export interface PrefetchContext {
   role: string
   saveData?: boolean
   effectiveType?: string
+  /** navigator.deviceMemory (GB, dibulatkan browser); <=4 = HP kecil. */
+  deviceMemory?: number
 }
 
 export const shouldPrefetchHeavyChunks = (ctx: PrefetchContext): boolean => {
   if (ctx.role !== 'OWNER' && ctx.role !== 'ADMIN') return false
   if (ctx.saveData) return false
   if (ctx.effectiveType === '2g' || ctx.effectiveType === 'slow-2g') return false
+  // HP RAM 4 GB (A17/F9): parse chunk berat di latar berebut CPU/memori
+  // dengan halaman yang sedang dipakai — muat saat benar-benar dibuka.
+  if (ctx.deviceMemory !== undefined && ctx.deviceMemory <= 4) return false
   return true
 }
 
@@ -60,9 +65,13 @@ export const scheduleHeavyChunkPrefetch = (
   let cancelled = false
   const id = requestIdle(() => {
     if (cancelled) return
-    for (const load of deps.loaders) {
-      void load().catch(() => { /* prefetch gagal = abaikan */ })
-    }
+    // Berurutan, bukan paralel: parse chunk tidak menumpuk di CPU lemah.
+    void (async () => {
+      for (const load of deps.loaders) {
+        if (cancelled) return
+        await load().catch(() => { /* prefetch gagal = abaikan */ })
+      }
+    })()
   })
   return () => {
     cancelled = true
@@ -73,11 +82,12 @@ export const scheduleHeavyChunkPrefetch = (
 /** Konteks prefetch dari navigator (hemat data / jenis koneksi). */
 export const prefetchContextFromNavigator = (role: string): PrefetchContext => {
   const nav = (globalThis as unknown as {
-    navigator?: { connection?: { saveData?: boolean; effectiveType?: string } }
+    navigator?: { connection?: { saveData?: boolean; effectiveType?: string }; deviceMemory?: number }
   }).navigator
   return {
     role,
     saveData: nav?.connection?.saveData,
     effectiveType: nav?.connection?.effectiveType,
+    deviceMemory: nav?.deviceMemory,
   }
 }

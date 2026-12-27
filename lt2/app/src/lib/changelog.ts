@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122708
+export const WEBAPP_REVISION = 2026122709
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-aset-lebih-cepat-v166",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Menu Aset dibuka lebih cepat di webapp dan aplikasi 2.8.27",
+    "items": [
+      "Menu Aset & Generate kini menampilkan daftar peserta dari cache lokal lebih dulu, lalu menyegarkan data server di latar dengan strip kecil; thumbnail hanya dimuat untuk baris halaman yang terlihat dan editor tidak lagi dimuat sebelum tombol Edit dipakai.",
+      "Aplikasi Android 2.8.27 memakai cara yang sama: daftar tampil dari cache, thumbnail baris kecil, prefetch hanya halaman terlihat, dan editor Craft tidak dipanaskan hanya karena menu Aset dibuka. Perbaikan crash Generate ulang paksa dan diagnostik tahap tetap dipertahankan.",
+      "Server ikut dipercepat: daftar arsip bisa meminta thumbnail saja, batch foto membaca arsip sekali bukan per foto, dan catatan perubahan tidak dikirim ulang ke aplikasi/webapp yang sudah tahu revisinya. Data peserta, harga, hadiah, kupon, dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-crash-generate-ulang-paksa-v165",
     "date": "2026-12-27",

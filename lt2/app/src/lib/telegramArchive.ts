@@ -132,8 +132,13 @@ export const archiveTelegramFile = (input: ArchiveFileInput): Promise<ArchiveFil
   return result
 }
 
-export const getTelegramArchive = (): Promise<ArchiveOverview> =>
-  gas<ArchiveOverview>('getTelegramArchive', {}, { withSession: true })
+/** Status arsip ringan: skipQueueProcess supaya cek status tidak ikut
+ *  memproses antrean server (proses eksplisit lewat
+ *  processTelegramArchiveQueue). Backend lama mengabaikan param. */
+export const getTelegramArchive = (
+  opts: { skipQueueProcess?: boolean } = {},
+): Promise<ArchiveOverview> =>
+  gas<ArchiveOverview>('getTelegramArchive', { skipQueueProcess: opts.skipQueueProcess ?? true }, { withSession: true })
 
 export const setTelegramArchiveSettings = (
   patch: Partial<ArchiveSettings>,

@@ -29,6 +29,7 @@ import { costItemTotal } from './finance'
 import { isCostQtyBasis } from './costBasis'
 import { gas, getGasSession, isGasEnabled, resizeImageToJpeg, uploadPhotoToGas } from './gas'
 import { parseSpecialOfferDisplayTypes, parseSpecialOfferFrequency } from './specialOffer'
+import { CHANGELOG, WEBAPP_REVISION } from './changelog'
 import { normalizePaymentMethodType } from './paymentMethod'
 import { canonicalEventTitle } from './eventTitle'
 
@@ -1685,6 +1686,50 @@ async function loadGasStateLegacy(
   }, role)
 }
 
+type WebappMeta = NonNullable<AppState['webapp']>
+
+/**
+ * Gabung meta webapp bootstrap dengan changelog lokal yang diketahui —
+ * murni, diuji. Backend baru: changelogSinceRevision sama dengan
+ * revision server → changelog kosong, revision tetap; changelog lokal
+ * TIDAK boleh terhapus karenanya. Backend lama mengabaikan param dan
+ * mengirim changelog penuh → yang masuk menang.
+ */
+export const mergeWebappChangelog = (
+  incoming: WebappMeta | undefined,
+  known: WebappMeta | undefined,
+): WebappMeta | undefined => {
+  if (!incoming) return known
+  const incomingEntries = Array.isArray(incoming.changelog) ? incoming.changelog : []
+  if (incomingEntries.length > 0) return incoming
+  const knownEntries = Array.isArray(known?.changelog) ? known.changelog : []
+  if (!knownEntries.length) return incoming
+  // Kosong = "tidak berubah sejak revision yang kamu kirim" (atau
+  // backend lama tanpa changelog): pertahankan entri lokal, revision
+  // dari server bila ada.
+  return { revision: incoming.revision ?? known?.revision, changelog: knownEntries }
+}
+
+/**
+ * Changelog lokal yang diketahui klien: cache state persisten
+ * (state.webapp dari bootstrap sebelumnya) bila revision-nya lebih
+ * baru dari bundel, selain itu bundel CHANGELOG/WEBAPP_REVISION.
+ */
+export const knownWebappChangelog = (): WebappMeta => {
+  const bundled: WebappMeta = { revision: WEBAPP_REVISION, changelog: CHANGELOG }
+  try {
+    const raw = localStorage.getItem('laksha-tuah-studio-v1')
+    if (!raw) return bundled
+    const parsed = JSON.parse(raw) as { webapp?: WebappMeta; state?: { webapp?: WebappMeta } }
+    const cached = parsed.webapp ?? parsed.state?.webapp
+    if (cached?.revision && cached.revision > WEBAPP_REVISION
+      && Array.isArray(cached.changelog) && cached.changelog.length > 0) {
+      return cached
+    }
+  } catch { /* cache rusak = pakai bundel */ }
+  return bundled
+}
+
 interface GasBootstrapReply {
   bootstrapVersion?: number
   role?: string
@@ -1707,7 +1752,12 @@ async function loadGasStateBootstrap(
   role: 'OWNER' | 'ADMIN' | null | undefined,
   hasSession: boolean,
 ): Promise<GasHydration> {
-  const reply = await gas<GasBootstrapReply>('bootstrap', {}, { withSession: hasSession })
+  const knownWebapp = knownWebappChangelog()
+  const reply = await gas<GasBootstrapReply>(
+    'bootstrap',
+    { changelogSinceRevision: knownWebapp.revision ?? WEBAPP_REVISION },
+    { withSession: hasSession },
+  )
   // Peran pemanggil bisa BASI: signIn memanggil gasRefresh dari closure
   // render sebelum login (currentRole masih PUBLIC → role null) padahal
   // sesi Owner baru terpasang. Menolak bootstrap OWNER karenanya membuat
@@ -1761,7 +1811,8 @@ async function loadGasStateBootstrap(
       winners: reply.winners,
       announcements: reply.announcements,
       announcedWinners: hasSession ? null : (reply.announcedWinners ?? null),
-      staffRegistrations, staffTables, ownerTables, webapp: reply.webapp,
+      staffRegistrations, staffTables, ownerTables,
+      webapp: mergeWebappChangelog(reply.webapp, knownWebapp),
     }, effectiveRole),
     role: effectiveRole ?? 'PUBLIC',
   }
@@ -1877,6 +1928,9 @@ export const applyGasHydration = (current: AppState, hydrated: GasHydration): Ap
   return {
     ...current,
     ...hydrated.patch,
+    // Changelog kosong dari bootstrap (revision sama) tidak menghapus
+    // changelog lokal yang sudah diketahui.
+    webapp: mergeWebappChangelog(hydrated.patch.webapp, current.webapp),
     activeEventId: chosenEventId,
     events,
     // Pengaturan Beranda dari server menang (sama di semua perangkat);

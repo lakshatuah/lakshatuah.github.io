@@ -250,6 +250,9 @@ export function Verifikasi() {
   const [comments, setComments] = useState(0)
   const [query, setQuery] = useState('')
   const [sortNewest, setSortNewest] = useState(false)
+  // Daftar dirender bertahap (20 dulu): 100+ pendaftar × kartu HP +
+  // tabel desktop sekaligus = DOM/decode foto berat di HP RAM 4 GB.
+  const [listLimit, setListLimit] = useState(20)
   const [photoIdx, setPhotoIdx] = useState<number | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -298,6 +301,7 @@ export function Verifikasi() {
       ? new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       : new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()))
   }, [eventRegs, tab, query, sortNewest])
+  const visibleRegs = regs.slice(0, listLimit)
 
   const event = getEvent(state.events, eventId)
   const currentUser = state.currentUser?.id
@@ -510,23 +514,23 @@ export function Verifikasi() {
       <UpgradePanel eventId={eventId} />
       <Card>
         <SectionTitle title="Antrean Verifikasi" subtitle="Periksa foto, bukti transfer, dan klaim kupon sebelum menyetujui" action={
-          <Select value={eventId} onChange={(e) => setEventId(Number(e.target.value))} className="w-48" aria-label="Pilih event verifikasi">
+          <Select value={eventId} onChange={(e) => { setEventId(Number(e.target.value)); setListLimit(20) }} className="w-48" aria-label="Pilih event verifikasi">
             {state.events.map((e) => <option key={e.id} value={e.id}>Event Ke-{e.eventNumber}</option>)}
           </Select>
         } />
         <Tabs
           tabs={STATUS_TABS.map((t) => ({ ...t, count: counts[t.id] ?? 0 }))}
           active={tab}
-          onChange={setTab}
+          onChange={(next) => { setTab(next); setListLimit(20) }}
         />
         <div className="mb-3 flex items-center gap-2">
           <div className="relative flex-1">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <Input className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Cari nama, nomor/FREE, WhatsApp, Instagram, atau domisili…" aria-label="Cari pendaftar" />
+            <Input className="pl-9" value={query} onChange={(e) => { setQuery(e.target.value); setListLimit(20) }} placeholder="Cari nama, nomor/FREE, WhatsApp, Instagram, atau domisili…" aria-label="Cari pendaftar" />
           </div>
           <button
             type="button"
-            onClick={() => setSortNewest((v) => !v)}
+            onClick={() => { setSortNewest((v) => !v); setListLimit(20) }}
             aria-pressed={sortNewest}
             className={`app-press flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${sortNewest ? 'border-brand-300 bg-brand-50 text-brand-700' : 'border-[var(--line)] bg-white text-slate-500 hover:border-brand-200 hover:text-brand-700'}`}
           >
@@ -558,7 +562,7 @@ export function Verifikasi() {
           <>
             {/* HP: kartu ringkas — tidak ada lagi tabel yang meluber ke samping */}
             <div key={`${tab}-${query}-${sortNewest}`} className="space-y-2 lg:hidden">
-              {regs.map((r) => {
+              {visibleRegs.map((r) => {
                 const pkg = event?.packages.find((p) => p.id === r.packageId)
                 const couponCodes = registrationCoupons(r).map((e) => e.code
                   || state.coupons.find((c) => c.id === e.couponId)?.couponCode
@@ -599,7 +603,7 @@ export function Verifikasi() {
                   <tr>{selectMode && <th className="py-2 pr-2"><span className="sr-only">Pilih</span></th>}<th className="py-2">Foto</th><th>Anak</th><th>Kategori</th><th>Paket</th><th>Total</th><th>Kupon</th><th>Masuk</th><th></th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {regs.map((r) => {
+                  {visibleRegs.map((r) => {
                     const pkg = event?.packages.find((p) => p.id === r.packageId)
                     const couponCodes = registrationCoupons(r).map((e) => e.code
                       || state.coupons.find((c) => c.id === e.couponId)?.couponCode
@@ -633,6 +637,13 @@ export function Verifikasi() {
                 </tbody>
               </table>
             </div>
+            {visibleRegs.length < regs.length && (
+              <div className="mt-3 flex justify-center">
+                <Button size="sm" variant="ghost" onClick={() => setListLimit((v) => v + 20)}>
+                  Tampilkan lebih banyak ({visibleRegs.length} dari {regs.length})
+                </Button>
+              </div>
+            )}
           </>
         )}
       </Card>

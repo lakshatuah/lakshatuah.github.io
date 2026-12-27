@@ -14,8 +14,7 @@ import { loadFontRegistry } from '../lib/fonts'
 import { readPsdLayers } from '../lib/psdEngine'
 import {
   acquireCraftWarm, clearCraftWarmLoaded, craftDesignKey, destroyCraftWarm,
-  ensureCraftWarm, isCraftWarmInUse, isCraftWarmReady, markCraftWarmLoaded,
-  postCraftWarm, releaseCraftWarm,
+  markCraftWarmLoaded, releaseCraftWarm,
 } from '../lib/craftWarm'
 import { artworkObjectUrl, getArtworkBlob, getArtworkObjectUrlSync } from '../lib/assetStore'
 import { buildEditRow, registrationOfDesign, resolveEditDefaults } from '../lib/designEdit'
@@ -35,13 +34,10 @@ export interface CraftDesignEditorProps {
   onClose: () => void
   /** Dipanggil setelah simpan berhasil (desain lama terganti). */
   onSaved?: () => void
-  /** Desain teratas halaman Aset: PSD-nya disiapkan + di-parse di latar
-   *  sejak halaman dibuka, jadi ketuk Edit tidak menunggu parse. */
+  /** @deprecated Diabaikan: editor tidak lagi dipanaskan/di-preparse
+   *  sebelum Edit dibuka (HP RAM 4 GB — daftar Aset harus ringan). */
   prefetchDesigns?: GeneratedDesign[]
 }
-
-/** Desain yang sudah di-preparse sesi ini (jangan ulang antar halaman). */
-const preparsedKeys = new Set<string>()
 
 interface CraftPayload {
   psdName: string
@@ -78,7 +74,7 @@ const LOAD_TIMEOUT_MS = 90_000
  * Selama PSD desain lain dimuat, PNG desain tampil seketika sebagai
  * kanvas sementara lalu berganti ke editor hidup tanpa layar kosong.
  */
-export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }: CraftDesignEditorProps) {
+export function CraftDesignEditor({ design, onClose, onSaved }: CraftDesignEditorProps) {
   const { state, saveGeneratedDesign } = useStore()
   const toast = useToast()
   const [phase, setPhase] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading')
@@ -134,54 +130,11 @@ export function CraftDesignEditor({ design, onClose, onSaved, prefetchDesigns }:
     }
   }
 
-  // Komponen ini selalu terpasang di halaman Aset (design null saat
-  // tertutup) — panaskan editor begitu halaman dibuka.
-  useEffect(() => {
-    ensureCraftWarm({ urgent: true })
-  }, [])
-
-  // Siapkan desain teratas di latar (idle, berurutan, maks 3): byte PSD
-  // dibangun/diambil sekali (cache parent + IndexedDB) lalu hasil
-  // parse-nya dipanaskan di editor. Ketuk Edit sesudahnya tinggal
-  // kloning parse (<1 dtk) + PNG desain tampil seketika. Berhenti
-  // begitu pengguna membuka Edit — tidak berebut CPU dengan editor.
-  const prefetchKey = (prefetchDesigns ?? []).slice(0, 3).map((d) => craftDesignKey(d)).join(',')
-  useEffect(() => {
-    if (!prefetchDesigns?.length || design) return
-    let cancelled = false
-    const timer = setTimeout(() => {
-      void (async () => {
-        for (const target of prefetchDesigns.slice(0, 3)) {
-          if (cancelled || latestRef.current.design || isCraftWarmInUse()) return
-          const key = craftDesignKey(target)
-          if (preparsedKeys.has(key)) continue
-          try {
-            const psd = await getDesignPsdBytes(latestRef.current.state, target)
-            if (cancelled || latestRef.current.design || isCraftWarmInUse()) return
-            // Tunggu editor ready (maks ~15 dtk), lalu kirim preparse.
-            for (let i = 0; i < 75 && !isCraftWarmReady() && !cancelled; i++) {
-              await new Promise((r) => setTimeout(r, 200))
-            }
-            if (cancelled || latestRef.current.design || isCraftWarmInUse()) return
-            const copy = psd.bytes.slice(0)
-            const sent = postCraftWarm({
-              type: 'laksha:preparse',
-              requestId: `preparse-${key}`,
-              psdName: `${target.title.replace(/[^a-z0-9]+/gi, '-')}.psd`,
-              psdBytes: copy,
-            }, [copy])
-            if (sent) preparsedKeys.add(key)
-            // Jeda antar desain: grid foto tetap bernapas di HP lemah.
-            await new Promise((r) => setTimeout(r, 250))
-          } catch {
-            // Prefetch hanya optimasi — Edit tetap jalan jalur biasa.
-          }
-        }
-      })()
-    }, 400)
-    return () => { cancelled = true; clearTimeout(timer) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefetchKey])
+  // Editor Craft TIDAK dipanaskan dan PSD TIDAK di-preparse sebelum
+  // Edit dibuka: iframe editor + font + parse 3 PSD teratas dulu
+  // berebut CPU/memori dengan daftar Aset di HP RAM 4 GB. acquire di
+  // bawah membuat iframe saat Edit pertama; sesudah itu iframe yang
+  // sama dipakai ulang (craftWarm) jadi Edit berikutnya tetap cepat.
 
   // Parent menutup dari luar (design → null): sembunyikan editor
   // hangat, jangan hancurkan — Edit berikutnya memakainya lagi.

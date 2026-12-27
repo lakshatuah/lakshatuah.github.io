@@ -106,7 +106,7 @@ export function GeneratedThumb({ pngKey, alt, className, eager = false, onPrevie
             title="Ketuk untuk melihat penuh"
             className={fullWidth ? 'block w-full overflow-hidden transition hover:opacity-90' : 'shrink-0 overflow-hidden rounded-lg border border-slate-200 transition hover:opacity-90'}
           >
-            <img data-testid="generated-thumb" src={url} alt={alt} onError={() => { setUrl(null); setFailed(true) }} className={`${className ?? 'h-16 w-14 object-cover'} block`} />
+            <img decoding="async" data-testid="generated-thumb" src={url} alt={alt} onError={() => { setUrl(null); setFailed(true) }} className={`${className ?? 'h-16 w-14 object-cover'} block`} />
           </button>
           {fullOpen && <Lightbox photos={[{ src: url, alt }]} index={0} onClose={() => setFullOpen(false)} />}
         </>

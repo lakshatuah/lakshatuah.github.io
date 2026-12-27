@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Award, ChevronRight, ClipboardCopy, Download, Folder, Grid3X3, Loader2, MoreVertical, Pencil, Search, Sticker, Trash2 } from 'lucide-react'
 import { useStore } from '../../store/store'
@@ -8,7 +8,8 @@ import { GeneratedResults } from '../../components/GeneratedResults'
 import { GeneratedThumb } from '../../components/GeneratedThumb'
 import { PhotoImg } from '../../components/PhotoImg'
 import { PhotoPreview } from '../../components/PhotoPreview'
-import { FabricDesignEditor } from '../../components/FabricDesignEditor'
+import { EditorLoading } from '../../components/EditorLoading'
+const FabricDesignEditor = lazy(() => import('../../components/FabricDesignEditor').then((m) => ({ default: m.FabricDesignEditor })))
 import { categoryLabel, downloadDataUrl, getEvent, isApprovedStatus } from '../../lib/utils'
 import { downloadZip, GENERIC_FALLBACK_LABEL, isGenericFallbackTemplate, renderGrid20Detailed, renderTemplateDetailed, withDpi } from '../../lib/canvasEngine'
 import { designEngine, designForTemplate } from '../../assets/masterPsd'
@@ -527,7 +528,7 @@ export function AsetPemenang() {
           />
         )
       })()}
-      <FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} prefetchDesigns={generated} />
+      {editingDesign && (<Suspense fallback={<EditorLoading />}><FabricDesignEditor design={editingDesign} onClose={() => setEditingDesign(null)} /></Suspense>)}
     </div>
   )
 }
