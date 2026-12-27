@@ -13,6 +13,7 @@ import {
   offerHasDisplayType, shouldShowSpecialOfferBar, shouldShowSpecialOfferPopup,
 } from '../lib/specialOffer'
 import { SpecialOfferBar, SpecialOfferPopup } from './SpecialOfferCard'
+import ArchiveProgressStrip from './ArchiveProgressStrip'
 import { ensureCraftWarm } from '../lib/craftWarm'
 import { WEBAPP_REVISION } from '../lib/changelog'
 import type { Role } from '../types'
@@ -516,6 +517,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </>
           )}
         </header>
+        {role !== 'PUBLIC' && <ArchiveProgressStrip />}
         {role !== 'PUBLIC' && (gasError || gasStatus === 'error') && (
           <div role="alert" className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium leading-relaxed text-rose-800 lg:mx-7 print:hidden">
             <span className="min-w-0 flex-1"><strong>Gagal sinkron ke server:</strong> {gasError || 'Data terakhir di perangkat mungkin tidak terbaru.'} Perubahan belum tentu tersimpan di server.</span>

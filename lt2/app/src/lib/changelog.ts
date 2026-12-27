@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122703
+export const WEBAPP_REVISION = 2026122704
 export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-27-arsip-strip-progress-v161",
+    "date": "2026-12-27",
+    "scope": "webapp",
+    "version": "Webapp 27 Des 2026",
+    "title": "Antrean arsip jadi strip progress ringkas, tidak menutupi layar",
+    "items": [
+      "Banner arsip aplikasi dan webapp kini strip progress tipis: Mengarsipkan hasil generate, progress bar, Terkirim X/Y, dan satu baris peserta/foto yang sedang jalan. Daftar panjang per kiriman dibuang; rincian hanya kegagalan saat diketuk, dengan Coba lagi dan Hapus berkonfirmasi yang tidak menghapus frame peserta.",
+      "Kiriman arsip lama aplikasi yang menunjuk folder kini diselesaikan ke berkas frame sebenarnya dari indeks lokal peserta+foto lalu terkirim; bila berkasnya sudah tidak ada di HP, pesannya berbahasa manusia dengan tombol Generate ulang, tanpa path teknis. Judul Pengaturan Notifikasi aplikasi muat penuh di HP sempit."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-notifikasi-uji-fix-v160",
     "date": "2026-12-27",

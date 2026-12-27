@@ -335,6 +335,16 @@ export const enqueueParticipantDesignUploads = (
 
 let processing: Promise<void> | null = null
 
+/** Progres batch strip arsip ringkas (done/total + yang sedang jalan). */
+export interface GeneratedArchiveProgress { done: number; total: number; current: string }
+let archiveProgress: GeneratedArchiveProgress | null = null
+export const readGeneratedArchiveProgress = (): GeneratedArchiveProgress | null =>
+  archiveProgress ? { ...archiveProgress } : null
+const setArchiveProgress = (next: GeneratedArchiveProgress | null): void => {
+  archiveProgress = next
+  emitSyncChanged()
+}
+
 /**
  * Jalankan antrean unggah satu-satu di latar belakang. Entri gagal
  * tinggal di antrean persisten dengan sebabnya (status jujur di UI +
@@ -344,16 +354,21 @@ let processing: Promise<void> | null = null
 export const processGeneratedUploadQueue = (): Promise<void> => {
   if (processing) return processing
   processing = (async () => {
+    let done = 0
+    let total = readGeneratedUploadQueue().filter((e) => e.status === 'pending').length
     for (;;) {
       const entry = readGeneratedUploadQueue().find((e) => e.status === 'pending')
-      if (!entry) return
+      if (!entry) { setArchiveProgress(null); return }
+      total = Math.max(total, done + readGeneratedUploadQueue().filter((e) => e.status === 'pending').length)
+      setArchiveProgress({ done, total, current: entry.title })
       const patch = (next: Partial<GeneratedUploadEntry>) => {
         saveQueue(readGeneratedUploadQueue().map((e) => (e.key === entry.key ? { ...e, ...next, updatedAt: new Date().toISOString() } : e)))
       }
       try {
         const blob = await getArtworkBlob(entry.artworkKey)
         if (!blob) {
-          patch({ status: 'failed', attempts: entry.attempts + 1, error: 'File hasil tidak tersimpan di browser ini.' })
+          patch({ status: 'failed', attempts: entry.attempts + 1, error: 'file hasil di perangkat ini sudah tidak ada, generate ulang untuk mengarsipkan.' })
+          done++; setArchiveProgress({ done, total, current: entry.title })
           continue
         }
         let thumbBase64: string | undefined
@@ -382,16 +397,19 @@ export const processGeneratedUploadQueue = (): Promise<void> => {
             at: new Date().toISOString(),
           })
           writeLocalArchiveMark(entry.designId, { status: 'SENT', at: new Date().toISOString(), message: res.message })
+          done++; setArchiveProgress({ done, total, current: entry.title })
         } else {
           patch({ status: 'failed', attempts: entry.attempts + 1, error: res.message || 'Gagal mengunggah ke server.' })
           writeLocalArchiveMark(entry.designId, { status: res.status, at: new Date().toISOString(), message: res.message })
+          done++; setArchiveProgress({ done, total, current: entry.title })
         }
       } catch (e) {
         patch({
           status: 'failed',
           attempts: entry.attempts + 1,
-          error: e instanceof Error ? e.message : 'Gagal mengunggah ke server.',
+          error: humanArchiveError(e instanceof Error ? e.message : ''),
         })
+        done++; setArchiveProgress({ done, total, current: entry.title })
       }
     }
   })().finally(() => { processing = null })
@@ -399,6 +417,25 @@ export const processGeneratedUploadQueue = (): Promise<void> => {
 }
 
 /** Coba lagi entri gagal (satu peserta, atau semua bila tanpa id). */
+/** Sebab gagal bahasa manusia; pesan teknis tidak tampil mentah. */
+export const humanArchiveError = (raw: string): string => {
+  const msg = (raw || '').trim()
+  const low = msg.toLowerCase()
+  if (!msg) return 'server belum bisa dihubungi.'
+  if (low.includes('eisdir') || low.includes('is a directory') || low.includes('no such file') || low.includes('/data/user/')) {
+    return 'file hasil di perangkat ini sudah tidak ada, generate ulang untuk mengarsipkan.'
+  }
+  if (low.includes('exception') || low.includes('failed') || low.includes('error') || low.includes('invalid') || low.includes('unable')) {
+    return 'kiriman belum bisa dikirim. Coba lagi; bila tetap gagal, generate ulang lalu arsipkan.'
+  }
+  return msg
+}
+
+/** Buang satu kiriman gagal dari antrean (frame/server tidak dihapus). */
+export const dismissGeneratedUpload = (key: string): void => {
+  saveQueue(readGeneratedUploadQueue().filter((e) => e.key !== key))
+}
+
 export const retryGeneratedUploads = (registrationId?: string): void => {
   const queue = readGeneratedUploadQueue().map((e) =>
     e.status === 'failed' && (!registrationId || e.registrationId === registrationId)
