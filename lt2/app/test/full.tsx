@@ -54,7 +54,7 @@ import { buildParticipantCaption, getCaptionCatalog, getSopPosters } from '../sr
 import { renderTemplate, renderGrid20, downloadZip, generateTemplateGuide, withDpi, readPngDpi, splitZipParts, renderTemplateDetailed, renderGrid20Detailed, isGenericFallbackTemplate, GENERIC_FALLBACK_LABEL, boxToPx } from '../src/lib/canvasEngine'
 import { saveArtwork, resolveArtwork, saveGeneratedDesignMeta, loadGeneratedDesignMeta, removeGeneratedDesignMeta, cleanupOrphanArtwork, listArtworkKeys, LOCAL_ONLY_GENERATED_LABEL } from '../src/lib/assetStore'
 import { recordAssetEvent, readAssetAuditLog, clearAssetAuditLog } from '../src/lib/assetAudit'
-import { buildFinance, catalogUsage, costItemTotal, effectiveCostItemTotal, prizeCatalogCost } from '../src/lib/finance'
+import { buildFinance, buildKoreksiKeuangan, catalogUsage, costItemTotal, effectiveCostItemTotal, prizeCatalogCost } from '../src/lib/finance'
 import { costNeedsOwnerCheck, costQtySourceLabel, deriveCostQtyBasis, effectiveCostQty } from '../src/lib/costBasis'
 import { katalogGroups, katalogKindOf, katalogPiala, katalogVariantName } from '../src/lib/katalogHadiah'
 import { buildLaporanCsv, buildLaporanData, laporanFileBase } from '../src/lib/laporanKeuangan'
@@ -7436,6 +7436,77 @@ test('keuangan: panel P&L dan buku biaya modal tampil', () => {
   assert.equal(html.includes('Arus Kas (Cash Flow)'), false, 'label Inggris Arus Kas masih tampil')
 })
 
+test('keuangan koreksi: seharusnya/sudah/kurang/lebih satu definisi server', () => {
+  const s = demoState()
+  const ev = s.events.find((e) => e.id === 3)!
+  const pkgA = ev.packages[0]
+  const pkgB = ev.packages[1] ?? ev.packages[0]
+  const mk = (over: Record<string, unknown>) => ({
+    id: 'k', eventId: 3, participantNumber: undefined, childFullName: 'Anak',
+    birthDate: '2024-01-01', ageDisplay: '2 tahun', category: 'BABY', domicile: 'Jakarta',
+    instagramHandle: '@anak', whatsappNumber: '081200000000', packageId: pkgA.id,
+    originalAmount: 30000, discountAmount: 0, finalAmount: 30000,
+    paymentMethod: 'QRIS', intakeSource: 'SELF_SERVICE', status: 'REGISTERED',
+    photos: [], createdAt: '2026-12-28T00:00:00.000Z', ...over,
+  })
+  const state = {
+    ...s,
+    registrations: [
+      mk({ id: 'k1', status: 'REGISTERED', participantNumber: 2, childFullName: '  Kurang   Besar ', category: 'KIDS', packageId: pkgB.id, finalAmount: 50000, paidAmount: 15000, paymentStatus: 'UNPAID' }),
+      mk({ id: 'k2', status: 'PENDING_VERIFY', childFullName: 'Kurang Kecil', finalAmount: 30000, paidAmount: 10000, paymentStatus: 'UNPAID' }),
+      mk({ id: 'k3', status: 'PUBLISHED', participantNumber: 1, childFullName: 'Lebih Besar', finalAmount: 20000, paidAmount: 35000, paymentStatus: 'PAID' }),
+      mk({ id: 'k4', status: 'JUDGED', participantNumber: 3, childFullName: 'Lebih Kecil', category: 'OPEN', finalAmount: 30000, paidAmount: 32000, paymentStatus: 'PAID' }),
+      mk({ id: 'k5', status: 'FULFILLED', childFullName: 'Golden Pas', entryType: 'GOLDEN', finalAmount: 30000, paidAmount: 0, paymentStatus: 'FREE' }),
+      mk({ id: 'k6', status: 'REGISTERED', childFullName: 'Golden Lebih', entryType: 'GOLDEN', finalAmount: 0, paidAmount: 5000, paymentStatus: 'FREE' }),
+      mk({ id: 'k7', status: 'REGISTERED', participantNumber: 4, childFullName: 'Lunas Pas', finalAmount: 30000, paidAmount: undefined, paymentStatus: 'PAID' }),
+      mk({ id: 'k8', status: 'REJECTED', childFullName: 'Ditolak', finalAmount: 50000, paidAmount: 0, paymentStatus: 'UNPAID' }),
+      mk({ id: 'k9', eventId: 2, status: 'REGISTERED', childFullName: 'Event Lain', finalAmount: 50000, paidAmount: 0, paymentStatus: 'UNPAID' }),
+    ] as never[],
+  }
+  const kor = buildKoreksiKeuangan(state as never, 3)
+  assert.equal(kor.seharusnyaTerkumpul, 160000, 'seharusnya terkumpul, Golden Rp0')
+  assert.equal(kor.sudahTerkumpul, 127000)
+  assert.equal(kor.sisaKurangBayar, 55000)
+  assert.equal(kor.lebihBayar, 22000)
+  assert.equal(kor.jumlahPesertaDihitung, 7, 'ditolak + event lain tidak dihitung, menunggu verifikasi dihitung')
+  assert.equal(kor.seharusnyaTerkumpul - kor.sudahTerkumpul, kor.sisaKurangBayar - kor.lebihBayar)
+  assert.deepEqual(kor.daftarKurangBayar.map((x) => [x.registrationId, x.selisih]), [['k1', 35000], ['k2', 20000]], 'kurang urut terbesar')
+  assert.deepEqual(kor.daftarLebihBayar.map((x) => [x.registrationId, x.selisih]), [['k3', -15000], ['k6', -5000], ['k4', -2000]], 'lebih terpisah urut terbesar')
+  assert.equal(kor.daftarKurangBayar[0].nama, 'Kurang Besar', 'nama bersih')
+  assert.equal(kor.daftarKurangBayar[0].nomorLabel, '#002')
+  assert.equal(kor.daftarKurangBayar[1].nomorLabel, 'Belum bernomor')
+  assert.equal(kor.daftarLebihBayar[1].nomorLabel, 'FREE')
+  assert.equal(kor.daftarLebihBayar[1].hargaAkhir, 0, 'Golden harga akhir Rp0')
+  assert.ok(kor.aturan.includes('Menunggu verifikasi') && kor.catatan.includes('bukan kredit') && kor.catatan.includes('bukan janji refund'))
+  // buildFinance memakai angka yang sama persis (tidak dobel ke laba).
+  const f = buildFinance(state as never, 3)
+  assert.equal(f.collectedAmount, kor.sudahTerkumpul)
+  assert.equal(f.unpaidAmount, kor.sisaKurangBayar)
+  assert.equal(f.overpaidAmount, kor.lebihBayar)
+  assert.deepEqual(f.koreksi.ringkasan, kor.ringkasan)
+  assert.equal(f.business.breakEven[0].label, 'Campuran paket saat ini', 'campuran paket, bukan bauran')
+  // Tampilan tab Koreksi Bayar.
+  const html = renderOwner(Keuangan, '/owner/keuangan')
+  for (const marker of ['Koreksi Bayar — Kurang &amp; Lebih', 'Seharusnya Terkumpul', 'Sudah Terkumpul', 'Sisa Kurang Bayar', 'Lebih Bayar', 'bukan kredit', 'Kurang Bayar — terbesar dulu', 'Lebih Bayar — terpisah', 'Cari nama, nomor, atau paket']) {
+    assert.ok(html.includes(marker), `marker koreksi "${marker}" tidak ada di Keuangan`)
+  }
+  assert.equal(/bauran/i.test(html), false, 'kata bauran tidak tampil di Keuangan')
+  // Ekspor: kolom koreksi di CSV + Excel Transaksi/Ringkasan.
+  const csv = buildLaporanCsv(state as never, 3)
+  assert.ok(csv.includes('KOREKSI BAYAR (EDIT DATA)') && csv.includes('Harga Akhir (Rp)') && csv.includes('Sudah Dibayar (Rp)') && csv.includes('Status Bayar'))
+  const wb = buildLaporanWorkbook(ExcelJS, buildLaporanData(state as never, 3))
+  const trx = wb.getWorksheet('Transaksi')!
+  assert.equal(trx.getRow(4).getCell(11).value, 'Harga Akhir (Rp)')
+  assert.equal(trx.getRow(4).getCell(12).value, 'Sudah Dibayar (Rp)')
+  assert.equal(String(trx.getRow(4).getCell(13).value).includes('Selisih'), true)
+  const ringkasan = wb.getWorksheet('Ringkasan')!
+  let seharusnya: number | undefined
+  ringkasan.eachRow((row) => {
+    if (String(row.getCell(1).value) === 'Seharusnya Terkumpul') seharusnya = row.getCell(2).value as number
+  })
+  assert.equal(seharusnya, 160000, 'Excel ringkasan koreksi sama dengan webapp')
+})
+
 test('katalog hadiah: buku modal datar per jenis, bukan basis jumlah', () => {
   // Keputusan Owner 2026-12-14 21:37: katalog seluruh hadiah + harga
   // modal; kelompok hanya jenis hadiah.
@@ -7658,7 +7729,7 @@ test('laporan: Excel rumus hidup — formula + nilai cache = buildFinance (100 p
   assert.deepEqual(cell('KPI & Impas', 'B10'), { formula: 'IF(B8=0,0,ROUND(B5/B8,0))', result: b.arpu })
   assert.deepEqual(cell('KPI & Impas', 'B14'), { formula: 'B12-B13', result: b.cashBalance })
   // Titik impas bauran: ROUNDUP(biaya tetap/kontribusi), pendapatan = peserta × harga rata-rata.
-  const bepRow = findRow('KPI & Impas', 'Bauran paket saat ini')
+  const bepRow = findRow('KPI & Impas', 'Campuran paket saat ini')
   assert.ok(cell('KPI & Impas', `B${bepRow}`).formula.includes('ROUNDUP($B$16/D'), 'peserta impas ROUNDUP')
   assert.equal(cell('KPI & Impas', `B${bepRow}`).result, b.breakEven[0].participants)
   assert.equal(cell('KPI & Impas', `C${bepRow}`).result, b.breakEven[0].revenueAtBreakEven)
@@ -9012,7 +9083,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v175'), 'CACHE sw.js belum naik ke v175')
+  assert.ok(sw.includes('laksha-tuah-v176'), 'CACHE sw.js belum naik ke v176')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9031,7 +9102,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v175')
+  assert.equal(APP_VERSION, 'v176')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11537,7 +11608,7 @@ test('deep-link: tab awal dari URL valid saja, sisanya bawaan', async () => {
     || html.includes(`aria-label="Tab ${label}"`) && /aria-selected="true"/.test(html.slice(Math.max(0, html.indexOf(`aria-label="Tab ${label}"`) - 200), html.indexOf(`aria-label="Tab ${label}"`) + 200))
   assert.ok(tabAktif(renderOwner(Keuangan, '/owner/keuangan?tab=biaya&dari=wizard&langkah=biaya'), 'Biaya'), 'Keuangan ?tab=biaya -> tab Biaya aktif')
   assert.ok(tabAktif(renderOwner(Keuangan, '/owner/keuangan?tab=kpi'), 'KPI'), 'Keuangan ?tab=kpi -> tab KPI aktif')
-  assert.ok(tabAktif(renderOwner(Keuangan, '/owner/keuangan'), 'KPI'), 'Keuangan tanpa parameter -> KPI bawaan')
+  assert.ok(tabAktif(renderOwner(Keuangan, '/owner/keuangan'), 'Koreksi'), 'Keuangan tanpa parameter -> Koreksi Bayar bawaan')
   assert.ok(tabAktif(renderOwner(Akun, '/owner/akun?tab=keamanan'), 'Keamanan'), 'Akun ?tab=keamanan -> tab Keamanan aktif')
   assert.ok(tabAktif(renderOwner(Konten, '/owner/konten?tab=faq'), 'FAQ'), 'Konten ?tab=faq -> tab FAQ aktif')
   assert.ok(tabAktif(renderOwner(Paket, '/owner/paket?tab=promo'), 'Promo'), 'Paket ?tab=promo -> tab Promo aktif')
@@ -11789,7 +11860,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v175'), 'CACHE sw.js belum naik ke v175')
+  assert.ok(sw.includes('laksha-tuah-v176'), 'CACHE sw.js belum naik ke v176')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -12781,7 +12852,7 @@ test('tab lengket halaman lain: Konten/Akun/Keuangan/Paket/Pengiriman + keadaan 
   const pages: [string, any, string[]][] = [
     ['/owner/konten', Konten, ['Beranda', 'Carousel', 'FAQ', 'Testimoni']],
     ['/owner/akun', Akun, ['Staf', 'Keamanan', 'Audit']],
-    ['/owner/keuangan', Keuangan, ['KPI', 'Laba Rugi', 'Impas', 'Arus Kas', 'Biaya', 'Transaksi']],
+    ['/owner/keuangan', Keuangan, ['Koreksi', 'KPI', 'Laba Rugi', 'Impas', 'Arus Kas', 'Biaya', 'Riwayat']],
     ['/owner/paket', Paket, ['Paket', 'Promo']],
     ['/admin/pengiriman', Pengiriman, ['Pemenang', 'Label']],
   ]
@@ -13523,7 +13594,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.equal(renderEventText('Nomor : {nomor}\nDomisili : {domisili}\nTema: {tema}', { nomor: '#001', tema: 'Candid' }), 'Nomor : #001\nTema: Candid')
   assert.equal(renderEventText('Kode Anda: {kode}. Masukkan ya, {nama} dan {ig}.', {}), 'Kode Anda. Masukkan ya.')
   assert.equal(renderEventText('Halo {event} tema {tema} ya:\n\nNama:\nIG:', { event: 'Event Ke-5', tema: 'Candid' }), 'Halo Event Ke-5 tema Candid ya:\n\nNama:\nIG:')
-  assert.equal(WEBAPP_REVISION, 2026122808)
+  assert.equal(WEBAPP_REVISION, 2026122809)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
@@ -13959,8 +14030,8 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v175'))
-  assert.equal(WEBAPP_REVISION, 2026122808)
+  assert.ok(sw.includes('laksha-tuah-v176'))
+  assert.equal(WEBAPP_REVISION, 2026122809)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
@@ -14053,8 +14124,8 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v175'))
-  assert.equal(WEBAPP_REVISION, 2026122808)
+  assert.ok(sw.includes('laksha-tuah-v176'))
+  assert.equal(WEBAPP_REVISION, 2026122809)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })
 
@@ -14219,7 +14290,8 @@ test('edit peserta: pemetaan editVersion/frame/isWinner + antrean offline idempo
     assert.ok(form.includes(label), `form koreksi memuat ${label}`)
   }
   assert.ok(form.includes('previewOnly: true'), 'pratinjau memakai previewOnly server')
-  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-edit-peserta-menyeluruh-v175', 'changelog v175 teratas')
+  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-keuangan-koreksi-v176', 'changelog v176 teratas')
+  assert.ok(CHANGELOG[1].id === 'webapp-2026-12-28-edit-peserta-menyeluruh-v175', 'changelog v175 kedua')
   // Helper koreksi: voucher aktif saja + dibayar awal cermin server.
   assert.deepEqual(ep.activeCouponCodesOf({ coupons: [
     { code: 'AKTIF', discountAmount: 5000, status: 'REDEEMED' },
@@ -14243,15 +14315,15 @@ test('edit peserta: pemetaan editVersion/frame/isWinner + antrean offline idempo
   assert.equal(mappedKoreksi.categoryOverride, 'BABY')
   assert.deepEqual(mappedKoreksi.proofPhotos?.map((x) => x.id), ['pho-bukti'])
   assert.deepEqual(mappedKoreksi.couponCodes, ['AKTIF'], 'couponCodes hanya aktif')
-  assert.ok(CHANGELOG[4].id === 'webapp-2026-12-28-galeri-peserta-rapi-v171', 'changelog v171 tetap ada')
-  assert.ok(CHANGELOG[4].title === 'Galeri Peserta lebih rapi', 'changelog galeri rapi')
-  assert.ok(CHANGELOG[4].items.join(' ').includes('frame sedang disiapkan'), 'changelog placeholder frame')
-  assert.ok(CHANGELOG[6].items.join(' ').includes('Keluar dari akun?'), 'changelog konfirmasi keluar tetap ada')
+  assert.ok(CHANGELOG[5].id === 'webapp-2026-12-28-galeri-peserta-rapi-v171', 'changelog v171 tetap ada')
+  assert.ok(CHANGELOG[5].title === 'Galeri Peserta lebih rapi', 'changelog galeri rapi')
+  assert.ok(CHANGELOG[5].items.join(' ').includes('frame sedang disiapkan'), 'changelog placeholder frame')
+  assert.ok(CHANGELOG[7].items.join(' ').includes('Keluar dari akun?'), 'changelog konfirmasi keluar tetap ada')
   const layout = readSrc('src/components/Layout.tsx')
   assert.ok(layout.includes('keepMenuOpenRef.current = true'), 'switch ruang tidak menutup sheet')
   assert.ok(layout.includes('Keluar dari akun?') && layout.includes('setLogoutConfirm(true)'), 'keluar wajib konfirmasi')
   assert.ok(!layout.includes('> Keluar\n          </button>'), 'tidak ada tombol Keluar besar di footer')
-  assert.equal(WEBAPP_REVISION, 2026122808)
+  assert.equal(WEBAPP_REVISION, 2026122809)
 })
 
 test('tombol/header/menu rapi v172: CTA sama besar, badge di dalam, kontak utuh', () => {
@@ -14264,6 +14336,6 @@ test('tombol/header/menu rapi v172: CTA sama besar, badge di dalam, kontak utuh'
   assert.ok(layout.includes('absolute right-1 top-1'), 'badge RoleSwitch di dalam tombol')
   assert.ok(layout.includes('grid grid-cols-1 gap-1.5 px-1') && layout.includes('w-full whitespace-nowrap px-3 py-2.5'), 'kontak Menu Publik bertumpuk penuh utuh')
   assert.ok(!layout.includes('truncate whitespace-nowrap font-display'), 'judul header staff tidak terpotong kasar')
-  assert.ok(CHANGELOG[1].id === 'webapp-2026-12-28-pusat-teks-ringkas-v174', 'changelog v174 kedua')
-  assert.equal(WEBAPP_REVISION, 2026122808)
+  assert.ok(CHANGELOG[2].id === 'webapp-2026-12-28-pusat-teks-ringkas-v174', 'changelog v174 ketiga')
+  assert.equal(WEBAPP_REVISION, 2026122809)
 })

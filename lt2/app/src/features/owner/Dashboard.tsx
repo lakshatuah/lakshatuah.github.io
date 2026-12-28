@@ -169,7 +169,7 @@ export function Dashboard() {
             <StatCard label="Total Pendaftar" value={totalRegs} sub="Semua event" icon={<Users size={20} />} />
           )}
           {sliceReady ? (
-            <StatCard label="Omzet Disetujui" value={rupiah(omzet)} sub="Kumulatif" icon={<ChartNoAxesCombined size={20} />} />
+            <StatCard label="Omzet Disetujui" value={rupiah(omzet)} sub="Tagihan terverifikasi, bukan kas masuk" icon={<ChartNoAxesCombined size={20} />} />
           ) : (
             <StatCardSkeleton label="Omzet Disetujui" sub={skeletonSub} />
           )}

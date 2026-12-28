@@ -79,7 +79,6 @@ export function LaporanKeuangan() {
 
   const trxOriginal = data.transactions.reduce((s, t) => s + t.original, 0)
   const trxDiscount = data.transactions.reduce((s, t) => s + t.discount, 0)
-  const trxTotal = data.transactions.reduce((s, t) => s + t.total, 0)
 
   const b = f.business
   const kpiRows: { label: string; value: string }[] = [
@@ -89,7 +88,7 @@ export function LaporanKeuangan() {
     { label: 'Pendapatan Bersih', value: rupiah(b.netRevenue) },
     { label: 'Peserta Berbayar / Pendapatan Rata-rata per Peserta', value: `${b.paidParticipants} peserta · ${rupiah(b.arpu)} per peserta` },
     { label: 'Konversi Verifikasi', value: pct(b.verificationConversionPct) },
-    { label: 'Titik Impas (bauran sekarang)', value: b.breakEven[0].participants === null ? '—' : `${b.breakEven[0].participants} peserta` },
+    { label: 'Titik Impas (campuran paket sekarang)', value: b.breakEven[0].participants === null ? '—' : `${b.breakEven[0].participants} peserta` },
     { label: 'Saldo Kas Berjalan', value: signed(b.cashBalance) },
     { label: 'Kewajiban Hadiah Tunai Belum Dibayar', value: rupiah(b.cashPrizePayable) },
   ]
@@ -358,7 +357,7 @@ export function LaporanKeuangan() {
           ) : (
             <table className="report-table mt-3 w-full text-left text-sm">
               <thead className="border-b-2 border-brand-700 text-[11px] font-semibold text-slate-500">
-                <tr><th className="py-2">Nama Anak</th><th className="py-2">Paket</th><th className="py-2">Metode</th><th className="py-2">Tanggal</th><th className="py-2 text-right">Harga</th><th className="py-2 text-right">Diskon</th><th className="py-2 text-right">Total</th></tr>
+                <tr><th className="py-2">Nama Anak</th><th className="py-2">Paket</th><th className="py-2">Metode</th><th className="py-2">Tanggal</th><th className="py-2 text-right">Harga</th><th className="py-2 text-right">Diskon</th><th className="py-2 text-right">Harga Akhir</th><th className="py-2 text-right">Sudah Dibayar</th><th className="py-2 text-right">Selisih</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.transactions.map((t) => (
@@ -366,7 +365,7 @@ export function LaporanKeuangan() {
                     <td className="py-2.5">
                       <span className="font-medium text-slate-800">{t.name}</span>
                       <span className="block text-[11px] text-slate-400">
-                        {t.participantNumber ? `#${String(t.participantNumber).padStart(3, '0')} · ` : ''}{t.category} · {t.eventLabel}
+                        {t.nomorLabel} · {t.category} · {t.eventLabel} · {t.statusBayarLabel}
                       </span>
                     </td>
                     <td className="py-2.5">{t.packageName}</td>
@@ -374,7 +373,9 @@ export function LaporanKeuangan() {
                     <td className="py-2.5">{formatDate(`${t.date}T00:00:00.000Z`)}</td>
                     <td className="py-2.5 text-right">{rupiah(t.original)}</td>
                     <td className="py-2.5 text-right text-rose-500">-{rupiah(t.discount)}</td>
-                    <td className="py-2.5 text-right font-semibold text-slate-900">{rupiah(t.total)}</td>
+                    <td className="py-2.5 text-right font-semibold text-slate-900">{rupiah(t.hargaAkhir)}</td>
+                    <td className="py-2.5 text-right">{rupiah(t.dibayar)}</td>
+                    <td className={`py-2.5 text-right font-semibold ${t.selisih > 0 ? 'text-rose-600' : t.selisih < 0 ? 'text-amber-700' : 'text-slate-500'}`}>{t.selisih === 0 ? 'Lunas pas' : t.selisih > 0 ? `Kurang ${rupiah(t.selisih)}` : `Lebih ${rupiah(-t.selisih)}`}</td>
                   </tr>
                 ))}
               </tbody>
@@ -383,7 +384,9 @@ export function LaporanKeuangan() {
                   <td className="py-2.5" colSpan={4}>Total {data.transactions.length} transaksi</td>
                   <td className="py-2.5 text-right">{rupiah(trxOriginal)}</td>
                   <td className="py-2.5 text-right text-rose-500">-{rupiah(trxDiscount)}</td>
-                  <td className="py-2.5 text-right">{rupiah(trxTotal)}</td>
+                  <td className="py-2.5 text-right">{rupiah(data.transactions.reduce((sum, t) => sum + t.hargaAkhir, 0))}</td>
+                  <td className="py-2.5 text-right">{rupiah(data.transactions.reduce((sum, t) => sum + t.dibayar, 0))}</td>
+                  <td className="py-2.5 text-right">{rupiah(data.transactions.reduce((sum, t) => sum + t.selisih, 0))}</td>
                 </tr>
               </tfoot>
             </table>

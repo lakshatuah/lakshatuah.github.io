@@ -1,7 +1,8 @@
 import type { AppState, CostItem, EventCoupon, EventPackage, Prize, Registration } from '../types'
 import { deriveCostQtyBasis, effectiveCostQty, effectiveCostRowTotal, type CostQtyContext } from './costBasis'
 import { registrationCoupons } from './utils'
-import { enabledCategoriesOf, isApprovedStatus, prizeCashBreakdown, prizeDisplayTitle, prizeSlotCount } from './utils'
+import { enabledCategoriesOf, isApprovedStatus, prizeCashBreakdown, prizeDisplayTitle, prizeSlotCount, registrationStatusLabel } from './utils'
+import { isGolden, participantLabelOf, paymentStatusLabel } from './limaFitur'
 import { katalogVariantName } from './katalogHadiah'
 
 export const isAntiZonk = (pkg?: EventPackage) => !!pkg?.includesTrophy
@@ -361,7 +362,7 @@ export interface BusinessFinance {
   packageMargins: PackageMarginRow[]
   fixedCosts: number
   breakEven: BreakEvenScenario[]
-  /** Skenario bauran sekarang: peserta tambahan menuju impas + progres. */
+  /** Skenario campuran paket sekarang: peserta tambahan menuju impas + progres. */
   breakEvenRemaining: number | null
   breakEvenProgressPct: number
   cashflowDaily: { date: string; inflow: number; count: number; cumulative: number }[]
@@ -422,6 +423,9 @@ export interface FinanceSummary {
   /** Lebih bayar = Σ selisih negatif mutlak. */
   overpaidAmount: number
   overpaidCount: number
+  /** Keuangan koreksi Edit Data (cermin buildKoreksiKeuangan_ server):
+   *  seharusnya/sudah terkumpul + daftar kurang/lebih per peserta. */
+  koreksi: KoreksiKeuangan
   /** Jumlah cashPrize pemenang — PER BARIS Winner (OM-23). */
   prizes: number
   /** Alias prizes (nama server: cashPrizes). */
@@ -512,19 +516,164 @@ export const paymentMethodLabelOf = (state: AppState, r: Registration): string =
   return 'Tidak tercatat'
 }
 
+/** Harga akhir peserta sesudah paket/promo/voucher/Golden (cermin
+ *  hargaAkhirOf_ server): field koreksi Edit Data finalAmount;
+ *  Golden FREE selalu Rp0. */
+export const hargaAkhirOfRegistration = (r: Registration): number =>
+  isGolden(r) ? 0 : Math.max(0, Math.floor(r.finalAmount || 0))
+
 /** Uang benar-benar dibayar satu peserta (cermin paidAmountOf_ server):
- *  kolom paidAmount bila ada; baris lama PAID/PENDING = total penuh,
- *  UNPAID/FREE/Golden = Rp0. */
+ *  kolom paidAmount bila ada; baris lama PAID/PENDING = harga akhir
+ *  penuh, UNPAID/FREE/Golden = Rp0. */
 export const paidAmountOfRegistration = (r: Registration): number => {
   if (r.paidAmount !== undefined && Number.isFinite(r.paidAmount)) {
     return Math.max(0, Math.floor(r.paidAmount))
   }
   return r.paymentStatus === 'PAID' || r.paymentStatus === 'PENDING'
-    ? Math.max(0, r.finalAmount) : 0
+    ? hargaAkhirOfRegistration(r) : 0
 }
 
+/** Selisih bayar: positif kurang bayar, negatif lebih bayar — persis
+ *  balance pratinjau koreksi Edit Data. */
 export const balanceAmountOfRegistration = (r: Registration): number =>
-  r.finalAmount - paidAmountOfRegistration(r)
+  hargaAkhirOfRegistration(r) - paidAmountOfRegistration(r)
+
+// --- Keuangan koreksi Edit Data (2026-12-28) -------------------------
+// Cermin persis buildKoreksiKeuangan_ di Code.gs (kontrak webapp+APK):
+// status dihitung menunggu verifikasi/terdaftar/sudah diposting/
+// dinilai/selesai; ditolak & terhapus tidak dihitung. Catatan selisih
+// ini TIDAK masuk omzet/laba (tidak dobel).
+
+export const KOREKSI_STATUS_DIHITUNG = [
+  'PENDING_VERIFY', 'REGISTERED', 'PUBLISHED', 'JUDGED', 'FULFILLED',
+] as const
+
+export const KOREKSI_ATURAN =
+  'Dihitung: peserta menunggu verifikasi, terdaftar, sudah diposting, ' +
+  'dinilai, dan selesai pada event ini. Peserta ditolak atau sudah ' +
+  'dihapus tidak dihitung. Harga akhir adalah harga sesudah paket, ' +
+  'promo, voucher, dan Golden (Golden FREE = Rp0); dibayar adalah ' +
+  'jumlah sudah dibayar hasil koreksi Edit Data. Menunggu verifikasi ' +
+  'tetap dihitung karena uangnya bisa sudah masuk.'
+
+export const KOREKSI_CATATAN =
+  'Selisih kurang/lebih bayar hanya catatan koreksi dari Edit Data — ' +
+  'bukan kredit, bukan janji refund, dan tidak menambah omzet atau laba.'
+
+export interface KoreksiKeuanganItem {
+  registrationId: string
+  eventId: number
+  nama: string
+  nomorLabel: string
+  kategori: string
+  kategoriKode: string
+  paketNama: string
+  hargaAkhir: number
+  dibayar: number
+  /** hargaAkhir − dibayar: positif kurang, negatif lebih. */
+  selisih: number
+  statusBayar: string
+  statusBayarLabel: string
+  statusPeserta: string
+  statusPesertaLabel: string
+}
+
+export interface KoreksiKeuangan {
+  eventId: number
+  ringkasan: {
+    seharusnyaTerkumpul: number
+    sudahTerkumpul: number
+    sisaKurangBayar: number
+    lebihBayar: number
+    jumlahPesertaDihitung: number
+    jumlahKurangBayar: number
+    jumlahLebihBayar: number
+  }
+  seharusnyaTerkumpul: number
+  sudahTerkumpul: number
+  sisaKurangBayar: number
+  /** Total rupiah lebih bayar; daftarnya di daftarLebihBayar. */
+  lebihBayar: number
+  jumlahPesertaDihitung: number
+  jumlahKurangBayar: number
+  jumlahLebihBayar: number
+  aturan: string
+  catatan: string
+  daftarKurangBayar: KoreksiKeuanganItem[]
+  daftarLebihBayar: KoreksiKeuanganItem[]
+  /** Alias daftarKurangBayar. */
+  kurangBayar: KoreksiKeuanganItem[]
+}
+
+const kategoriLabelKoreksi = (kategori: string): string =>
+  kategori === 'BABY' ? 'Baby' : kategori === 'KIDS' ? 'Kids'
+    : kategori === 'OPEN' ? 'Open' : kategori
+
+/** Ringkasan + daftar koreksi bayar satu event (eventId 0 = semua
+ *  event, hanya untuk tampilan webapp; kontrak server per event). */
+export const buildKoreksiKeuangan = (state: AppState, eventId = 0): KoreksiKeuangan => {
+  let seharusnya = 0
+  let sudah = 0
+  let sisaKurang = 0
+  let lebih = 0
+  let dihitung = 0
+  const daftarKurang: KoreksiKeuanganItem[] = []
+  const daftarLebih: KoreksiKeuanganItem[] = []
+  for (const r of state.registrations) {
+    if (eventId && r.eventId !== eventId) continue
+    if (!(KOREKSI_STATUS_DIHITUNG as readonly string[]).includes(r.status)) continue
+    dihitung += 1
+    const hargaAkhir = hargaAkhirOfRegistration(r)
+    const dibayar = paidAmountOfRegistration(r)
+    const selisih = hargaAkhir - dibayar
+    seharusnya += hargaAkhir
+    sudah += dibayar
+    if (selisih > 0) sisaKurang += selisih
+    if (selisih < 0) lebih += -selisih
+    if (selisih === 0) continue
+    const item: KoreksiKeuanganItem = {
+      registrationId: String(r.id),
+      eventId: r.eventId,
+      nama: String(r.childFullName || '').replace(/\s+/g, ' ').trim(),
+      nomorLabel: participantLabelOf(r) || 'Belum bernomor',
+      kategori: kategoriLabelKoreksi(String(r.category || '')),
+      kategoriKode: String(r.category || ''),
+      paketNama: packageOf(state, r)?.packageName ?? 'Paket tidak tercatat',
+      hargaAkhir,
+      dibayar,
+      selisih,
+      statusBayar: r.paymentStatus ?? (isGolden(r) ? 'FREE' : 'PAID'),
+      statusBayarLabel: paymentStatusLabel(r),
+      statusPeserta: r.status,
+      statusPesertaLabel: registrationStatusLabel(r.status),
+    }
+    if (selisih > 0) daftarKurang.push(item)
+    else daftarLebih.push(item)
+  }
+  const urutTerbesar = (a: KoreksiKeuanganItem, b: KoreksiKeuanganItem) =>
+    Math.abs(b.selisih) - Math.abs(a.selisih) || a.nama.localeCompare(b.nama)
+  daftarKurang.sort(urutTerbesar)
+  daftarLebih.sort(urutTerbesar)
+  const ringkasan = {
+    seharusnyaTerkumpul: seharusnya,
+    sudahTerkumpul: sudah,
+    sisaKurangBayar: sisaKurang,
+    lebihBayar: lebih,
+    jumlahPesertaDihitung: dihitung,
+    jumlahKurangBayar: daftarKurang.length,
+    jumlahLebihBayar: daftarLebih.length,
+  }
+  return {
+    eventId,
+    ringkasan,
+    ...ringkasan,
+    aturan: KOREKSI_ATURAN,
+    catatan: KOREKSI_CATATAN,
+    daftarKurangBayar: daftarKurang,
+    daftarLebihBayar: daftarLebih,
+    kurangBayar: daftarKurang,
+  }
+}
 
 /**
  * Laba/rugi per event — SATU-SATUNYA sumber perhitungan keuangan (dipakai
@@ -586,7 +735,7 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
   const promoDiscount = counted.reduce((s, r) => s + Math.max(r.promoDiscountAmount ?? 0, r.packagePromoDiscountAmount ?? 0), 0)
   // Kas koreksi bayar sebagian: terkumpul/sisa/lebih hanya catatan,
   // tidak masuk omzet/laba lagi (cermin buildFinance_ server).
-  const cashRegs = registrations.filter((r) => r.status !== 'REJECTED')
+  const cashRegs = registrations.filter((r) => (KOREKSI_STATUS_DIHITUNG as readonly string[]).includes(r.status))
   const collectedAmount = cashRegs.reduce((s, r) => s + paidAmountOfRegistration(r), 0)
   const unpaidAmount = cashRegs.reduce((s, r) => s + Math.max(0, balanceAmountOfRegistration(r)), 0)
   const unpaidCount = cashRegs.filter((r) => balanceAmountOfRegistration(r) > 0).length
@@ -820,7 +969,7 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
     }
   }
   const breakEven: BreakEvenScenario[] = [
-    bepScenario('mix', 'Bauran paket saat ini', mixAvgNet, mixAvgVariable,
+    bepScenario('mix', 'Campuran paket saat ini', mixAvgNet, mixAvgVariable,
       counted.length ? `Rata-rata ${counted.length} peserta yang sudah masuk` : 'Belum ada peserta — isi setelah pendaftaran masuk'),
     ...(cheapestRegular ? [bepScenario('regular', `Semua ${cheapestRegular.packageName}`, cheapestRegular.price, 0,
       'Skenario terberat: semua peserta ambil paket termurah tanpa piala')] : []),
@@ -903,6 +1052,7 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
   return {
     registrations, counted, approved, pending,
     gross: grossIncome, grossIncome, discount, net, netIncome, couponCost, couponCostItems, promoDiscount, collectedAmount, unpaidAmount, unpaidCount, overpaidAmount, overpaidCount,
+    koreksi: buildKoreksiKeuangan(state, eventId),
     prizes: cashPrizes, cashPrizes, totalPrizeValue,
     costItemsTotal, excludedCosts,
     prizeCash: cashPrizes,

@@ -1,4 +1,5 @@
-import { buildFinance, catalogUsage, packageOf, paymentMethodLabelOf, type FinanceSummary } from './finance'
+import { balanceAmountOfRegistration, buildFinance, catalogUsage, hargaAkhirOfRegistration, packageOf, paidAmountOfRegistration, paymentMethodLabelOf, type FinanceSummary } from './finance'
+import { participantLabelOf, paymentStatusLabel } from './limaFitur'
 import { categoryLabel, formatDate } from './utils'
 import type { AppState, ContestEvent, CostItem, Registration, Winner } from '../types'
 
@@ -23,6 +24,13 @@ export interface LaporanTransactionRow {
   original: number
   discount: number
   total: number
+  /** Koreksi bayar Edit Data: harga akhir (Golden Rp0), sudah
+   *  dibayar, selisih hargaAkhir−dibayar (positif kurang). */
+  hargaAkhir: number
+  dibayar: number
+  selisih: number
+  statusBayarLabel: string
+  nomorLabel: string
 }
 
 export interface LaporanCostRow {
@@ -78,6 +86,11 @@ const toTransactionRow = (state: AppState, r: Registration): LaporanTransactionR
     original: r.originalAmount,
     discount: r.discountAmount,
     total: r.finalAmount,
+    hargaAkhir: hargaAkhirOfRegistration(r),
+    dibayar: paidAmountOfRegistration(r),
+    selisih: balanceAmountOfRegistration(r),
+    statusBayarLabel: paymentStatusLabel(r),
+    nomorLabel: participantLabelOf(r) || 'Belum bernomor',
   }
 }
 
@@ -173,11 +186,20 @@ export function buildLaporanCsv(state: AppState, eventId: number): string {
     ['MARGIN PER PAKET', 'Harga (Rp)', 'Modal Langsung (Rp)', 'Margin (Rp)', 'Margin (%)', 'Terjual'],
     ...b.packageMargins.map((p) => [p.name, p.price, p.directCost, p.margin, p.marginPct, p.sold]),
     [],
+    ['KOREKSI BAYAR (EDIT DATA)'],
+    ['Seharusnya Terkumpul (Rp)', data.finance.koreksi.seharusnyaTerkumpul],
+    ['Sudah Terkumpul (Rp)', data.finance.koreksi.sudahTerkumpul],
+    ['Sisa Kurang Bayar (Rp)', data.finance.koreksi.sisaKurangBayar],
+    ['Lebih Bayar (Rp)', data.finance.koreksi.lebihBayar],
+    ['Peserta Dihitung', data.finance.koreksi.jumlahPesertaDihitung],
+    ['Aturan', data.finance.koreksi.aturan],
+    ['Catatan', data.finance.koreksi.catatan],
+    [],
     ['TRANSAKSI'],
-    ['Event', 'Nama Anak', 'Status', 'Paket', 'Metode', 'Tanggal', 'Harga', 'Diskon', 'Total'],
+    ['Event', 'Nama Anak', 'Nomor', 'Status', 'Paket', 'Metode', 'Tanggal', 'Harga', 'Diskon', 'Total', 'Harga Akhir (Rp)', 'Sudah Dibayar (Rp)', 'Selisih (Rp; positif kurang, negatif lebih)', 'Status Bayar'],
     ...data.csvRows.map((r) => [
-      r.eventLabel, r.name, r.status, r.packageName, r.method, r.date,
-      r.original, r.discount, r.total,
+      r.eventLabel, r.name, r.nomorLabel, r.status, r.packageName, r.method, r.date,
+      r.original, r.discount, r.total, r.hargaAkhir, r.dibayar, r.selisih, r.statusBayarLabel,
     ]),
   ]
   return rows.map((row) => row.map(csvCell).join(',')).join('\n')

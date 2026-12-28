@@ -88,12 +88,12 @@ export function KpiPanel({ f }: { f: FinanceSummary }) {
           <KpiCard label="Pendapatan rata-rata per peserta berbayar" value={rupiah(b.arpu)} sub={`Pendapatan bersih rata-rata · tiket kotor ${rupiah(b.avgGrossTicket)}`} />
           <KpiCard label="Peserta berbayar" value={String(b.paidParticipants)} sub={`${b.countedParticipants} dihitung · ${b.pendingParticipants} menunggu verifikasi · ${b.rejectedParticipants} ditolak`} />
           <KpiCard label="Konversi verifikasi" value={pct(b.verificationConversionPct)} sub="Pendaftar yang lolos verifikasi pembayaran" />
-          <KpiCard label="Titik impas (bauran sekarang)" value={b.breakEven[0].participants === null ? '—' : `${b.breakEven[0].participants} peserta`} sub={b.breakEvenRemaining === null ? 'Kontribusi per peserta belum positif' : b.breakEvenRemaining === 0 ? 'Sudah melewati titik impas' : `Kurang ${b.breakEvenRemaining} peserta lagi menuju impas`} tone={b.breakEvenRemaining === 0 ? 'green' : 'plain'} />
+          <KpiCard label="Titik impas (campuran paket sekarang)" value={b.breakEven[0].participants === null ? '—' : `${b.breakEven[0].participants} peserta`} sub={b.breakEvenRemaining === null ? 'Kontribusi per peserta belum positif' : b.breakEvenRemaining === 0 ? 'Sudah melewati titik impas' : `Kurang ${b.breakEvenRemaining} peserta lagi menuju impas`} tone={b.breakEvenRemaining === 0 ? 'green' : 'plain'} />
           <KpiCard label="Saldo kas berjalan" value={signed(b.cashBalance)} sub={`Masuk terverifikasi ${rupiah(b.cashInVerified)} · kewajiban tunai belum dibayar ${rupiah(b.cashPrizePayable)}`} tone={b.cashBalance >= 0 ? 'green' : 'red'} />
         </div>
         {f.byPackage.length > 0 && (
           <div className="mt-3 border-t border-[var(--line)] pt-3">
-            <p className="text-xs font-bold text-slate-800">Bauran paket</p>
+            <p className="text-xs font-bold text-slate-800">Campuran paket</p>
             <div className="mt-2 space-y-1.5">
               {f.byPackage.map((p) => (
                 <div key={p.code} className="flex items-center gap-2 text-[11px]">
@@ -194,7 +194,7 @@ export function PackageBreakEvenPanel({ f }: { f: FinanceSummary }) {
         {b.breakEven[0].participants !== null && (
           <div className="mt-3">
             <div className="flex justify-between text-[11px] font-semibold text-slate-600">
-              <span>Progres menuju impas (bauran sekarang)</span>
+              <span>Progres menuju impas (campuran paket sekarang)</span>
               <span>{b.countedParticipants} / {b.breakEven[0].participants} peserta · {pct(b.breakEvenProgressPct)}</span>
             </div>
             <div className="mt-1.5 h-3 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`Progres titik impas ${pct(b.breakEvenProgressPct)}`}>
@@ -203,7 +203,7 @@ export function PackageBreakEvenPanel({ f }: { f: FinanceSummary }) {
             <p className="mt-1 text-[11px] text-slate-500">
               {b.breakEvenRemaining === 0
                 ? 'Sudah impas — peserta berikutnya menambah laba.'
-                : `Kurang ${b.breakEvenRemaining} peserta lagi dengan bauran paket seperti sekarang.`}
+                : `Kurang ${b.breakEvenRemaining} peserta lagi dengan campuran paket seperti sekarang.`}
             </p>
           </div>
         )}

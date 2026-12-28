@@ -551,3 +551,10 @@ export const gasFetchPurchaseImage = async (
     { purchaseUrl },
     { withSession: true, timeoutMs: GAS_UPLOAD_TIMEOUT_MS },
   )
+
+/** Keuangan koreksi Edit Data dari server (getKoreksiKeuangan — Owner
+ *  saja): ringkasan seharusnya/sudah terkumpul + daftar kurang/lebih
+ *  bayar satu event. Bentuknya KoreksiKeuangan di lib/finance;
+ *  pemanggil jatuh ke hitungan lokal bila backend lama/gagal. */
+export const gasGetKoreksiKeuangan = async <T>(eventId: number): Promise<T> =>
+  gas<T>('getKoreksiKeuangan', { eventId }, { withSession: true })

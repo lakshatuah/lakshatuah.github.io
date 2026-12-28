@@ -255,7 +255,7 @@ export function buildLaporanWorkbook(excel: typeof ExcelJS, data: LaporanKeuanga
     { label: 'Pendapatan rata-rata per peserta berbayar', value: b.arpu, formula: KPI('B10') },
     { label: 'Saldo Kas Berjalan', value: b.cashBalance, formula: KPI('B14') },
     {
-      label: 'Titik Impas (bauran sekarang, peserta)',
+      label: 'Titik Impas (campuran paket sekarang, peserta)',
       value: b.breakEven[0]?.participants ?? '', formula: KPI(`B${bepFirstRow}`), fmt: '0',
     },
     { label: 'Kewajiban Hadiah Tunai Belum Dibayar', value: b.cashPrizePayable, formula: KPI('B15') },
@@ -285,6 +285,30 @@ export function buildLaporanWorkbook(excel: typeof ExcelJS, data: LaporanKeuanga
   ringkasan.mergeCells(`A${noteRow}:B${noteRow}`)
   ringkasan.mergeCells(`A${noteRow + 1}:B${noteRow + 1}`)
   ringkasan.getRow(noteRow + 1).height = 52
+  // Koreksi bayar Edit Data: catatan kas terpisah, tidak masuk laba.
+  const korHeaderRow = noteRow + 3
+  ringkasan.getCell(`A${korHeaderRow}`).value = 'KOREKSI BAYAR (EDIT DATA)'
+  ringkasan.getCell(`A${korHeaderRow}`).font = subtitleFont
+  const korRows: [string, number][] = [
+    ['Seharusnya Terkumpul', f.koreksi.seharusnyaTerkumpul],
+    ['Sudah Terkumpul', f.koreksi.sudahTerkumpul],
+    ['Sisa Kurang Bayar', f.koreksi.sisaKurangBayar],
+    ['Lebih Bayar', f.koreksi.lebihBayar],
+    ['Peserta Dihitung', f.koreksi.jumlahPesertaDihitung],
+  ]
+  korRows.forEach(([label, value], i) => {
+    const row = ringkasan.getRow(korHeaderRow + 1 + i)
+    row.getCell(1).value = label
+    moneyCell(row.getCell(2), value, i < 2)
+    if (label === 'Peserta Dihitung') row.getCell(2).numFmt = '0'
+  })
+  borderRange(ringkasan, korHeaderRow + 1, korHeaderRow + korRows.length, 1, 2)
+  const korNoteRow = korHeaderRow + korRows.length + 1
+  ringkasan.getCell(`A${korNoteRow}`).value = `${f.koreksi.aturan} ${f.koreksi.catatan}`
+  ringkasan.getCell(`A${korNoteRow}`).font = { size: 10, color: { argb: SLATE } }
+  ringkasan.getCell(`A${korNoteRow}`).alignment = { wrapText: true, vertical: 'top' }
+  ringkasan.mergeCells(`A${korNoteRow}:B${korNoteRow}`)
+  ringkasan.getRow(korNoteRow).height = 64
   setupSheet(ringkasan, data, 'Ringkasan', 'portrait', 7, '1:7')
 
   // ===== Laba Rugi =====
@@ -485,9 +509,10 @@ export function buildLaporanWorkbook(excel: typeof ExcelJS, data: LaporanKeuanga
   transaksi.columns = [
     { width: 5 }, { width: 24 }, { width: 12 }, { width: 10 }, { width: 30 },
     { width: 12 }, { width: 13 }, { width: 16 }, { width: 16 }, { width: 16 },
+    { width: 16 }, { width: 16 }, { width: 18 }, { width: 16 }, { width: 16 },
   ]
-  kop(transaksi, data, 'TRANSAKSI PENDAFTARAN TERSETUJUI', 10)
-  const trxHeader = ['No', 'Nama Anak', 'No. Peserta', 'Kategori', 'Paket', 'Metode', 'Tanggal', 'Harga (Rp)', 'Diskon (Rp)', 'Total (Rp)']
+  kop(transaksi, data, 'TRANSAKSI PENDAFTARAN TERSETUJUI', 15)
+  const trxHeader = ['No', 'Nama Anak', 'No. Peserta', 'Kategori', 'Paket', 'Metode', 'Tanggal', 'Harga (Rp)', 'Diskon (Rp)', 'Total (Rp)', 'Harga Akhir (Rp)', 'Sudah Dibayar (Rp)', 'Selisih (Rp; + kurang, − lebih)', 'Status Bayar', 'Status Peserta']
   transaksi.getRow(4).values = trxHeader
   styleHeaderRow(transaksi, 4, trxHeader.length)
   data.transactions.forEach((t, i) => {
@@ -495,7 +520,7 @@ export function buildLaporanWorkbook(excel: typeof ExcelJS, data: LaporanKeuanga
     const row = transaksi.getRow(rowNumber)
     row.getCell(1).value = i + 1
     row.getCell(2).value = t.name
-    row.getCell(3).value = t.participantNumber ? `#${String(t.participantNumber).padStart(3, '0')}` : '-'
+    row.getCell(3).value = t.nomorLabel
     row.getCell(4).value = t.category
     row.getCell(5).value = t.packageName
     row.getCell(6).value = t.method
@@ -503,16 +528,26 @@ export function buildLaporanWorkbook(excel: typeof ExcelJS, data: LaporanKeuanga
     inputCell(row.getCell(8), t.original)
     inputCell(row.getCell(9), t.discount)
     formulaCell(row.getCell(10), `H${rowNumber}-I${rowNumber}`, t.total)
+    // Koreksi bayar Edit Data: harga akhir + sudah dibayar input krem,
+    // selisih rumus hidup (positif kurang, negatif lebih).
+    inputCell(row.getCell(11), t.hargaAkhir)
+    inputCell(row.getCell(12), t.dibayar)
+    formulaCell(row.getCell(13), `K${rowNumber}-L${rowNumber}`, t.selisih)
+    row.getCell(14).value = t.statusBayarLabel
+    row.getCell(15).value = t.status
   })
-  if (nTrx) borderRange(transaksi, trxFirst, trxLast, 1, 10)
+  if (nTrx) borderRange(transaksi, trxFirst, trxLast, 1, 15)
   const trxSum = (col: string) => (nTrx ? `SUM(${col}${trxFirst}:${col}${trxLast})` : undefined)
   totalRow(
-    transaksi, trxTotalRow, 'TOTAL', 10,
-    data.transactions.reduce((s, t) => s + t.total, 0), 1, trxSum('J'),
+    transaksi, trxTotalRow, 'TOTAL', 13,
+    data.transactions.reduce((s, t) => s + t.selisih, 0), 1, trxSum('M'),
   )
   const trxTotals: [number, string, number][] = [
     [8, 'H', data.transactions.reduce((s, t) => s + t.original, 0)],
     [9, 'I', data.transactions.reduce((s, t) => s + t.discount, 0)],
+    [10, 'J', data.transactions.reduce((s, t) => s + t.total, 0)],
+    [11, 'K', data.transactions.reduce((s, t) => s + t.hargaAkhir, 0)],
+    [12, 'L', data.transactions.reduce((s, t) => s + t.dibayar, 0)],
   ]
   trxTotals.forEach(([col, letter, value]) => {
     const cell = transaksi.getRow(trxTotalRow).getCell(col)

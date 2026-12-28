@@ -79,7 +79,7 @@ const applyOpsToLocal = (
  * data anak + foto; bagian Owner terkunci beralasan dan server
  * menegakkan peran dari perubahan efektif.
  */
-export function EditPesertaModal({ open, reg, event, role, specialOffers, registrations, onClose, onSaved, onReload, onRegenerate }: {
+export function EditPesertaModal({ open, reg, event, role, specialOffers, registrations, onClose, onSaved, onReload, onRegenerate, initialSection }: {
   open: boolean
   reg: Registration | null
   event?: ContestEvent | null
@@ -90,6 +90,8 @@ export function EditPesertaModal({ open, reg, event, role, specialOffers, regist
   onSaved: (result: RegistrationEditResult) => void
   onReload: () => void
   onRegenerate?: () => void
+  /** Kelompok yang dibuka pertama (Keuangan membuka Paket & uang). */
+  initialSection?: SectionKey
 }) {
   const [section, setSection] = useState<SectionKey>('data')
   const [name, setName] = useState('')
@@ -208,7 +210,7 @@ export function EditPesertaModal({ open, reg, event, role, specialOffers, regist
       setExpectedVersion(reg.editVersion ?? 0)
       setQueuedNote('')
     }
-    setSection('data')
+    setSection(initialSection ?? 'data')
     setCouponInput('')
     setError('')
     setPreview(null)

@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { parseDeepLink } from '../../lib/deepLink'
-import { ExternalLink, Landmark, Link2, ListOrdered, Pencil, PieChart, Plus, Receipt, Scale, Ticket, Trash2, Wallet } from 'lucide-react'
+import { ClipboardCheck, ExternalLink, Landmark, Link2, ListOrdered, Pencil, PieChart, Plus, Receipt, Scale, Ticket, Trash2, Wallet } from 'lucide-react'
 import { CashflowPanel, IncomeStatementPanel, KpiPanel, PackageBreakEvenPanel } from './KeuanganBisnis'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, PanelTabs, SectionTitle, Select, useFokusSorot, useTabDariUrl } from '../../components/ui'
 import { useToast } from '../../components/ui'
-import { buildFinance, catalogUsage, financeByEvent, packageOf, paymentMethodLabelOf } from '../../lib/finance'
-import { enabledCategoriesOf, formatDate, formatGrams, prizeDisplayTitle, prizeGiftLabel, prizeSlotCount, registrationStatusLabel, rupiah } from '../../lib/utils'
+import { buildFinance, catalogUsage, financeByEvent, packageOf, paymentMethodLabelOf, type KoreksiKeuangan, type KoreksiKeuanganItem } from '../../lib/finance'
+import { enabledCategoriesOf, formatDate, formatGrams, getEvent, prizeDisplayTitle, prizeGiftLabel, prizeSlotCount, registrationStatusLabel, rupiah } from '../../lib/utils'
 import { automaticCostQty, costNeedsOwnerCheck, deriveCostQtyBasis, effectiveCostQty } from '../../lib/costBasis'
 import { KATALOG_KIND_META, katalogGroups, katalogVariantName } from '../../lib/katalogHadiah'
 import type { CostCategory, CostItem, CostQtyBasis, CostStatus, CostUnitBasis } from '../../types'
-import { gasFetchPurchaseImage, isGasEnabled } from '../../lib/gas'
+import { gasFetchPurchaseImage, gasGetKoreksiKeuangan, isGasEnabled } from '../../lib/gas'
+import { EditPesertaModal } from '../../components/EditPeserta'
 
 export const COST_CATEGORIES: { id: CostCategory; label: string }[] = [
   { id: 'PIALA', label: 'Piala' },
@@ -86,8 +87,125 @@ export const cleanPurchaseUrl = (raw: string): string => {
   } catch { return raw }
 }
 
+
+/** Tab Koreksi Bayar: ringkasan 4 angka + daftar kurang/lebih bayar
+ *  dari kontrak server getKoreksiKeuangan (cadangan hitungan lokal
+ *  buildKoreksiKeuangan yang definisinya sama persis). Ketuk peserta
+ *  membuka Edit Data peserta itu di bagian Paket & uang. */
+function KoreksiBayarPanel({ koreksi, scopeLabel, semuaEvent, dariServer, eventLabelOf, onPick }: {
+  koreksi: KoreksiKeuangan
+  scopeLabel: string
+  semuaEvent: boolean
+  dariServer: boolean
+  eventLabelOf: (eventId: number) => string
+  onPick: (item: KoreksiKeuanganItem) => void
+}) {
+  const [cari, setCari] = useState('')
+  const [tampilSemua, setTampilSemua] = useState<Record<string, boolean>>({})
+  const q = cari.trim().toLowerCase()
+  const cocok = (item: KoreksiKeuanganItem) => !q
+    || item.nama.toLowerCase().includes(q)
+    || item.nomorLabel.toLowerCase().includes(q)
+    || item.paketNama.toLowerCase().includes(q)
+    || item.kategori.toLowerCase().includes(q)
+  const kurang = koreksi.daftarKurangBayar.filter(cocok)
+  const lebih = koreksi.daftarLebihBayar.filter(cocok)
+  const angka: { label: string; value: number; sub: string; cls: string }[] = [
+    { label: 'Seharusnya Terkumpul', value: koreksi.seharusnyaTerkumpul, sub: `${koreksi.jumlahPesertaDihitung} peserta dihitung`, cls: 'text-brand-700' },
+    { label: 'Sudah Terkumpul', value: koreksi.sudahTerkumpul, sub: 'Uang yang benar-benar sudah dibayar', cls: 'text-emerald-700' },
+    { label: 'Sisa Kurang Bayar', value: koreksi.sisaKurangBayar, sub: `${koreksi.jumlahKurangBayar} peserta kurang bayar`, cls: 'text-rose-700' },
+    { label: 'Lebih Bayar', value: koreksi.lebihBayar, sub: `${koreksi.jumlahLebihBayar} peserta lebih bayar`, cls: 'text-amber-700' },
+  ]
+  const daftar = (judul: string, items: KoreksiKeuanganItem[], jenis: 'kurang' | 'lebih') => {
+    const tampil = tampilSemua[jenis] ? items : items.slice(0, 50)
+    return (
+      <section aria-label={judul} className="mt-3">
+        <h3 className="text-[13px] font-extrabold text-brand-800">
+          {judul} <span className="font-semibold text-slate-400">({items.length} peserta)</span>
+        </h3>
+        {items.length === 0 ? (
+          <p className="mt-1.5 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+            {q ? 'Tidak ada peserta yang cocok dengan pencarian.' : jenis === 'kurang' ? 'Tidak ada peserta kurang bayar. Semua sudah membayar harga akhirnya.' : 'Tidak ada peserta lebih bayar.'}
+          </p>
+        ) : (
+          <div className="mt-1.5 space-y-1.5">
+            {tampil.map((item) => (
+              <button
+                key={item.registrationId}
+                type="button"
+                onClick={() => onPick(item)}
+                aria-label={`Edit Data ${item.nama}, ${jenis === 'kurang' ? 'kurang' : 'lebih'} bayar ${rupiah(Math.abs(item.selisih))}`}
+                className="app-press w-full rounded-xl border border-[var(--line)] bg-white p-3 text-left"
+              >
+                <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <span className="min-w-0 flex-1 break-words text-sm font-bold text-slate-900">
+                    {item.nama} <span className="whitespace-nowrap text-xs font-semibold text-slate-500">{item.nomorLabel}</span>
+                  </span>
+                  <span className={`whitespace-nowrap text-sm font-extrabold ${jenis === 'kurang' ? 'text-rose-700' : 'text-amber-700'}`}>
+                    {jenis === 'kurang' ? 'Kurang' : 'Lebih'} {rupiah(Math.abs(item.selisih))}
+                  </span>
+                </span>
+                <span className="mt-0.5 block break-words text-[11px] leading-relaxed text-slate-500">
+                  {item.kategori} · {item.paketNama}{semuaEvent ? ` · ${eventLabelOf(item.eventId)}` : ''}
+                </span>
+                <span className="mt-0.5 block break-words text-[11px] leading-relaxed text-slate-600">
+                  Harga akhir <strong>{rupiah(item.hargaAkhir)}</strong> · Sudah dibayar <strong>{rupiah(item.dibayar)}</strong>
+                </span>
+                <span className="mt-1.5 flex flex-wrap gap-1.5">
+                  <Badge tone="slate">{item.statusPesertaLabel}</Badge>
+                  <Badge tone={item.statusBayar === 'FREE' ? 'amber' : item.statusBayar === 'UNPAID' ? 'red' : 'green'}>{item.statusBayarLabel}</Badge>
+                  <Badge tone="slate">Ketuk untuk Edit Data</Badge>
+                </span>
+              </button>
+            ))}
+            {items.length > tampil.length && (
+              <Button size="sm" variant="ghost" onClick={() => setTampilSemua((v) => ({ ...v, [jenis]: true }))}>
+                Tampilkan semua {items.length} peserta
+              </Button>
+            )}
+          </div>
+        )}
+      </section>
+    )
+  }
+  return (
+    <Card>
+      <SectionTitle
+        title="Koreksi Bayar — Kurang & Lebih"
+        subtitle={`${scopeLabel} · ${koreksi.jumlahPesertaDihitung} peserta dihitung · ${dariServer ? 'angka dari server' : 'angka dari data di perangkat ini'}`}
+        dense
+      />
+      <div className="grid grid-cols-2 gap-2">
+        {angka.map((a) => (
+          <div key={a.label} className="rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200">
+            <p className="break-words text-[11px] font-semibold leading-tight text-slate-500">{a.label}</p>
+            <p className={`mt-0.5 break-words font-display text-base font-extrabold leading-tight sm:text-lg ${a.cls}`}>{rupiah(a.value)}</p>
+            <p className="mt-0.5 break-words text-[10px] leading-relaxed text-slate-500">{a.sub}</p>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 rounded-xl bg-brand-50/70 px-3 py-2.5 text-[11px] leading-relaxed text-brand-900 ring-1 ring-brand-100">
+        {semuaEvent ? koreksi.aturan.replace('pada event ini', 'pada semua event') : koreksi.aturan}
+      </p>
+      <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900 ring-1 ring-amber-200">
+        {koreksi.catatan}
+      </p>
+      <div className="mt-3">
+        <Input
+          value={cari}
+          onChange={(e) => setCari(e.target.value)}
+          placeholder="Cari nama, nomor, atau paket…"
+          aria-label="Cari peserta kurang atau lebih bayar"
+        />
+      </div>
+      {daftar('Kurang Bayar — terbesar dulu', kurang, 'kurang')}
+      {daftar('Lebih Bayar — terpisah', lebih, 'lebih')}
+    </Card>
+  )
+}
+
 export function Keuangan() {
-  const { state, saveCostItem, deleteCostItem, setActiveEvent } = useStore()
+  const { state, saveCostItem, deleteCostItem, setActiveEvent, gasRefresh } = useStore()
   const toast = useToast()
   // Mengikuti pemilih event header (activeEventId) — bukan state lokal
   // yang bisa beda dari halaman lain. "Semua Event" = pilihan lokal 0
@@ -101,7 +219,7 @@ export function Keuangan() {
   }
   const location = useLocation()
   const deep = parseDeepLink(location.search)
-  const [tab, setTab] = useTabDariUrl(['kpi', 'laba', 'impas', 'kas', 'biaya', 'transaksi'] as const, 'kpi')
+  const [tab, setTab] = useTabDariUrl(['koreksi', 'kpi', 'laba', 'impas', 'kas', 'biaya', 'transaksi'] as const, 'koreksi')
   useFokusSorot(deep.fokus)
   const [selectedMonth, setSelectedMonth] = useState('')
   const [query, setQuery] = useState('')
@@ -112,6 +230,41 @@ export function Keuangan() {
   const [costDelete, setCostDelete] = useState<CostItem | null>(null)
 
   const finance = useMemo(() => buildFinance(state, eventId), [state, eventId])
+  // Angka koreksi dari server (satu sumber untuk webapp + APK); bila
+  // backend lama/gagal/Semua Event, pakai hitungan lokal yang
+  // definisinya sama persis (buildKoreksiKeuangan di finance.ts).
+  const [serverKoreksi, setServerKoreksi] = useState<KoreksiKeuangan | null>(null)
+  const [koreksiNonce, setKoreksiNonce] = useState(0)
+  const [editTargetId, setEditTargetId] = useState('')
+  useEffect(() => {
+    let alive = true
+    setServerKoreksi(null)
+    if (!eventId || !isGasEnabled()) return () => { alive = false }
+    void gasGetKoreksiKeuangan<KoreksiKeuangan>(eventId)
+      .then((k) => {
+        if (!alive) return
+        if (k && Number(k.eventId) === eventId
+          && Number.isFinite(k.seharusnyaTerkumpul) && Number.isFinite(k.sudahTerkumpul)
+          && Array.isArray(k.daftarKurangBayar) && Array.isArray(k.daftarLebihBayar)) {
+          setServerKoreksi(k)
+        }
+      })
+      .catch(() => { /* cadangan lokal tetap tampil */ })
+    return () => { alive = false }
+  }, [eventId, koreksiNonce])
+  const koreksi = serverKoreksi ?? finance.koreksi
+  const editTarget = editTargetId
+    ? state.registrations.find((r) => String(r.id) === editTargetId) ?? null
+    : null
+  const pickKoreksi = (item: KoreksiKeuanganItem) => {
+    const reg = state.registrations.find((r) => String(r.id) === item.registrationId)
+    if (!reg) {
+      toast('Data peserta belum termuat di perangkat ini — memuat ulang data server.', 'error')
+      void gasRefresh()
+      return
+    }
+    setEditTargetId(item.registrationId)
+  }
   // Angka inti buildFinance sama dengan server; panel KPI/Laba Rugi/
   // Impas/Arus Kas membaca finance.business (lapisan akuntansi).
   const {
@@ -325,19 +478,20 @@ export function Keuangan() {
   return (
     <div className="space-y-3">
       <PanelTabs ariaLabel="Bagian keuangan" active={tab} onChange={(id) => setTab(id as typeof tab)} tabs={[
+        { id: 'koreksi', label: 'Koreksi', icon: ClipboardCheck, badge: koreksi.jumlahKurangBayar ? String(koreksi.jumlahKurangBayar) : undefined, hint: 'Kurang & lebih bayar' },
         { id: 'kpi', label: 'KPI', icon: PieChart, hint: 'Untung & indikator' },
         { id: 'laba', label: 'Laba Rugi', icon: Scale, hint: 'Laporan laba rugi' },
         { id: 'impas', label: 'Impas', icon: Landmark, hint: 'Titik impas & margin paket' },
         { id: 'kas', label: 'Arus Kas', icon: Wallet, hint: 'Uang masuk harian' },
         { id: 'biaya', label: 'Biaya', icon: Receipt, badge: costScope.length ? String(costScope.length) : undefined, hint: 'Katalog hadiah' },
-        { id: 'transaksi', label: 'Transaksi', icon: ListOrdered, badge: transactions.length ? String(transactions.length) : undefined, hint: 'Semua pembayaran' },
+        { id: 'transaksi', label: 'Riwayat', icon: ListOrdered, badge: transactions.length ? String(transactions.length) : undefined, hint: 'Semua pembayaran' },
       ]} />
       <div className="rounded-2xl border border-[var(--line)] bg-white px-4 py-3.5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <Badge tone="amber"><PieChart size={12} /> Khusus Owner</Badge>
             <h1 className="mt-2 font-display text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Pusat Keuangan</h1>
-            <p className="mt-1 text-sm text-slate-500">KPI bisnis, laporan laba rugi, titik impas, margin paket, dan arus kas — bahasa akuntansi yang mudah dimengerti.</p>
+            <p className="mt-1 text-sm text-slate-500">Koreksi bayar peserta, KPI bisnis, laporan laba rugi, titik impas, margin paket, dan arus kas — bahasa sederhana yang mudah dimengerti.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Select value={eventId} onChange={(e) => { setEventId(Number(e.target.value)); setSelectedMonth('') }} className="w-44" aria-label="Pilih event">
@@ -349,6 +503,16 @@ export function Keuangan() {
         </div>
       </div>
 
+      <div className={tab === 'koreksi' ? '' : 'hidden'}>
+        <KoreksiBayarPanel
+          koreksi={koreksi}
+          scopeLabel={eventId ? `Event Ke-${state.events.find((e) => e.id === eventId)?.eventNumber ?? eventId}` : 'Semua Event'}
+          semuaEvent={!eventId}
+          dariServer={!!serverKoreksi}
+          eventLabelOf={(id) => `Event Ke-${state.events.find((e) => e.id === id)?.eventNumber ?? id}`}
+          onPick={pickKoreksi}
+        />
+      </div>
       <div className={tab === 'kpi' ? '' : 'hidden'}><KpiPanel f={finance} /></div>
       <div className={tab === 'laba' ? '' : 'hidden'}><IncomeStatementPanel f={finance} /></div>
       <div className={tab === 'impas' ? '' : 'hidden'}><PackageBreakEvenPanel f={finance} /></div>
@@ -646,6 +810,22 @@ export function Keuangan() {
       </Card>
 
       </div>
+      <EditPesertaModal
+        open={!!editTarget}
+        reg={editTarget}
+        event={editTarget ? getEvent(state.events, editTarget.eventId) : null}
+        specialOffers={state.specialOffers}
+        registrations={state.registrations}
+        role="OWNER"
+        initialSection="uang"
+        onClose={() => setEditTargetId('')}
+        onSaved={(res) => {
+          toast(res.message ?? 'Data peserta tersimpan.')
+          setKoreksiNonce((n) => n + 1)
+          void gasRefresh()
+        }}
+        onReload={() => { setKoreksiNonce((n) => n + 1); void gasRefresh() }}
+      />
       <Modal open={costFormOpen} onClose={() => { setCostFormOpen(false); setCostEditing(null) }} title={costEditing ? 'Edit Katalog Hadiah' : 'Tambah ke Katalog Hadiah'}>
         <div className="space-y-3">
           <Input label="Nama hadiah / varian *" value={costForm.name} onChange={(e) => setCostForm((f) => ({ ...f, name: e.target.value }))} placeholder="Contoh: Piala 4 Kaki, Piala Marmer, Golden Ticket" />

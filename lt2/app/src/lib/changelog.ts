@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122808
+export const WEBAPP_REVISION = 2026122809
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-keuangan-koreksi-v176",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Keuangan: seharusnya terkumpul, sudah terkumpul, kurang dan lebih bayar",
+    "items": [
+      "Menu Keuangan Owner kini membuka tab Koreksi Bayar: seharusnya terkumpul, sudah terkumpul, sisa kurang bayar, dan lebih bayar untuk event yang dipilih, dihitung server dari harga akhir dan jumlah sudah dibayar hasil koreksi Edit Data — angka yang sama dengan pratinjau koreksi. Golden FREE harga akhirnya Rp0; peserta ditolak atau terhapus tidak dihitung; menunggu verifikasi tetap dihitung dan aturannya tertulis di layar.",
+      "Daftar kurang bayar urut dari yang terbesar dan daftar lebih bayar terpisah, bisa dicari, dan mengetuk peserta langsung membuka Edit Data peserta itu di bagian Paket & uang. Selisih hanya catatan koreksi — bukan kredit, bukan janji refund — dan tidak menambah omzet atau laba; modal, laba, dan skenario impas campuran paket tidak berubah definisinya.",
+      "Laporan Excel dan CSV keuangan menambah kolom harga akhir, sudah dibayar, selisih, dan status bayar per peserta. Backend v119 dan webapp v176 memakai kontrak koreksi keuangan yang sama; aplikasi Android menyusul dengan kontrak yang sama. Data peserta, harga, dan modal tidak diubah oleh rilis ini."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-edit-peserta-menyeluruh-v175",
     "date": "2026-12-28",
