@@ -27,10 +27,21 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122805
+export const WEBAPP_REVISION = 2026122806
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-daftar-anti-crash-v173",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Daftar anti-crash, sinkron APK 2.8.34",
+    "items": [
+      "Aplikasi Android 2.8.34 memperbaiki crash saat membuka Daftar: urutan state layar pendaftaran dan pemilih pembayaran kini stabil saat data event berubah kosong menjadi terisi, event tutup menjadi buka, atau metode pembayaran berubah. Pola yang sama disisir di layar publik, Admin, dan Owner.",
+      "Webapp Daftar diperiksa setara (paket, Golden Ticket, usia manual, pembayaran QRIS diperbesar, kembali Beranda) dan tidak berubah perilaku. Data peserta, harga, hadiah, kupon, dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-tombol-header-menu-rapi-v172",
     "date": "2026-12-28",
