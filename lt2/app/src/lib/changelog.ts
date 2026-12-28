@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122802
+export const WEBAPP_REVISION = 2026122803
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-footer-menu-lega-v170",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Footer menu lebih lega, ketuk peran aktif menutup menu",
+    "items": [
+      "Footer menu Admin/Owner dibesarkan dan diberi jarak aman dari tepi bawah: identitas Masuk sebagai lebih jelas, tombol Pindah ruang Publik/Admin/Owner lebih tinggi dan enak ditekan, area menu tetap menggulir sendiri dan menu terakhir tetap tercapai.",
+      "Mengetuk peran lain langsung menampilkan menu peran tersebut di sheet yang sama; mengetuk peran yang sedang aktif sekali lagi menutup menu. Ruang Owner untuk akun Admin tampil tidak bisa dipilih dengan alasan Ruang Owner khusus akun Owner.",
+      "Keluar tetap ikon kecil jauh dari tombol peran dan selalu meminta konfirmasi. Aplikasi Android 2.8.31 memakai perilaku yang sama. Data peserta, harga, hadiah, kupon, dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-menu-footer-aman-v169",
     "date": "2026-12-28",

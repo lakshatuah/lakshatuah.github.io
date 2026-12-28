@@ -120,29 +120,29 @@ const roleLabel: Record<Role, string> = { PUBLIC: 'Publik', ADMIN: 'Admin', OWNE
  * server), Admin melihat Publik + Admin, dan tanpa sesi komponen ini tidak
  * dirender. Ruang aktif mengikuti rute yang sedang dibuka.
  */
-export function RoleSwitch({ current, sessionRole, onNavigate, compact = false, attentionTotals }: {
+export function RoleSwitch({ current, sessionRole, onNavigate, onActiveTap, compact = false, attentionTotals }: {
   current: Role
   sessionRole: 'ADMIN' | 'OWNER'
   onNavigate?: () => void
+  /** Ketuk ruang yang sedang aktif: tutup sheet/menu (permintaan user 2026-12-28). */
+  onActiveTap?: () => void
   compact?: boolean
   /** Total perhatian per ruang — badge di tab ruang lain supaya Owner
    *  di Ruang Owner tetap tahu ada pendaftaran menunggu di Ruang Admin. */
   attentionTotals?: Partial<Record<Role, number>>
 }) {
   const navigate = useNavigate()
-  const options: { role: Role; label: string; icon: ReactNode }[] = [
-    { role: 'PUBLIC', label: 'Publik', icon: <Home size={13} /> },
-    { role: 'ADMIN', label: 'Admin', icon: <Users size={13} /> },
-    ...(sessionRole === 'OWNER'
-      ? [{ role: 'OWNER' as Role, label: 'Owner', icon: <Crown size={13} /> }]
-      : []),
+  const options: { role: Role; label: string; icon: ReactNode; disabled?: boolean; reason?: string }[] = [
+    { role: 'PUBLIC', label: 'Publik', icon: <Home size={17} /> },
+    { role: 'ADMIN', label: 'Admin', icon: <Users size={17} /> },
+    { role: 'OWNER', label: 'Owner', icon: <Crown size={17} />, disabled: sessionRole !== 'OWNER', reason: 'Ruang Owner khusus akun Owner' },
   ]
   return (
     <div>
-      <p className={`px-1 ${compact ? 'pb-1' : 'pb-1.5'} text-[11px] font-semibold text-[var(--dim)]`}>Pindah ruang</p>
+      <p className={`px-1 ${compact ? 'pb-1.5' : 'pb-2'} text-xs font-semibold text-[var(--dim)]`}>Pindah ruang</p>
       {/* Kolom mengikuti jumlah opsi: Admin hanya 2 ruang, grid-cols-3
           tetap menyisakan slot ketiga kosong (ompong). */}
-      <div className={`grid ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1 rounded-xl bg-[var(--surface-alt)] p-1`} role="tablist" aria-label="Pindah ruang">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--surface-alt)] p-1.5" role="tablist" aria-label="Pindah ruang">
         {options.map((o) => {
           const active = current === o.role
           return (
@@ -151,8 +151,11 @@ export function RoleSwitch({ current, sessionRole, onNavigate, compact = false, 
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => { onNavigate?.(); navigate(roleHome[o.role]) }}
-              className={`app-press relative flex items-center justify-center gap-1 rounded-lg px-2 ${compact ? 'py-1.5' : 'py-2'} text-[11px] font-bold transition-colors duration-200 ${active ? 'bg-brand-700 text-white shadow-[0_6px_14px_-6px_rgba(94,20,46,0.6)]' : 'text-slate-500 hover:bg-white hover:text-brand-700'}`}
+              aria-disabled={o.disabled || undefined}
+              disabled={o.disabled}
+              title={o.disabled ? o.reason : active ? 'Ketuk lagi untuk menutup menu' : undefined}
+              onClick={() => { if (active) { onActiveTap?.(); return } onNavigate?.(); navigate(roleHome[o.role]) }}
+              className={`app-press relative flex min-h-14 items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-sm font-bold transition-colors duration-200 ${active ? 'bg-brand-700 text-white shadow-[0_6px_14px_-6px_rgba(94,20,46,0.6)]' : o.disabled ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-white hover:text-brand-700'}`}
             >
               {o.icon} {o.label}
               {!active && <NavBadge count={attentionTotals?.[o.role] ?? 0} className="absolute -right-1 -top-1" />}
@@ -160,8 +163,11 @@ export function RoleSwitch({ current, sessionRole, onNavigate, compact = false, 
           )
         })}
       </div>
+      {sessionRole !== 'OWNER' && (
+        <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-slate-500">Ruang Owner khusus akun Owner.</p>
+      )}
       {sessionRole === 'OWNER' && !compact && (
-        <p className="px-1 pt-1.5 text-[10px] leading-relaxed text-slate-500">Sebagai Owner kamu bisa bekerja di semua ruang, termasuk Ruang Admin.</p>
+        <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-slate-500">Sebagai Owner kamu bisa bekerja di semua ruang, termasuk Ruang Admin.</p>
       )}
     </div>
   )
@@ -338,26 +344,26 @@ export function Layout({ children }: { children: ReactNode }) {
   // yang scroll — identitas, versi, peran, Pindah ruang, dan Keluar
   // tidak ikut tergulir dan tidak menutupi menu terakhir (menu scroll
   // di area flex-1 min-h-0 di atasnya, footer shrink-0 di layout).
-  const renderSessionBlock = (withSwitch: boolean, compact = false) => (
-    <div className={`shrink-0 border-t border-[var(--line)] bg-white ${compact ? 'px-3 py-2' : 'p-3'}`}>
+  const renderSessionBlock = (withSwitch: boolean, compact = false, onActiveRoleTap?: () => void) => (
+    <div className={`shrink-0 border-t border-[var(--line)] bg-white ${compact ? 'px-4 pb-4 pt-3' : 'p-4'}`}>
       {session ? (
         <>
           <div className="flex items-center justify-between gap-2 px-1">
-            <p className="text-[11px] font-semibold text-[var(--dim)]">Masuk sebagai</p>
-            <button type="button" onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="app-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut size={14} /></button>
+            <p className="text-xs font-semibold text-[var(--dim)]">Masuk sebagai</p>
+            <button type="button" onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="app-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut size={17} /></button>
             {/* Versi hanya untuk staf yang masuk (penanda diagnostik) —
                 publik tidak perlu melihat "Versi vXXX" di menu Lainnya
                 (review live 2026-12-25). Versi + peran sebaris supaya
                 footer ringkas. */}
-            <p className="shrink-0 text-[11px] font-semibold text-[var(--dim)]">Versi {APP_VERSION} · {session.role === 'OWNER' ? 'Owner' : 'Admin'}</p>
+            <p className="shrink-0 text-xs font-semibold text-[var(--dim)]">Versi {APP_VERSION} · {session.role === 'OWNER' ? 'Owner' : 'Admin'}</p>
           </div>
-          <p className="break-words px-1 pt-0.5 text-sm font-semibold leading-snug text-slate-800">{session.name}</p>
+          <p className="break-words px-1 pt-1 text-base font-semibold leading-snug text-slate-800">{session.name}</p>
           {/* Email panjang tampil utuh dengan break-all di barisnya
               sendiri — tidak pernah terpotong. */}
-          <p className="break-all px-1 pt-0.5 text-[11px] leading-snug text-slate-500">{session.email}</p>
+          <p className="break-all px-1 pt-0.5 text-xs leading-snug text-slate-500">{session.email}</p>
           {withSwitch && (
-            <div className={compact ? 'mt-1.5' : 'mt-2'}>
-              <RoleSwitch current={role} sessionRole={session.role} compact attentionTotals={attentionTotals} onNavigate={() => { keepMenuOpenRef.current = true }} />
+            <div className={compact ? 'mt-2.5' : 'mt-3'}>
+              <RoleSwitch current={role} sessionRole={session.role} compact attentionTotals={attentionTotals} onNavigate={() => { keepMenuOpenRef.current = true }} onActiveTap={onActiveRoleTap} />
             </div>
           )}
         </>
@@ -496,7 +502,7 @@ export function Layout({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        {renderSessionBlock(true)}
+        {renderSessionBlock(true, false, () => setMobileOpen(false))}
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col print:block">
@@ -700,8 +706,8 @@ export function Layout({ children }: { children: ReactNode }) {
               </div>
             ))}
             </div>
-            <div className="shrink-0 pb-[env(safe-area-inset-bottom,0px)]">
-              {renderSessionBlock(true, true)}
+            <div className="shrink-0 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]">
+              {renderSessionBlock(true, true, () => setSheetOpen(false))}
             </div>
           </div>
         </div>
