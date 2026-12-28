@@ -20,7 +20,7 @@ import { activeSpecialOfferFor, resolveStackedDiscount, specialOfferDiscount } f
 import { eventStatusTone, isRegistrationClosed, isRegistrationOpen, publicEventFor, publicEventStatusLabel } from '../../lib/publicEvent'
 import { formatDate } from '../../lib/utils'
 import { gas } from '../../lib/gas'
-import { packagePromoOf, renderActiveText } from '../../lib/limaFitur'
+import { packagePromoOf, publicTokenValues, renderActiveText } from '../../lib/limaFitur'
 import type { MirrorProgress } from '../../lib/gasMap'
 
 interface PickedPhoto { id: string; name: string; size: number; dataUrl: string }
@@ -1264,7 +1264,7 @@ export function Daftar() {
                 )}
                 {errors.package && <p className="mt-1.5 text-[11px] font-medium text-rose-600" role="alert">{errors.package}</p>}
                 {(() => {
-                  const syarat = renderActiveText(event, 'syarat_singkat', { tema: event.theme, event: `Event Ke-${event.eventNumber}`, link: 'https://lakshatuah.web.id/' })
+                  const syarat = renderActiveText(event, 'syarat_singkat', publicTokenValues(event))
                   return syarat ? (
                     <div className="mt-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2">
                       <p className="text-[11px] font-extrabold text-slate-800">Syarat singkat</p>

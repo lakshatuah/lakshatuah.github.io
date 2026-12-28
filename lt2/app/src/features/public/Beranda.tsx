@@ -13,7 +13,7 @@ import { OfflineBanner } from './OfflineBanner'
 import { SpecialOfferCard } from '../../components/SpecialOfferCard'
 import { activeSpecialOfferFor, isSpecialOfferLive, offerHasDisplayType } from '../../lib/specialOffer'
 import { packageIconFor } from '../../lib/packageIcons'
-import { packagePromoOf, renderActiveText } from '../../lib/limaFitur'
+import { packagePromoOf, publicTokenValues, renderActiveText, renderEventText } from '../../lib/limaFitur'
 import type { Prize } from '../../types'
 import type { EventPackage } from '../../types'
 /**
@@ -425,15 +425,12 @@ export function Beranda() {
           <p className={`flex items-center gap-1.5 text-[10px] font-bold md:text-[11px] ${bannerAnnouncement.kind === 'URGENT' ? 'text-gold-300' : 'text-gold-700'}`}>
             <Megaphone size={13} /> Pengumuman{bannerAnnouncement.kind === 'URGENT' ? ' penting' : ''}
           </p>
-          <h2 className="mt-0.5 break-words font-display text-sm font-bold leading-snug md:text-lg">{bannerAnnouncement.title}</h2>
-          <p className={`mt-0.5 break-words text-[11px] leading-relaxed md:text-sm ${bannerAnnouncement.kind === 'URGENT' ? 'text-brand-100' : 'text-gold-800'}`}>{bannerAnnouncement.body}</p>
+          <h2 className="mt-0.5 break-words font-display text-sm font-bold leading-snug md:text-lg">{renderEventText(bannerAnnouncement.title, publicTokenValues(event))}</h2>
+          <p className={`mt-0.5 whitespace-pre-line break-words text-[11px] leading-relaxed md:text-sm ${bannerAnnouncement.kind === 'URGENT' ? 'text-brand-100' : 'text-gold-800'}`}>{renderEventText(bannerAnnouncement.body, publicTokenValues(event))}</p>
         </section>
       )}
       {(() => {
-        const pengumumanTeks = renderActiveText(event, 'pengumuman', {
-          tema: event.theme, event: `Event Ke-${event.eventNumber}`,
-          link: 'https://lakshatuah.web.id/',
-        })
+        const pengumumanTeks = renderActiveText(event, 'pengumuman', publicTokenValues(event))
         return pengumumanTeks ? (
           <section aria-label="Pengumuman panitia" className="animate-in mb-2.5 shrink-0 rounded-2xl border border-brand-100 bg-brand-50/70 px-3.5 py-2.5 md:px-5 md:py-3.5">
             <p className="flex items-center gap-1.5 text-[10px] font-bold text-brand-700 md:text-[11px]"><Megaphone size={13} /> Pengumuman</p>
@@ -717,8 +714,8 @@ export function Beranda() {
                         </span>
                         <span className="text-[10px] text-slate-400 md:text-[11px]">Mulai {formatDate(a.startsAt)}{a.endsAt ? ` · sampai ${formatDate(a.endsAt)}` : ''}</span>
                       </p>
-                      <p className="mt-1 break-words text-xs font-bold leading-snug text-slate-900 md:text-sm">{a.title}</p>
-                      <p className="mt-0.5 break-words text-[11px] leading-relaxed text-slate-600 md:text-xs">{a.body}</p>
+                      <p className="mt-1 break-words text-xs font-bold leading-snug text-slate-900 md:text-sm">{renderEventText(a.title, publicTokenValues(event))}</p>
+                      <p className="mt-0.5 whitespace-pre-line break-words text-[11px] leading-relaxed text-slate-600 md:text-xs">{renderEventText(a.body, publicTokenValues(event))}</p>
                     </div>
                   ))}
                 </div>

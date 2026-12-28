@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122806
+export const WEBAPP_REVISION = 2026122807
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-pusat-teks-ringkas-v174",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Pusat Teks ringkas, token publik terisi bersih",
+    "items": [
+      "Pengumuman Beranda, syarat singkat Daftar, bagikan link, caption, dan WA kini mengisi token event, tema, dan IG resmi sebelum tampil; token kosong atau tidak dikenal dibuang bersih tanpa sisa tanda baca, jadi tidak ada lagi {…} mentah di layar peserta. Di editor Pusat Teks token tetap terlihat beserta contoh terisinya.",
+      "Pusat Teks lebih ringkas: DM Rekrut dan Template Isian Peserta jadi kartu alat di atas dengan contoh satu baris serta tombol Salin dan Bagikan, tidak diulang di daftar bawah. Daftar bawah berkelompok Caption IG, WhatsApp, DM, dan Lainnya yang buka-tutup satu terbuka, ada pencarian kecil untuk lompat ke teks, dan kartu tertutup hanya judul, label Bawaan atau Diubah, dan tombol Edit besar.",
+      "Edit dan tambah variasi lebih enak: editor satu layar HP dengan nama variasi, sisip token cepat di posisi kursor, contoh terisi langsung, Simpan dan jadikan aktif atau Simpan variasi, serta daftar variasi untuk mengaktifkan, mengedit, menduplikat, dan menghapus dengan tepat satu yang aktif. Perubahan belum disimpan diperingatkan saat kembali dan drafnya tersimpan di perangkat, tidak hilang pindah aplikasi atau reload, lalu dibersihkan setelah simpan atau dibuang.",
+      "Template Isian Peserta tetap satu sumber server yang sama dibaca Pusat Teks dan Daftar Manual. Aplikasi Android 2.8.35 dan backend v117 memakai kontrak kelompok dan variasi yang sama. Isi teks bawaan, teks editan, data peserta, dan harga tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-daftar-anti-crash-v173",
     "date": "2026-12-28",

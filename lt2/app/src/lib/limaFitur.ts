@@ -3,7 +3,7 @@
  *  Helper murni di sini supaya semua permukaan (publik/Admin/Owner,
  *  frame, caption, WA) memakai label & token yang sama persis. */
 import type { Category, ContestEvent, EventPackage, Registration } from '../types'
-import { categoryLabel, manualAgeDisplay, normalizeWa, padNumber, rupiah } from './utils'
+import { categoryLabel, enabledCategoriesOf, eventIg, manualAgeDisplay, normalizeWa, padNumber, rupiah } from './utils'
 
 export type EntryType = 'REGULAR' | 'GOLDEN'
 export type CategorySource = 'DOB' | 'MANUAL' | 'STAFF'
@@ -191,6 +191,24 @@ export const EVENT_TEXT_LABELS: Record<EventTextKey, string> = {
   template_isian_peserta: 'Template isian peserta',
 }
 
+/** Kelompok Pusat Teks (kontrak webapp+APK 2026-12-28): daftar bawah
+ *  hanya empat kelompok ini, satu kelompok terbuka. DM rekrut +
+ *  template isian adalah kartu alat di atas, TIDAK diulang di daftar
+ *  bawah (groupKey backend untuk keduanya: 'alat'). */
+export const EVENT_TEXT_TOOL_KEYS = ['dm_rekrut', 'template_isian_peserta'] as const
+export type EventTextToolKey = (typeof EVENT_TEXT_TOOL_KEYS)[number]
+export const EVENT_TEXT_GROUPS = [
+  { key: 'caption_ig', label: 'Caption IG', keys: ['caption_peserta', 'caption_pemenang', 'caption_promo'] },
+  { key: 'whatsapp', label: 'WhatsApp', keys: ['wa_diterima', 'wa_pengingat_belum_bayar', 'wa_frame_posting', 'wa_pemenang', 'wa_pengiriman_hadiah'] },
+  { key: 'dm', label: 'DM', keys: ['dm_kirim_golden'] },
+  { key: 'lainnya', label: 'Lainnya', keys: ['pengumuman', 'syarat_singkat', 'bagikan_link'] },
+] as const
+export type EventTextGroupKey = (typeof EVENT_TEXT_GROUPS)[number]['key'] | 'alat'
+export const eventTextGroupKeyOf = (key: EventTextKey): EventTextGroupKey =>
+  (EVENT_TEXT_TOOL_KEYS as readonly string[]).includes(key)
+    ? 'alat'
+    : (EVENT_TEXT_GROUPS.find((g) => (g.keys as readonly string[]).includes(key))?.key ?? 'lainnya')
+
 export const EVENT_TEXT_TOKENS = [
   '{nama}', '{nomor}', '{kategori}', '{tema}', '{event}', '{usia}', '{domisili}', '{ig}',
   '{kode}', '{paket}', '{jumlah}', '{predikat}', '{resi}', '{link}',
@@ -202,21 +220,89 @@ export interface TextTokenValues {
   jumlah?: string; predikat?: string; resi?: string; link?: string
 }
 
-/** Ganti token; token tanpa nilai dibuang (tidak tampil mentah).
- *  Baris yang jadi kosong sesudah pembuangan ikut dibuang. */
+/** Rapikan sisa token kosong dalam satu baris: spasi ganda, tanda
+ *  baca yatim (", .", "()", "\"\"", "— —", "dan." di akhir, label
+ *  "Domisili :" tanpa isi) dibuang bersih. Baris tanpa token kosong
+ *  (mis. kolom isian "Nama:") tidak disentuh selain spasi ganda. */
+const cleanRenderedLine = (line: string, hadEmpty: boolean, emptyAfterColon: boolean): string => {
+  let out = line.replace(/[ \t]{2,}/g, ' ')
+  if (!hadEmpty) return out.trimEnd()
+  // Label tanpa isi sesudah titik dua = baris label yatim, buang.
+  if (emptyAfterColon && /:\s*$/.test(out.trim())) {
+    const label = out.trim().replace(/:\s*$/, '')
+    if (label.split(/\s+/).filter(Boolean).length <= 4) return ''
+  }
+  for (let i = 0; i < 3; i++) {
+    out = out
+      .replace(/\(\s*\)|\[\s*\]|\{\s*\}/g, ' ')
+      .replace(/"\s*"|'\s*'|\u201c\s*\u201d|\u2018\s*\u2019/g, ' ')
+      .replace(/\s+([.,!?;:%\)\]])/g, '$1')
+      .replace(/([\(\[])\s+/g, '$1')
+      .replace(/([,;:])\s*([.!?])/g, '$2')
+      .replace(/([.!?])\s*([,;:])/g, '$1')
+      .replace(/([,;:])\s*([,;:])/g, '$2')
+      .replace(/([\u2014\u2013\-|\u00b7\/])\s*([,;:])/g, '$2')
+      .replace(/([\u2014\u2013\-|\u00b7\/])\s+([\u2014\u2013\-|\u00b7\/])/g, '$2')
+      .replace(/[ \t]{2,}/g, ' ')
+  }
+  out = out.trim()
+  out = out.replace(/^[,;:|\u00b7]+\s*/, '').replace(/\s*[,;|\u00b7]+$/, '')
+  out = out.replace(/\s+[\u2014\u2013-]$/, '').replace(/^[\u2014\u2013-]\s+/, (m) => m)
+  // Kata sambung/depan yatim di ujung karena token sesudahnya kosong.
+  out = out.replace(/\s+(dan|atau|untuk|dengan|pada|dari|ke|di|oleh|sebagai|&)([.!?])?$/i, '$2')
+  out = out.replace(/^(dan|atau|&)\s+/i, (m) => (line.trimStart().startsWith('{') ? '' : m))
+  out = out.replace(/^[\u2014\u2013|\u00b7\/]+\s*/, '')
+    .replace(/([,;:])\s*([.!?])/g, '$2')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/\s*[,;|\u00b7]+$/, '')
+  if (/^[\s.,!?;:\u2014\u2013\-|\u00b7\/()\[\]"']+$/.test(out)) return ''
+  return out
+}
+
+/** Ganti token; token kosong/tidak dikenal dibuang bersih (tidak
+ *  pernah tampil mentah "{...}" di layar peserta) dan sisa spasi/
+ *  tanda bacanya dirapikan. Baris yang jadi kosong ikut dibuang. */
 export const renderEventText = (body: string, values: TextTokenValues): string => {
   const out: string[] = []
   for (const rawLine of String(body ?? '').split('\n')) {
-    const replaced = rawLine.replace(/\{(\w+)\}/g, (_m, key: string) => {
+    let hadEmpty = false
+    let emptyAfterColon = false
+    const replaced = rawLine.replace(/\{[^{}]*\}/g, (m, offset: number) => {
+      const key = m.slice(1, -1).trim()
       const v = (values as Record<string, string | undefined>)[key]
-      return v == null ? '' : String(v)
-    }).replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trimEnd()
-    if (replaced.trim() !== '') out.push(replaced)
+      const text = v == null ? '' : String(v)
+      if (!text.trim()) {
+        hadEmpty = true
+        if (/:\s*$/.test(rawLine.slice(0, offset))) emptyAfterColon = true
+        return ''
+      }
+      return text
+    })
+    const cleaned = cleanRenderedLine(replaced, hadEmpty, emptyAfterColon)
+    if (cleaned.trim() !== '') out.push(cleaned)
     else if (rawLine.trim() === '' && out.length > 0 && out[out.length - 1] !== '') out.push('')
-    // Baris yang kosong karena token tanpa nilai dibuang seluruhnya.
   }
   return out.join('\n').trim()
 }
+
+/** Nilai token permukaan publik (pengumuman Beranda, syarat singkat
+ *  Daftar, caption promo): event/tema/IG resmi/link/kategori yang
+ *  dibuka selalu terisi; token peserta kosong dibuang bersih. */
+export const publicTokenValues = (event?: ContestEvent): TextTokenValues => ({
+  tema: event?.theme || '',
+  event: event ? `Event Ke-${event.eventNumber}` : '',
+  ig: eventIg(event),
+  kategori: event ? enabledCategoriesOf(event).map(categoryLabel).join(' & ') : '',
+  link: 'https://lakshatuah.web.id/',
+})
+
+/** Template isian peserta: SATU sumber server
+ *  (event.texts.template_isian_peserta dari bootstrap, sama dengan
+ *  yang dibaca Daftar Manual); bawaan ini hanya cadangan backend
+ *  lama dan isinya persis bawaan server. */
+export const TEMPLATE_ISIAN_DEFAULT = 'Halo kak, silakan isi data peserta {event} tema {tema} ya:\n\nNama:\nUsia:\nDomisili:\nIG:\nWA:\nPaket:\n\nLalu kirim foto anaknya ya kak. Terima kasih!'
+export const templateIsianText = (event?: ContestEvent): string =>
+  renderEventText(activeEventText(event, 'template_isian_peserta') || TEMPLATE_ISIAN_DEFAULT, publicTokenValues(event))
 
 export const tokenValuesForRegistration = (
   reg: Registration,

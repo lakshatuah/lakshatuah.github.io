@@ -2,16 +2,16 @@
  *  Promo Paket (Owner), Daftar Manual. Dipakai Ruang Admin + Owner
  *  supaya setara APK; semua aksi lewat kontrak KONTRAK.md. */
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Ban, CalendarClock, ClipboardPaste, Copy, Eraser, Link2, MessageCircle, Plus, Share2, Ticket, Trash2, UserPlus } from 'lucide-react'
+import { Ban, CalendarClock, ClipboardPaste, Copy, Eraser, Link2, MessageCircle, Plus, Share2, Ticket, UserPlus } from 'lucide-react'
 import { useStore } from '../store/store'
 import { Badge, Button, Card, ConfirmDialog, Input, SectionTitle, Select, Textarea, Toggle, useToast } from './ui'
 import { BirthDateInput } from '../features/public/Daftar'
 import { gas, resizeImageToJpeg, uploadPhotoToGas } from '../lib/gas'
 import {
-  EVENT_TEXT_KEYS, EVENT_TEXT_LABELS, EVENT_TEXT_TOKENS, goldenClaimLink,
-  packagePromoOf, renderEventText, sampleTokenValues, waLinkWithText,
-  type EventTextKey, type GoldenTicket,
+  goldenClaimLink, packagePromoOf, publicTokenValues, renderEventText,
+  templateIsianText, waLinkWithText, type GoldenTicket,
 } from '../lib/limaFitur'
+export { PusatTeksPanel } from './PusatTeksPanel'
 import { classifyAge, enabledCategoriesOf, eventCouponClaimError, eventCouponDiscount, manualAgeError, readFileAsDataURL, rupiah, uid, validateWaNumber } from '../lib/utils'
 import { resolveStackedDiscount } from '../lib/specialOffer'
 import { ManualAgeFields } from './ManualAgeFields'
@@ -134,7 +134,7 @@ export function GoldenPanel() {
 
   const dmText = (t: GoldenTicket): string => {
     const body = (event.texts?.dm_kirim_golden ?? '').trim()
-    const values = { ...sampleTokenValues(event), kode: t.code, link: goldenClaimLink(t.code), nama: '' }
+    const values = { ...publicTokenValues(event), kode: t.code, link: goldenClaimLink(t.code) }
     return body ? renderEventText(body, values)
       : `Halo! Kamu dapat Golden Ticket Laksha Tuah Event Ke-${event.eventNumber} 🎟️ Kode: ${t.code}\nPaket 3 foto gratis di: ${goldenClaimLink(t.code)}\nKode sekali pakai, jangan diteruskan ke orang lain ya.`
   }
@@ -207,182 +207,6 @@ export function GoldenPanel() {
       >
         <Input label="Hangus pada" type="datetime-local" value={expiryValue} onChange={(e) => setExpiryValue(e.target.value)} hint={readableDateHint(expiryValue)} />
       </ConfirmDialog>
-    </div>
-  )
-}
-
-// --- Pusat Teks ------------------------------------------------------------
-interface TextVariant { id: string; label: string; body: string; isActive: boolean; sortOrder: number; updatedBy: string; updatedAt: string }
-interface EventTextRow { key: string; label: string; group: string; defaultBody: string; activeVariantId: string; activeBody: string; activeSource: string; variants: TextVariant[] }
-
-export function PusatTeksPanel() {
-  const event = useActiveEvent()
-  const { gasEnabled, gasRefresh } = useStore()
-  const toast = useToast()
-  const [rows, setRows] = useState<EventTextRow[]>([])
-  const [openKey, setOpenKey] = useState<string>('caption_peserta')
-  const [draft, setDraft] = useState('')
-  const [draftLabel, setDraftLabel] = useState('')
-  const [editingId, setEditingId] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const load = useCallback(async () => {
-    if (!event || !gasEnabled) return
-    try {
-      const res = await gas<{ texts: EventTextRow[] }>('getEventTexts', { eventId: event.id }, { withSession: true })
-      setRows(res.texts ?? [])
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Gagal memuat Pusat Teks.', 'error')
-    }
-  }, [event, gasEnabled, toast])
-
-  useEffect(() => { void load() }, [load])
-  useEffect(() => {
-    const row = rows.find((r) => r.key === openKey)
-    if (row && !editingId) { setDraft(row.activeBody || row.defaultBody); setDraftLabel('') }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openKey, rows.length])
-
-  if (!event) return <Card><p className="text-sm text-slate-500">Belum ada event aktif.</p></Card>
-  const row = rows.find((r) => r.key === openKey)
-  const preview = renderEventText(draft, sampleTokenValues(event))
-
-  const save = async (isActive: boolean) => {
-    if (!draft.trim()) { toast('Isi teks wajib diisi.', 'error'); return }
-    setBusy(true)
-    try {
-      await gas('saveEventText', {
-        eventId: event.id, textKey: openKey, body: draft,
-        ...(editingId ? { id: editingId } : {}),
-        ...(draftLabel.trim() ? { label: draftLabel.trim() } : {}),
-        isActive,
-      }, { withSession: true })
-      toast(isActive ? 'Teks tersimpan dan aktif untuk event ini.' : 'Variasi teks tersimpan.', 'success')
-      setEditingId('')
-      await load()
-      void gasRefresh()
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'Gagal menyimpan teks.', 'error')
-    } finally { setBusy(false) }
-  }
-
-  // Template isian: token peserta TIDAK diisi data contoh — hanya
-  // {event}/{tema}/{ig} panitia yang diganti, kolom isian tetap kosong.
-  const templateText = renderEventText(draft, {
-    event: `Event Ke-${event.eventNumber}`, tema: event.theme, ig: '@lakshaphotocontest',
-  })
-  const shareText = async (text: string, label: string) => {
-    try {
-      if (navigator.share) { await navigator.share({ text }); return }
-      throw new Error('share tidak tersedia')
-    } catch {
-      toast(await copyText(text) ? `${label} disalin — tempel ke DM/WA peserta.` : `Gagal menyalin ${label.toLowerCase()}.`, 'success')
-    }
-  }
-
-  return (
-    <div className="mx-auto max-w-4xl space-y-3">
-      <Card>
-        <SectionTitle title="Pusat Teks" subtitle={`14 teks Event Ke-${event.eventNumber} tersimpan di server per event · tepat satu variasi aktif per teks · caption/WA/DM memakai teks aktif`} />
-        <div className="flex flex-wrap gap-1.5">
-          {EVENT_TEXT_KEYS.map((k) => (
-            <button key={k} type="button" onClick={() => { setOpenKey(k); setEditingId('') }}
-              className={`rounded-full px-3 py-1.5 text-xs font-bold ${openKey === k ? 'bg-brand-700 text-white' : 'bg-[var(--surface-alt)] text-slate-600'}`}>
-              {EVENT_TEXT_LABELS[k as EventTextKey]}
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 rounded-xl bg-[var(--surface-alt)] px-3 py-2 text-xs leading-relaxed text-slate-600">
-          {({
-            caption_peserta: 'Dipakai: caption Bagikan frame peserta (Cek Status) dan publikasi peserta.',
-            caption_pemenang: 'Dipakai: caption publikasi pemenang.',
-            caption_promo: 'Dipakai: caption promo event.',
-            wa_diterima: 'Dipakai: tombol WA pendaftaran diterima di Verifikasi.',
-            wa_pengingat_belum_bayar: 'Dipakai: tombol WA pengingat di Verifikasi untuk peserta belum bayar.',
-            wa_frame_posting: 'Dipakai: tombol WA frame sudah diposting di Verifikasi.',
-            wa_pemenang: 'Dipakai: tombol WA Selamat di Pengiriman — hanya untuk pemenang, hanya selama hadiah belum selesai dikirim.',
-            wa_pengiriman_hadiah: 'Dipakai: tombol WA pengiriman hadiah di Pengiriman pemenang.',
-            dm_rekrut: 'DM rekrut peserta: tidak ada permukaan otomatis — salin teks aktif di bawah lalu tempel ke DM Instagram saat merekrut peserta. Token {nama}/{ig} diganti manual per penerima.',
-            dm_kirim_golden: 'Dipakai: tombol Salin teks DM di Golden Ticket.',
-            pengumuman: 'Dipakai: tampil di Beranda publik sebagai pengumuman panitia.',
-            syarat_singkat: 'Dipakai: tampil di langkah Paket halaman Daftar.',
-            bagikan_link: 'Dipakai: teks Bagikan Frame di Cek Status.',
-            template_isian_peserta: 'Dipakai: template isian yang disalin/dibagikan ke DM/WA peserta supaya data yang dikirim rapi dan langsung terbaca kotak Tempel data peserta di Daftar Manual. Token {event}/{tema} terisi otomatis saat disalin.',
-          } as Record<string, string>)[openKey] ?? ''}
-        </p>
-        {row && (
-          <p className="mt-3 text-xs text-slate-500">
-            {row.activeSource === 'SAVED' ? 'Memakai variasi tersimpan yang aktif.' : 'Belum ada variasi aktif — teks bawaan server yang berlaku.'}
-            {' '}{row.variants.length} variasi tersimpan.
-          </p>
-        )}
-        <div className="mt-3 grid gap-3">
-          <div>
-            <p className="text-sm font-bold text-slate-900">Edit teks — {EVENT_TEXT_LABELS[openKey as EventTextKey]}</p>
-            <p className="mt-0.5 text-xs text-slate-500">Ubah isi teks di bawah lalu tekan Simpan &amp; jadikan aktif. Tersimpan di server per event, aplikasi Android membaca teks aktif yang sama.</p>
-          </div>
-          <Input label="Nama variasi (opsional)" value={draftLabel} onChange={(e) => setDraftLabel(e.target.value)} placeholder="Mis. Versi singkat" />
-          <Textarea label={EVENT_TEXT_LABELS[openKey as EventTextKey]} rows={7} value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <div className="flex flex-wrap gap-1.5">
-            {EVENT_TEXT_TOKENS.map((t) => (
-              <button key={t} type="button" className="rounded-md bg-[var(--surface-alt)] px-2 py-1 font-mono text-[11px] font-bold text-brand-700"
-                onClick={() => setDraft((d) => `${d}${d && !d.endsWith(' ') ? ' ' : ''}${t}`)}>{t}</button>
-            ))}
-          </div>
-          <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Preview data contoh</p>
-            <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-slate-800">{preview || '(kosong)'}</p>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            {openKey === 'dm_rekrut' && (
-              <Button variant="ghost" onClick={async () => toast(await copyText(preview) ? 'Teks DM rekrut aktif disalin — tempel ke DM Instagram.' : 'Gagal menyalin teks DM rekrut.', 'success')}>
-                <Copy size={14} /> Salin teks DM rekrut aktif
-              </Button>
-            )}
-            {openKey === 'template_isian_peserta' && (
-              <>
-                <Button variant="ghost" onClick={async () => toast(await copyText(templateText) ? 'Template isian peserta disalin — tempel ke DM/WA peserta.' : 'Gagal menyalin template isian.', 'success')}>
-                  <Copy size={14} /> Salin template isian
-                </Button>
-                <Button variant="ghost" onClick={() => void shareText(templateText, 'Template isian peserta')}>
-                  <Share2 size={14} /> Bagikan template
-                </Button>
-              </>
-            )}
-            <Button variant="ghost" disabled={busy || !gasEnabled} onClick={() => void save(false)}>Simpan variasi</Button>
-            <Button disabled={busy || !gasEnabled} onClick={() => void save(true)}>{editingId ? 'Simpan & aktifkan' : 'Simpan & jadikan aktif'}</Button>
-          </div>
-        </div>
-      </Card>
-      {row && row.variants.length > 0 && (
-        <Card>
-          <SectionTitle title={`Variasi — ${row.label}`} subtitle="Satu yang aktif dipakai caption/WA/DM; menghapus yang aktif mengembalikan teks bawaan" />
-          <div className="space-y-2">
-            {row.variants.map((v) => (
-              <div key={v.id} className="rounded-xl border border-[var(--line)] p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-sm text-slate-900">{v.label || 'Variasi'}</strong>
-                  {v.isActive && <Badge tone="green">Aktif</Badge>}
-                  <span className="text-xs text-slate-500">{v.updatedBy} · {fmtDate(v.updatedAt)}</span>
-                </div>
-                <p className="mt-1 line-clamp-3 whitespace-pre-line break-words text-xs leading-relaxed text-slate-600">{v.body}</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {!v.isActive && <Button size="sm" variant="ghost" onClick={async () => {
-                    try { await gas('setActiveEventText', { id: v.id }, { withSession: true }); toast('Variasi diaktifkan.', 'success'); await load(); void gasRefresh() }
-                    catch (e) { toast(e instanceof Error ? e.message : 'Gagal mengaktifkan.', 'error') }
-                  }}>Jadikan aktif</Button>}
-                  <Button size="sm" variant="ghost" onClick={() => { setEditingId(v.id); setDraft(v.body); setDraftLabel(v.label || '') }}>Edit</Button>
-                  <Button size="sm" variant="danger" onClick={async () => {
-                    try { await gas('deleteEventText', { id: v.id }, { withSession: true }); toast('Variasi dihapus.', 'success'); setEditingId(''); await load(); void gasRefresh() }
-                    catch (e) { toast(e instanceof Error ? e.message : 'Gagal menghapus.', 'error') }
-                  }}><Trash2 size={13} /> Hapus</Button>
-                  <Button size="sm" variant="ghost" onClick={async () => toast(await copyText(renderEventText(v.body, sampleTokenValues(event))) ? 'Teks disalin.' : 'Gagal menyalin.', 'success')}><Copy size={13} /> Salin</Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
     </div>
   )
 }
@@ -482,8 +306,6 @@ const STATUS_CLASS: Record<TempelFieldStatus, string> = {
   'perlu-dicek': 'bg-amber-50 text-amber-800',
   kosong: 'bg-rose-50 text-rose-700',
 }
-
-const TEMPLATE_ISIAN_BAWAAN = 'Halo kak, silakan isi data peserta {event} tema {tema} ya:\n\nNama:\nUsia:\nDomisili:\nIG:\nWA:\nPaket:\n\nLalu kirim foto anaknya ya kak. Terima kasih!'
 
 export function DaftarManualForm() {
   const event = useActiveEvent()
@@ -657,10 +479,9 @@ export function DaftarManualForm() {
   addManualCouponRef.current = (code: string) => addManualCoupon(code)
 
   // --- Tempel data peserta ---------------------------------------------
-  const templateIsian = renderEventText(
-    (event.texts?.template_isian_peserta ?? '').trim() || TEMPLATE_ISIAN_BAWAAN,
-    { event: `Event Ke-${event.eventNumber}`, tema: event.theme, ig: '@lakshaphotocontest' },
-  )
+  // Satu sumber server template_isian_peserta — sama dengan kartu
+  // alat Template Isian di Pusat Teks.
+  const templateIsian = templateIsianText(event)
   const shareTemplate = async () => {
     try {
       if (navigator.share) { await navigator.share({ text: templateIsian }); return }

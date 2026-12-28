@@ -443,7 +443,7 @@ export function ShareFrameSection({ res }: { res: StatusLookupResult }) {
     status: r.status, designId: res.frameDesignId, photoCount: r.photos.length,
   })
   const shareEvent = state.events.find((e) => e.id === r.eventId)
-  const shareText = (shareEvent && renderActiveText(shareEvent, 'bagikan_link', tokenValuesForRegistration(r, shareEvent)))
+  const shareText = (shareEvent && renderActiveText(shareEvent, 'bagikan_link', tokenValuesForRegistration(r, shareEvent, { ig: eventIg(shareEvent) })))
     || frameShareText({ childName: r.childFullName, eventNumber: res.eventNumber, label: participantLabelOf(r) })
 
   const renderFramePng = async (): Promise<Blob> => {

@@ -9012,7 +9012,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v173'), 'CACHE sw.js belum naik ke v173')
+  assert.ok(sw.includes('laksha-tuah-v174'), 'CACHE sw.js belum naik ke v174')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9031,7 +9031,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v173')
+  assert.equal(APP_VERSION, 'v174')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11789,7 +11789,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v173'), 'CACHE sw.js belum naik ke v173')
+  assert.ok(sw.includes('laksha-tuah-v174'), 'CACHE sw.js belum naik ke v174')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13518,7 +13518,12 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 14)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122806)
+  // Token kosong/unknown dibuang bersih tanpa sisa tanda baca.
+  assert.equal(renderEventText('Halo {nama}, tema {tema} ({ig}) — {asing} selesai.', { tema: 'Candid' }), 'Halo, tema Candid — selesai.')
+  assert.equal(renderEventText('Nomor : {nomor}\nDomisili : {domisili}\nTema: {tema}', { nomor: '#001', tema: 'Candid' }), 'Nomor : #001\nTema: Candid')
+  assert.equal(renderEventText('Kode Anda: {kode}. Masukkan ya, {nama} dan {ig}.', {}), 'Kode Anda. Masukkan ya.')
+  assert.equal(renderEventText('Halo {event} tema {tema} ya:\n\nNama:\nIG:', { event: 'Event Ke-5', tema: 'Candid' }), 'Halo Event Ke-5 tema Candid ya:\n\nNama:\nIG:')
+  assert.equal(WEBAPP_REVISION, 2026122807)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
@@ -13550,6 +13555,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.ok(daftar.includes('validateGoldenTicket'))
   assert.ok(daftar.includes('PROMO'))
   const staff = readFileSync('src/components/LimaFiturStaff.tsx', 'utf8')
+    + readFileSync('src/components/PusatTeksPanel.tsx', 'utf8')
   for (const action of ['createGoldenTickets', 'listGoldenTickets', 'getEventTexts', 'saveEventText', 'savePackagePromo', 'createManualRegistration']) assert.ok(staff.includes(action), `aksi ${action} hilang`)
   // Daftar Manual pola usia manual sama form peserta: tulisan kecil
   // yang sama, komponen dua kotak usia yang sama, tautan balik sama;
@@ -13953,8 +13959,8 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v173'))
-  assert.equal(WEBAPP_REVISION, 2026122806)
+  assert.ok(sw.includes('laksha-tuah-v174'))
+  assert.equal(WEBAPP_REVISION, 2026122807)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
@@ -14047,8 +14053,8 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v173'))
-  assert.equal(WEBAPP_REVISION, 2026122806)
+  assert.ok(sw.includes('laksha-tuah-v174'))
+  assert.equal(WEBAPP_REVISION, 2026122807)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })
 
@@ -14205,15 +14211,15 @@ test('edit peserta: pemetaan editVersion/frame/isWinner + antrean offline idempo
   assert.ok(form.includes('snapshot pemenang'), 'tanda pemenang snapshot beku')
   assert.ok(form.includes('Riwayat edit'), 'riwayat edit tampil')
   assert.ok(form.includes('confirmDuplicate'), 'dialog duplikat konfirmasi')
-  assert.ok(CHANGELOG[2].id === 'webapp-2026-12-28-galeri-peserta-rapi-v171', 'changelog v171 tetap ada')
-  assert.ok(CHANGELOG[2].title === 'Galeri Peserta lebih rapi', 'changelog galeri rapi')
-  assert.ok(CHANGELOG[2].items.join(' ').includes('frame sedang disiapkan'), 'changelog placeholder frame')
-  assert.ok(CHANGELOG[4].items.join(' ').includes('Keluar dari akun?'), 'changelog konfirmasi keluar tetap ada')
+  assert.ok(CHANGELOG[3].id === 'webapp-2026-12-28-galeri-peserta-rapi-v171', 'changelog v171 tetap ada')
+  assert.ok(CHANGELOG[3].title === 'Galeri Peserta lebih rapi', 'changelog galeri rapi')
+  assert.ok(CHANGELOG[3].items.join(' ').includes('frame sedang disiapkan'), 'changelog placeholder frame')
+  assert.ok(CHANGELOG[5].items.join(' ').includes('Keluar dari akun?'), 'changelog konfirmasi keluar tetap ada')
   const layout = readSrc('src/components/Layout.tsx')
   assert.ok(layout.includes('keepMenuOpenRef.current = true'), 'switch ruang tidak menutup sheet')
   assert.ok(layout.includes('Keluar dari akun?') && layout.includes('setLogoutConfirm(true)'), 'keluar wajib konfirmasi')
   assert.ok(!layout.includes('> Keluar\n          </button>'), 'tidak ada tombol Keluar besar di footer')
-  assert.equal(WEBAPP_REVISION, 2026122806)
+  assert.equal(WEBAPP_REVISION, 2026122807)
 })
 
 test('tombol/header/menu rapi v172: CTA sama besar, badge di dalam, kontak utuh', () => {
@@ -14226,6 +14232,6 @@ test('tombol/header/menu rapi v172: CTA sama besar, badge di dalam, kontak utuh'
   assert.ok(layout.includes('absolute right-1 top-1'), 'badge RoleSwitch di dalam tombol')
   assert.ok(layout.includes('grid grid-cols-1 gap-1.5 px-1') && layout.includes('w-full whitespace-nowrap px-3 py-2.5'), 'kontak Menu Publik bertumpuk penuh utuh')
   assert.ok(!layout.includes('truncate whitespace-nowrap font-display'), 'judul header staff tidak terpotong kasar')
-  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-daftar-anti-crash-v173', 'changelog v173 teratas')
-  assert.equal(WEBAPP_REVISION, 2026122806)
+  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-pusat-teks-ringkas-v174', 'changelog v174 teratas')
+  assert.equal(WEBAPP_REVISION, 2026122807)
 })
