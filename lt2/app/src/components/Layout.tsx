@@ -154,10 +154,12 @@ export function RoleSwitch({ current, sessionRole, onNavigate, onActiveTap, comp
               disabled={o.disabled}
               title={o.disabled ? o.reason : active ? 'Ketuk lagi untuk menutup menu' : undefined}
               onClick={() => { if (active) { onActiveTap?.(); return } onNavigate?.(); navigate(roleHome[o.role]) }}
-              className={`app-press relative flex min-h-14 items-center justify-center gap-1.5 rounded-xl px-2 py-3 text-sm font-bold transition-colors duration-200 ${active ? 'bg-brand-700 text-white shadow-[0_6px_14px_-6px_rgba(94,20,46,0.6)]' : o.disabled ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-white hover:text-brand-700'}`}
+              className={`app-press relative flex min-h-14 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1.5 py-3 text-sm font-bold transition-colors duration-200 ${active ? 'bg-brand-700 text-white shadow-[0_6px_14px_-6px_rgba(94,20,46,0.6)]' : o.disabled ? 'cursor-not-allowed text-slate-300' : 'text-slate-500 hover:bg-white hover:text-brand-700'}`}
             >
-              {o.icon} {o.label}
-              {!active && <NavBadge count={attentionTotals?.[o.role] ?? 0} className="absolute -right-1 -top-1" />}
+              <span className="flex shrink-0 items-center" aria-hidden="true">{o.icon}</span>
+              <span className="min-w-0 break-words leading-tight">{o.label}</span>
+              {/* Badge perhatian di DALAM tombol, tidak mepet/keluar tepi. */}
+              {!active && <NavBadge count={attentionTotals?.[o.role] ?? 0} className="absolute right-1 top-1" />}
             </button>
           )
         })}
@@ -347,14 +349,14 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className={`shrink-0 border-t border-[var(--line)] bg-white ${compact ? 'px-4 pb-4 pt-3' : 'p-4'}`}>
       {session ? (
         <>
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1">
             <p className="text-xs font-semibold text-[var(--dim)]">Masuk sebagai</p>
             <button type="button" onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="app-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut size={17} /></button>
             {/* Versi hanya untuk staf yang masuk (penanda diagnostik) —
                 publik tidak perlu melihat "Versi vXXX" di menu Lainnya
                 (review live 2026-12-25). Versi + peran sebaris supaya
                 footer ringkas. */}
-            <p className="shrink-0 text-xs font-semibold text-[var(--dim)]">Versi {APP_VERSION} · {session.role === 'OWNER' ? 'Owner' : 'Admin'}</p>
+            <p className="shrink-0 whitespace-nowrap text-xs font-semibold text-[var(--dim)]">Versi {APP_VERSION} · {session.role === 'OWNER' ? 'Owner' : 'Admin'}</p>
           </div>
           <p className="break-words px-1 pt-1 text-base font-semibold leading-snug text-slate-800">{session.name}</p>
           {/* Email panjang tampil utuh dengan break-all di barisnya
@@ -373,12 +375,14 @@ export function Layout({ children }: { children: ReactNode }) {
               tetap #/login langsung / tombol Masuk di header. Sebagai
               gantinya kontak panitia yang mudah ditemukan. */}
           <p className={`px-2 ${compact ? 'pb-1.5' : 'pb-2'} text-[11px] font-semibold text-[var(--dim)]`}>Hubungi panitia</p>
-          <div className="flex flex-wrap gap-1.5 px-1">
-            <a href={eventWaLink(openEvent)} target="_blank" rel="noreferrer" className="btn btn-primary px-3 py-2 text-xs">
-              <MessageCircle size={14} /> WhatsApp {eventWa(openEvent)}
+          {/* Kontak utuh tidak terpotong: bertumpuk penuh selebar menu
+              (nomor WA + username IG selalu terbaca lengkap). */}
+          <div className="grid grid-cols-1 gap-1.5 px-1">
+            <a href={eventWaLink(openEvent)} target="_blank" rel="noreferrer" className="btn btn-primary w-full whitespace-nowrap px-3 py-2.5 text-xs">
+              <MessageCircle size={14} className="shrink-0" /> <span>WhatsApp {eventWa(openEvent)}</span>
             </a>
-            <a href={eventIgLink(openEvent)} target="_blank" rel="noreferrer" className="btn btn-ghost px-3 py-2 text-xs">
-              <Instagram size={14} /> {eventIg(openEvent)}
+            <a href={eventIgLink(openEvent)} target="_blank" rel="noreferrer" className="btn btn-ghost w-full whitespace-nowrap bg-white px-3 py-2.5 text-xs">
+              <Instagram size={14} className="shrink-0" /> <span>{eventIg(openEvent)}</span>
             </a>
           </div>
           <p className={`px-2 ${compact ? 'pt-1.5' : 'pt-2'} text-[11px] leading-relaxed text-slate-500`}>Tanya pendaftaran, pembayaran, dan pengumuman lewat WhatsApp atau Instagram resmi.</p>
@@ -427,13 +431,13 @@ export function Layout({ children }: { children: ReactNode }) {
       {mobileOpen && <div className="animate-fade fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setMobileOpen(false)} />}
       <aside className={`fixed z-40 flex h-full w-[260px] flex-col border-r border-[var(--line)] bg-white text-slate-600 shadow-[16px_0_40px_-24px_rgba(101,45,63,0.35)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none print:hidden ${mobileOpen ? 'translate-x-0' : '-translate-x-full max-lg:hidden'}`}>
         <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-3">
-          <div className="flex items-center gap-2.5">
-            <div className="rounded-xl flex h-9 w-9 items-center justify-center bg-brand-700 text-white">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="rounded-xl flex h-9 w-9 shrink-0 items-center justify-center bg-brand-700 text-white">
               <Camera size={18} strokeWidth={2.4} />
             </div>
-            <div>
-              <p className="font-display text-sm font-bold leading-tight text-slate-900">Laksha Tuah</p>
-              <p className="text-[11px] font-medium text-[var(--dim)]">Photo Contest</p>
+            <div className="min-w-0">
+              <p className="break-words font-display text-sm font-bold leading-tight text-slate-900">Laksha Tuah</p>
+              <p className="break-words text-[11px] font-medium leading-tight text-[var(--dim)]">Photo Contest</p>
             </div>
           </div>
           <button className="app-press flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-brand-50 hover:text-brand-700 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Tutup menu"><X size={18} /></button>
@@ -442,13 +446,13 @@ export function Layout({ children }: { children: ReactNode }) {
         {/* Header event ringkas: satu kartu pendek, judul membungkus
             (tidak terpotong), badge peran + status sebaris. */}
         <div className="mx-3 mb-2 shrink-0 rounded-xl border border-[var(--line)] bg-[var(--canvas)] px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <p className="text-[11px] font-medium text-[var(--dim)]">Sedang dikelola</p>
-            <span className="flex shrink-0 items-center gap-1.5">
+            <span className="flex flex-wrap items-center gap-1.5">
               <Badge tone={role === 'OWNER' ? 'amber' : role === 'ADMIN' ? 'blue' : 'green'}>
                 {role === 'OWNER' && <Crown size={11} />}{roleLabel[role]}
               </Badge>
-              <span className="text-[11px] text-slate-500">{openEvent ? publicEventStatusLabel(openEvent) : ''}</span>
+              <span className="break-words text-[11px] leading-tight text-slate-500">{openEvent ? publicEventStatusLabel(openEvent) : ''}</span>
             </span>
           </div>
           <p className="mt-0.5 break-words text-[13px] font-semibold leading-snug text-slate-900">{openEvent?.title ?? '-'}</p>
@@ -472,7 +476,7 @@ export function Layout({ children }: { children: ReactNode }) {
                       onClick={() => setMobileOpen(false)}
                       className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 ${isActive ? 'bg-brand-50 font-semibold text-brand-700 shadow-[inset_0_0_0_1px_var(--color-brand-100)]' : 'text-slate-600 hover:bg-brand-50/60 hover:text-slate-900'}`}
                     >
-                      {item.icon}<span className="flex-1">{item.label}</span>
+                      <span className="flex shrink-0 items-center" aria-hidden="true">{item.icon}</span><span className="min-w-0 flex-1 break-words leading-snug">{item.label}</span>
                       <NavBadge count={attentionCount(item.to)} />
                     </NavLink>
                   ))}
@@ -505,46 +509,49 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col print:block">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--line)] bg-white/95 px-3 sm:px-4 md:px-7 print:hidden">
+        <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] bg-white/95 px-2.5 py-1.5 sm:px-4 md:px-7 print:hidden">
           {role === 'PUBLIC' ? (
             <>
-              <Link to="/public/beranda" className="app-press flex shrink-0 items-center gap-2.5 rounded-xl" aria-label="Ke Beranda Laksha Tuah Photo Contest">
-                <span className="rounded-xl flex h-10 w-10 shrink-0 items-center justify-center bg-brand-700 text-white"><Camera size={18} strokeWidth={2.3} /></span>
-                <span className="leading-tight">
-                  <span className="block whitespace-nowrap font-display text-sm font-bold text-slate-900">Laksha Tuah</span>
-                  <span className="block whitespace-nowrap text-[11px] font-medium text-[var(--dim)]">Photo Contest</span>
+              <Link to="/public/beranda" className="app-press flex min-w-0 flex-1 items-center gap-2 rounded-xl sm:gap-2.5" aria-label="Ke Beranda Laksha Tuah Photo Contest">
+                <span className="rounded-xl flex h-9 w-9 shrink-0 items-center justify-center bg-brand-700 text-white sm:h-10 sm:w-10"><Camera size={18} strokeWidth={2.3} /></span>
+                <span className="min-w-0 leading-tight">
+                  <span className="block break-words font-display text-[13px] font-bold leading-tight text-slate-900 sm:text-sm">Laksha Tuah</span>
+                  <span className="block break-words text-[11px] font-medium leading-tight text-[var(--dim)]">Photo Contest</span>
                 </span>
               </Link>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <span className="hidden text-[11px] text-slate-500 sm:inline">
                   {openEvent ? publicEventStatusLabel(openEvent) : 'Event'}
                 </span>
-                <Badge tone={openEvent && isRegistrationOpen(openEvent) ? 'green' : 'amber'}>{openEvent ? `Event Ke-${openEvent.eventNumber}` : 'Belum ada event'}</Badge>
+                <span className="shrink-0 [&_.chip]:px-2 sm:[&_.chip]:px-2.5"><Badge tone={openEvent && isRegistrationOpen(openEvent) ? 'green' : 'amber'}>{openEvent ? `Event Ke-${openEvent.eventNumber}` : 'Belum ada event'}</Badge></span>
                 {session ? (
-                  <Link to={roleHome[session.role]} className="app-press relative inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-brand-800 sm:px-3" aria-label={`Kembali ke Ruang ${session.role === 'OWNER' ? 'Owner' : 'Admin'}`}>
-                    {session.role === 'OWNER' ? <Crown size={12} /> : <Users size={12} />} Ruang {session.role === 'OWNER' ? 'Owner' : 'Admin'}
-                    <NavBadge count={(attentionTotals.ADMIN ?? 0) + (attentionTotals.OWNER ?? 0)} className="absolute -right-1.5 -top-1.5" />
+                  <Link to={roleHome[session.role]} className="app-press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-brand-700 px-2 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-brand-800 sm:px-3" aria-label={`Kembali ke Ruang ${session.role === 'OWNER' ? 'Owner' : 'Admin'}`}>
+                    {session.role === 'OWNER' ? <Crown size={12} className="shrink-0" /> : <Users size={12} className="shrink-0" />} Ruang {session.role === 'OWNER' ? 'Owner' : 'Admin'}
+                    {/* Badge di dalam tombol, jauh dari tepi layar. */}
+                    <NavBadge count={(attentionTotals.ADMIN ?? 0) + (attentionTotals.OWNER ?? 0)} />
                   </Link>
                 ) : (
-                  <Link to="/login" className="app-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700">
-                    <LogIn size={12} /> Masuk
+                  <Link to="/login" className="app-press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--line)] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700 sm:px-3">
+                    <LogIn size={12} className="shrink-0" /> Masuk
                   </Link>
                 )}
               </div>
             </>
           ) : (
             <>
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
                 <button className="app-press flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition hover:bg-brand-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Buka menu"><Menu size={22} /></button>
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] font-medium text-[var(--dim)]">Laksha Tuah Photo Contest · v{WEBAPP_REVISION}</p>
-                  <h1 className="truncate whitespace-nowrap font-display text-[15px] font-bold text-slate-900 md:text-lg">{activeLabel}</h1>
+                  {/* Subjudul + judul membungkus rapi di layar sempit,
+                      tidak terpotong kasar (header tumbuh seperlunya). */}
+                  <p className="break-words text-[11px] font-medium leading-tight text-[var(--dim)]">Laksha Tuah Photo Contest · v{WEBAPP_REVISION}</p>
+                  <h1 className="break-words font-display text-[15px] font-bold leading-tight text-slate-900 md:text-lg">{activeLabel}</h1>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <div className="relative">
-                  <button onClick={() => setEventMenu(!eventMenu)} aria-expanded={eventMenu} aria-haspopup="listbox" aria-label={`Event aktif: Event Ke-${openEvent?.eventNumber ?? '-'} — ganti event`} className="app-press flex max-w-[8.75rem] items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-100 sm:max-w-none">
-                    <span className="truncate">{openEvent ? `Event Ke-${openEvent.eventNumber}` : 'Belum ada event'}</span>
+                  <button onClick={() => setEventMenu(!eventMenu)} aria-expanded={eventMenu} aria-haspopup="listbox" aria-label={`Event aktif: Event Ke-${openEvent?.eventNumber ?? '-'} — ganti event`} className="app-press flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--line)] bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-100 sm:px-3">
+                    <span>{openEvent ? `Event Ke-${openEvent.eventNumber}` : 'Belum ada event'}</span>
                     <ChevronDown size={14} className={`shrink-0 text-brand-700 transition-transform duration-300 ${eventMenu ? 'rotate-180' : ''}`} />
                   </button>
                   {eventMenu && (
@@ -560,8 +567,8 @@ export function Layout({ children }: { children: ReactNode }) {
                               <span className="flex min-w-0 items-center gap-2">
                                 <span className={`flex h-4 w-4 shrink-0 items-center justify-center ${isActiveEvent ? 'text-brand-700' : 'text-transparent'}`}><Check size={13} strokeWidth={3} /></span>
                                 <span className="min-w-0">
-                                  <span className="block truncate font-semibold text-slate-800">Event Ke-{e.eventNumber}</span>
-                                  {e.title && <span className="block truncate text-[11px] font-normal text-slate-500">{e.title}</span>}
+                                  <span className="block break-words font-semibold leading-tight text-slate-800">Event Ke-{e.eventNumber}</span>
+                                  {e.title && <span className="block break-words text-[11px] font-normal leading-tight text-slate-500">{e.title}</span>}
                                 </span>
                               </span>
                               <Badge tone={eventStatusTone(e)}>{publicEventStatusLabel(e)}</Badge>
@@ -572,10 +579,10 @@ export function Layout({ children }: { children: ReactNode }) {
                     </>
                   )}
                 </div>
-                <div className="hidden min-w-0 max-w-44 items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 sm:flex">
-                  <span className="truncate">{session?.name ?? state.currentUser?.name ?? 'Tamu Publik'}</span>
+                <div className="hidden min-w-0 max-w-44 items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 lg:flex">
+                  <span className="break-words leading-tight">{session?.name ?? state.currentUser?.name ?? 'Tamu Publik'}</span>
                 </div>
-                <button onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="btn btn-ghost px-2.5 py-1.5 text-xs">
+                <button onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="btn btn-ghost shrink-0 px-2.5 py-1.5 text-xs">
                   <LogOut size={15} />
                 </button>
               </div>
@@ -597,7 +604,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         )}
         {new URLSearchParams(location.search).get('dari') === 'wizard' && !location.pathname.startsWith('/owner/setup') && (
-          <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-3 py-2 print:hidden lg:mx-7">
+          <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-brand-100 bg-brand-50 px-3 py-2 print:hidden lg:mx-7">
             <p className="min-w-0 flex-1 text-xs font-medium text-brand-900">Anda datang dari Wizard Setup — selesaikan di sini, lalu kembali untuk melihat statusnya terbarui.</p>
             <Link to={`/owner/setup?langkah=${new URLSearchParams(location.search).get('langkah') ?? ''}`} className="btn btn-primary shrink-0 px-3 py-1.5 text-xs">Kembali ke Wizard Setup</Link>
           </div>
@@ -633,9 +640,9 @@ export function Layout({ children }: { children: ReactNode }) {
                   <>
                     <span className={`relative flex h-7 w-10 items-center justify-center rounded-full transition-colors duration-300 ${primary || isActive ? 'bg-brand-700 text-white shadow-[0_6px_14px_-6px_rgba(94,20,46,0.6)]' : 'text-slate-400'}`}>
                       {item.icon}
-                      <NavBadge count={badgeCount} className="absolute -right-0.5 -top-0.5" />
+                      <NavBadge count={badgeCount} className="absolute right-0.5 top-0.5" />
                     </span>
-                    <span className={`max-w-full truncate text-[10px] font-semibold transition-colors duration-300 ${isActive || primary ? 'text-brand-700' : 'text-slate-500'}`}>{shortLabel[item.label] ?? item.label}</span>
+                    <span className={`max-w-full break-words text-center text-[10px] font-semibold leading-tight transition-colors duration-300 ${isActive || primary ? 'text-brand-700' : 'text-slate-500'}`}>{shortLabel[item.label] ?? item.label}</span>
                   </>
                 )}
               </NavLink>
@@ -651,7 +658,7 @@ export function Layout({ children }: { children: ReactNode }) {
             >
               <span className={`relative flex h-7 w-10 items-center justify-center rounded-full transition-colors duration-300 ${overflowActive ? 'bg-brand-700 text-white' : 'text-slate-400'}`}>
                 <LayoutGrid size={19} />
-                <NavBadge count={overflowAttention} className="absolute -right-0.5 -top-0.5" />
+                <NavBadge count={overflowAttention} className="absolute right-0.5 top-0.5" />
               </span>
               <span className={`text-[10px] font-semibold transition-colors duration-300 ${overflowActive ? 'text-brand-700' : 'text-slate-500'}`}>Lainnya</span>
             </button>
@@ -666,8 +673,8 @@ export function Layout({ children }: { children: ReactNode }) {
           <div className="animate-sheet absolute inset-x-0 bottom-0 flex max-h-[92dvh] flex-col rounded-t-3xl bg-white pt-1.5">
             <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-slate-200" aria-hidden="true" />
             <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-1">
-              <div className="min-w-0">
-                <p className="font-display text-sm font-bold leading-tight text-slate-900">Menu {roleLabel[role]}</p>
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-display text-sm font-bold leading-tight text-slate-900">Menu {roleLabel[role]}</p>
                 <p className="break-words text-[11px] leading-tight text-slate-500">
                   {openEvent ? `Event Ke-${openEvent.eventNumber} · ${openEvent.theme} · ${publicEventStatusLabel(openEvent)}` : 'Belum ada event'}
                 </p>

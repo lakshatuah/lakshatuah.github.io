@@ -468,9 +468,9 @@ export function Beranda() {
         <div className="grid md:grid-cols-[1.05fr_1fr]">
           <div className="flex flex-col justify-center px-3.5 py-3 md:px-9 md:py-10">
             <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
-              <span className="chip bg-brand-700 text-white">Event Ke-{event.eventNumber}</span>
+              <span className="chip shrink-0 bg-brand-700 text-white">Event Ke-{event.eventNumber}</span>
               <Badge tone={eventStatusTone(event)}>{statusLabel}</Badge>
-              <span className="chip bg-gold-100 text-gold-800 ring-1 ring-gold-200">Tema: {event.theme}</span>
+              <span className="chip max-w-full whitespace-normal break-words bg-gold-100 text-left leading-tight text-gold-800 ring-1 ring-gold-200">Tema: {event.theme}</span>
             </div>
             <h1 className="mt-2 break-words font-display text-[22px] font-extrabold leading-[1.08] text-slate-900 md:mt-4 md:text-[2.6rem] md:leading-[1.05]">
               {home.heroTitle}
@@ -478,12 +478,15 @@ export function Beranda() {
             <p className="mt-1.5 max-w-xl break-words text-xs leading-relaxed text-slate-600 md:mt-3 md:text-base md:leading-relaxed">
               {homeHeroParagraph(event, home.heroText)}
             </p>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2 md:mt-6 md:gap-3">
-              <Link to={primaryCta.to} className="btn btn-primary px-3.5 py-2 text-[13px] md:px-5 md:py-3 md:text-base">
-                {primaryCta.label}
+            {/* CTA berpasangan sama lebar + sama tinggi memenuhi kartu:
+                grid 2 kolom (1 kolom penuh bila CTA tunggal), Daftar
+                maroon, Cek Status putih. Label membungkus, tidak terpotong. */}
+            <div className={`mt-2.5 grid w-full items-stretch gap-2 md:mt-6 md:max-w-xl md:gap-3 ${primaryCta.to !== '/public/status' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <Link to={primaryCta.to} className="btn btn-primary min-h-11 w-full px-2 py-2 text-center text-[13px] leading-tight md:min-h-12 md:px-5 md:py-3 md:text-base">
+                <span className="min-w-0 break-words">{primaryCta.label}</span>
               </Link>
               {primaryCta.to !== '/public/status' && (
-                <Link to="/public/status" className="btn btn-ghost px-3.5 py-2 text-[13px] md:px-5 md:py-3 md:text-base">{home.ctaSecondaryLabel}</Link>
+                <Link to="/public/status" className="btn btn-ghost min-h-11 w-full bg-white px-2 py-2 text-center text-[13px] leading-tight md:min-h-12 md:px-5 md:py-3 md:text-base"><span className="min-w-0 break-words">{home.ctaSecondaryLabel}</span></Link>
               )}
             </div>
             {home.showCountdown && isOpen && <CloseCountdown closeDate={event.closeDate} />}

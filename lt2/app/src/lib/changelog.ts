@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122804
+export const WEBAPP_REVISION = 2026122805
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-tombol-header-menu-rapi-v172",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Tombol Beranda, header, dan menu lebih rapi",
+    "items": [
+      "Tombol Daftar Sekarang dan Cek Status di Beranda kini sama lebar dan sama tinggi berjajar memenuhi kartu (Daftar maroon, Cek Status putih).",
+      "Tombol Ruang Owner/Admin/Publik dan badge perhatian tidak lagi mepet tepi: badge berada di dalam tombol. Chip Event dan subjudul header tidak terpotong kasar di layar sempit.",
+      "Menu Publik: tombol WhatsApp dan Instagram tampil utuh dengan nomor dan username lengkap, bertumpuk penuh di layar sempit. Label header dan menu Publik/Admin/Owner disisir agar tidak terpotong. Fungsi, badge, kontak, dan data tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-galeri-peserta-rapi-v171",
     "date": "2026-12-28",
