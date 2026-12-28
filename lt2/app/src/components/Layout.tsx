@@ -1,5 +1,5 @@
 import { Camera, Check, CreditCard, Crown, Home, Images, Instagram, LayoutDashboard, LayoutGrid, Megaphone, MessageCircle, Ticket, Search, Star, ImagePlus, Trophy, Truck, CalendarCog, Palette, Gavel, ChartNoAxesCombined, Wallet, Users, LogOut, ChevronDown, Menu, X, Package, Download, LogIn, FlaskConical, Type, Wand2, FileText, ShieldCheck, ScrollText, Info, Bell } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/store'
 import { APP_VERSION } from '../lib/appUpdate'
@@ -237,6 +237,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [eventMenu, setEventMenu] = useState(false)
+  const [logoutConfirm, setLogoutConfirm] = useState(false)
+  const keepMenuOpenRef = useRef(false)
   // Peran tampilan mengikuti rute aktif: begitu navigasi berpindah, sidebar,
   // header, dan bilah bawah langsung berganti ke peran tujuan tanpa menunggu
   // penyimpanan peran di server selesai — perpindahan peran terasa instan.
@@ -307,7 +309,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   // Editor Craft tidak dipanaskan sejak staf masuk: iframe editor +
   // font hanya dimuat saat Edit/Template benar-benar dibuka (RAM 4 GB).
-  useEffect(() => { setSheetOpen(false) }, [location.pathname])
+  useEffect(() => { if (keepMenuOpenRef.current) { keepMenuOpenRef.current = false; return }; setSheetOpen(false) }, [location.pathname])
   useEffect(() => { setEventMenu(false) }, [location.pathname])
   useEffect(() => {
     if (!eventMenu) return
@@ -317,8 +319,10 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [eventMenu])
 
   const doSignOut = () => {
+    setLogoutConfirm(false)
     signOut()
     setMobileOpen(false)
+    setSheetOpen(false)
     navigate('/login')
   }
 
@@ -338,8 +342,9 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className={`shrink-0 border-t border-[var(--line)] bg-white ${compact ? 'px-3 py-2' : 'p-3'}`}>
       {session ? (
         <>
-          <div className="flex items-baseline justify-between gap-2 px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             <p className="text-[11px] font-semibold text-[var(--dim)]">Masuk sebagai</p>
+            <button type="button" onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="app-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><LogOut size={14} /></button>
             {/* Versi hanya untuk staf yang masuk (penanda diagnostik) —
                 publik tidak perlu melihat "Versi vXXX" di menu Lainnya
                 (review live 2026-12-25). Versi + peran sebaris supaya
@@ -352,12 +357,9 @@ export function Layout({ children }: { children: ReactNode }) {
           <p className="break-all px-1 pt-0.5 text-[11px] leading-snug text-slate-500">{session.email}</p>
           {withSwitch && (
             <div className={compact ? 'mt-1.5' : 'mt-2'}>
-              <RoleSwitch current={role} sessionRole={session.role} compact attentionTotals={attentionTotals} onNavigate={() => { setMobileOpen(false); setSheetOpen(false) }} />
+              <RoleSwitch current={role} sessionRole={session.role} compact attentionTotals={attentionTotals} onNavigate={() => { keepMenuOpenRef.current = true }} />
             </div>
           )}
-          <button onClick={doSignOut} className="mt-1.5 flex min-h-10 w-full items-center justify-center gap-1 rounded-lg bg-[var(--surface-alt)] px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-rose-50 hover:text-rose-600">
-            <LogOut size={12} /> Keluar
-          </button>
         </>
       ) : (
         <>
@@ -568,7 +570,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <div className="hidden min-w-0 max-w-44 items-center gap-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 sm:flex">
                   <span className="truncate">{session?.name ?? state.currentUser?.name ?? 'Tamu Publik'}</span>
                 </div>
-                <button onClick={doSignOut} title="Keluar" aria-label="Keluar" className="btn btn-ghost px-2.5 py-1.5 text-xs">
+                <button onClick={() => setLogoutConfirm(true)} title="Keluar" aria-label="Keluar" className="btn btn-ghost px-2.5 py-1.5 text-xs">
                   <LogOut size={15} />
                 </button>
               </div>
@@ -700,6 +702,19 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
             <div className="shrink-0 pb-[env(safe-area-inset-bottom,0px)]">
               {renderSessionBlock(true, true)}
+            </div>
+          </div>
+        </div>
+      )}
+      {logoutConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Konfirmasi keluar">
+          <div className="animate-fade absolute inset-0 bg-brand-900/50" onClick={() => setLogoutConfirm(false)} />
+          <div className="animate-pop relative w-full max-w-xs rounded-2xl bg-white p-4 shadow-xl">
+            <p className="font-display text-base font-bold text-slate-900">Keluar dari akun?</p>
+            <p className="pt-1 text-xs leading-relaxed text-slate-500">Kamu harus masuk lagi untuk membuka ruang Admin/Owner.</p>
+            <div className="flex gap-2 pt-4">
+              <button type="button" onClick={() => setLogoutConfirm(false)} className="btn btn-ghost flex-1 px-3 py-2 text-xs">Batal</button>
+              <button type="button" onClick={doSignOut} className="btn flex-1 bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700">Keluar</button>
             </div>
           </div>
         </div>

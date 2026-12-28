@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122801
+export const WEBAPP_REVISION = 2026122802
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-menu-footer-aman-v169",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Menu ringkas: Keluar tidak rawan kepencet, pindah ruang langsung tampil",
+    "items": [
+      "Footer menu Admin/Owner tetap statis dan ringkas, tetapi tombol Keluar tidak lagi sejajar Pindah ruang. Keluar kini ikon kecil di bagian identitas dan selalu meminta konfirmasi Keluar dari akun? dengan pilihan Batal/Keluar, termasuk ikon keluar di header, jadi satu ketukan tidak sengaja tidak langsung mengeluarkan akun.",
+      "Pindah ruang kembali tiga tombol berjajar penuh selebar footer: Publik, Admin, Owner. Mengetuk ruang lain langsung mengganti isi menu, judul, badge, dan peran aktif di sheet yang sama tanpa menutup lalu membuka menu lagi. Area menu tetap menggulir sendiri dan menu terakhir tetap tercapai di HP kecil.",
+      "Aplikasi Android 2.8.30 memakai perilaku yang sama. Data peserta, harga, hadiah, kupon, dan template tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-edit-data-peserta-v168",
     "date": "2026-12-28",
