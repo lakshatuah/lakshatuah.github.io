@@ -6894,7 +6894,9 @@ test('Layout: nav bawah in-flow (shrink-0, bukan fixed) + lembar Lainnya memakai
   act(() => { moreBtn.props.onClick() })
   assert.equal(renderer.root.findAllByType(RoleSwitch).length, 0, 'lembar saat signed-out tidak boleh menambah RoleSwitch')
   const text = JSON.stringify(renderer.toJSON())
-  assert.ok(text.includes('max-h-[100dvh]'), 'lembar Lainnya harus max-h 100dvh')
+  assert.ok(text.includes('max-h-[92dvh]'), 'lembar Lainnya ringkas max-h 92dvh, tidak penuh selayar')
+  assert.ok(text.includes('min-h-0 flex-1 overflow-y-auto'), 'area menu lembar scroll sendiri di atas footer statis')
+  assert.ok(text.includes('grid grid-cols-2'), 'menu lembar 2 kolom ikon+label')
   assert.equal((text.match(/Pindah ruang/g) ?? []).length, 0, 'saat signed-out, "Pindah ruang" tidak boleh muncul (hanya ada di RoleSwitch saat masuk)')
   assert.equal(text.includes('Keluar'), false, 'saat signed-out lembar tidak boleh menampilkan tombol Keluar')
   act(() => renderer.unmount())
@@ -6921,15 +6923,30 @@ test('Layout: lembar Lainnya saat masuk menampilkan blok sesi + Keluar', () => {
   reset2()
 })
 
-test('Layout: lembar Lainnya rapat tanpa slot kosong (tile melebar mengisi baris)', () => {
-  // User 2026-12-12: menu Lainnya harus selalu rapat, tidak ada ruang
-  // kosong ompong. Grid 4 kolom tetap menyisakan slot kosong di baris
-  // terakhir grup (mis. grup 2 menu = separuh baris kosong); tile flex
-  // dengan basis seperempat baris + grow melebar mengisi sisa baris.
+test('Layout: menu Admin/Owner ringkas 2 kolom + footer sesi statis (2026-12-28)', () => {
+  // Menu tidak penuh selayar: sheet max-h 92dvh, area menu scroll
+  // (flex-1 min-h-0), footer Masuk sebagai statis shrink-0 selalu
+  // terlihat dan tidak menutupi menu terakhir. Grup rapat 2 kolom
+  // ikon+label pendek jelas, label membungkus tidak terpotong, tile
+  // terakhir grup ganjil melebar penuh (tidak ompong), urutan grup
+  // dan semua menu tetap.
   const src = readSrc('src/components/Layout.tsx')
-  assert.ok(src.includes('flex flex-wrap gap-1'), 'wadah tile lembar harus flex flex-wrap')
-  assert.ok(src.includes('grow basis-[calc(25%-3px)]'), 'tile lembar harus grow dengan basis seperempat baris')
-  assert.equal(src.includes('grid grid-cols-4'), false, 'grid 4 kolom tetap menyisakan slot ompong di lembar')
+  assert.ok(src.includes('max-h-[92dvh]'), 'sheet tidak boleh penuh selayar')
+  assert.equal(src.includes('max-h-[100dvh]'), false, 'sheet 100dvh lama harus hilang')
+  assert.ok((src.match(/grid grid-cols-2 gap-1\.5/g) ?? []).length >= 2, 'sheet + sidebar Admin/Owner sama-sama 2 kolom')
+  assert.ok(src.includes('min-h-0 flex-1 overflow-y-auto px-3 pb-2'), 'area menu sheet scroll sendiri')
+  assert.ok(src.includes('min-h-0 flex-1 overflow-y-auto px-3 pb-3'), 'area menu sidebar scroll sendiri')
+  assert.ok(src.includes('shrink-0 border-t border-[var(--line)] bg-white'), 'footer sesi statis shrink-0')
+  assert.ok(src.includes('col-span-2'), 'tile terakhir grup ganjil melebar penuh')
+  assert.ok(src.includes('break-words text-xs font-semibold leading-tight'), 'label menu membungkus, tidak truncate')
+  assert.ok(src.includes("'Pengaturan Notifikasi': 'Notifikasi'"), 'label Notifikasi pendek jelas, tidak terpotong')
+  assert.ok(src.includes('Versi {APP_VERSION}'), 'versi tetap di footer sesi')
+  assert.ok(src.includes('Masuk sebagai'), 'identitas tetap di footer sesi')
+  assert.equal(NAV.ADMIN.length, 9, 'menu Admin tidak ada yang hilang')
+  assert.equal(NAV.OWNER.length, 24, 'menu Owner tidak ada yang hilang')
+  assert.deepEqual(navGroups(NAV.OWNER).map((g) => g.label),
+    [null, 'Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem'],
+    'urutan grup Owner tidak berubah')
   // Pemindah ruang Admin hanya 2 opsi: kolom mengikuti jumlah opsi,
   // bukan grid-cols-3 tetap yang menyisakan slot ketiga kosong.
   assert.ok(src.includes("options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'"), 'kolom RoleSwitch harus mengikuti jumlah opsi')
@@ -8988,7 +9005,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v167'), 'CACHE sw.js belum naik ke v167')
+  assert.ok(sw.includes('laksha-tuah-v168'), 'CACHE sw.js belum naik ke v168')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9007,7 +9024,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v167')
+  assert.equal(APP_VERSION, 'v168')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11765,7 +11782,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v167'), 'CACHE sw.js belum naik ke v167')
+  assert.ok(sw.includes('laksha-tuah-v168'), 'CACHE sw.js belum naik ke v168')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13494,7 +13511,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 14)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122710)
+  assert.equal(WEBAPP_REVISION, 2026122801)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
@@ -13924,8 +13941,8 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v167'))
-  assert.equal(WEBAPP_REVISION, 2026122710)
+  assert.ok(sw.includes('laksha-tuah-v168'))
+  assert.equal(WEBAPP_REVISION, 2026122801)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
@@ -14018,8 +14035,8 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v167'))
-  assert.equal(WEBAPP_REVISION, 2026122710)
+  assert.ok(sw.includes('laksha-tuah-v168'))
+  assert.equal(WEBAPP_REVISION, 2026122801)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })
 
@@ -14119,4 +14136,62 @@ test('sinkron arsip instan v162: thumbnail dulu, paralel terbatas, cache + heade
   assert.ok(aset.includes('framedDisplayCountOf'), 'hitungan Ber-frame server+lokal')
   assert.ok(aset.includes('>Usia<') && aset.includes('>Domisili<') && aset.includes('>Instagram<'), 'header folder baris info berlabel')
   assert.ok(CHANGELOG.some((e) => e.id.includes('sinkron-arsip-instan')), 'changelog sinkron arsip instan tetap ada')
+})
+
+// --- Edit Data Peserta Admin/Owner + menu ringkas (webapp v168) --------
+test('edit peserta: pemetaan editVersion/frame/isWinner + antrean offline idempoten', async () => {
+  const mapped = mapGasRegistrationToLocal(
+    { id: 'reg-edit', eventId: 5, packageId: 'pkg-3', childFullName: 'Anak Edit', category: 'BABY', status: 'APPROVED', editVersion: 3, frameNeedsRegenerate: true, isWinner: true, lastEditedBy: 'owner@laksha.id' } as never,
+    [], new Map([['pkg-3', 7]]),
+  )
+  assert.equal(mapped.editVersion, 3)
+  assert.equal(mapped.frameNeedsRegenerate, true)
+  assert.equal(mapped.isWinner, true)
+  assert.equal(mapped.packageId, 7, 'packageId lokal numerik hasil peta')
+  assert.equal(mapped.gasPackageId, 'pkg-3', 'gasPackageId server untuk payload edit')
+  const ep = await import('../src/lib/editPeserta')
+  const payload = {
+    registrationId: 'reg-edit', editId: 'edit-uji-1', expectedVersion: 3,
+    childFullName: 'Anak Edit', ageMode: 'MANUAL' as const, manualAgeYears: 1, manualAgeMonths: 2,
+    domicile: 'Temanggung', instagramHandle: '@uji', whatsappNumber: '081234567890',
+    packageId: 'pkg-3', paymentStatus: 'PAID',
+  }
+  ep.queueEdit(payload, 'Tidak bisa menghubungi server.')
+  assert.equal(ep.queuedEditFor('reg-edit')?.payload.editId, 'edit-uji-1', 'antrean mempertahankan editId yang sama')
+  assert.equal(ep.queuedEditFor('reg-edit')?.payload.expectedVersion, 3)
+  ep.clearQueuedEdit('reg-edit', 'edit-lain')
+  assert.ok(ep.queuedEditFor('reg-edit'), 'clear dengan editId lain tidak menghapus antrean')
+  ep.clearQueuedEdit('reg-edit', 'edit-uji-1')
+  assert.equal(ep.queuedEditFor('reg-edit'), undefined)
+  // Validasi form + helper konflik/duplikat/jaringan.
+  assert.ok(ep.validateEditForm({ childFullName: '', domicile: 'X', instagramHandle: '', whatsappNumber: '', ageMode: 'MANUAL', birthDate: '', manualAgeYears: '1', manualAgeMonths: '0', hasStoredAge: true }))
+  assert.ok(ep.validateEditForm({ childFullName: 'A', domicile: 'X', instagramHandle: '@a b', whatsappNumber: '', ageMode: 'MANUAL', birthDate: '', manualAgeYears: '1', manualAgeMonths: '0', hasStoredAge: true }))
+  assert.ok(ep.validateEditForm({ childFullName: 'A', domicile: 'X', instagramHandle: '', whatsappNumber: '123', ageMode: 'MANUAL', birthDate: '', manualAgeYears: '1', manualAgeMonths: '0', hasStoredAge: true }))
+  assert.equal(ep.validateEditForm({ childFullName: 'A', domicile: 'X', instagramHandle: '@uji', whatsappNumber: '081234567890', ageMode: 'MANUAL', birthDate: '', manualAgeYears: '', manualAgeMonths: '', hasStoredAge: false }), '')
+  const dupErr = new GasError('duplikat', 'DUPLICATE_WARNING')
+  dupErr.data = { duplicates: [{ id: 'x', participantNumber: 2, childFullName: 'Kembar', category: 'BABY', whatsappNumber: '628123' }] }
+  const dupes = ep.duplicatesOfError(dupErr)
+  assert.equal(dupes.length, 1)
+  assert.equal((dupes[0] as unknown as Record<string, unknown>).whatsappNumber, undefined, 'duplikat tidak membawa WA')
+  assert.equal(ep.isVersionConflict(new GasError('konflik', 'VERSION_CONFLICT')), true)
+  assert.equal(ep.isNetworkFailure(new GasError('Tidak bisa menghubungi server. Periksa koneksi internet.')), true)
+  assert.equal(ep.isNetworkFailure(new GasError('ditolak server', 'VALIDATION')), false)
+  // unwrapGasResponse meneruskan payload penolakan (daftar duplikat).
+  assert.throws(() => unwrapGasResponse({ ok: false, code: 'DUPLICATE_WARNING', error: 'dup', duplicates: [{ id: 'x' }] }),
+    (e: unknown) => e instanceof GasError && Array.isArray((e as GasError).data?.duplicates))
+  // Kontrak sumber: tombol Edit data Aset + Verifikasi, kunci Admin/Golden.
+  const aset = readSrc('src/features/admin/AsetPeserta.tsx')
+  assert.ok(aset.includes('Edit data') && aset.includes('EditPesertaModal'), 'folder Aset punya Edit data')
+  assert.ok(aset.includes('Frame perlu generate ulang'), 'tanda frame Aset')
+  const verif = readSrc('src/features/admin/Verifikasi.tsx')
+  assert.ok(verif.includes('Edit data') && verif.includes('EditPesertaModal'), 'Verifikasi punya Edit data')
+  const form = readSrc('src/components/EditPeserta.tsx')
+  assert.ok(form.includes('Terkunci untuk Admin'), 'Admin melihat paket/status terkunci beralasan')
+  assert.ok(form.includes('Golden Ticket gratis (FREE)'), 'Golden terkunci FREE')
+  assert.ok(form.includes('snapshot pemenang'), 'tanda pemenang snapshot beku')
+  assert.ok(form.includes('Riwayat edit'), 'riwayat edit tampil')
+  assert.ok(form.includes('confirmDuplicate'), 'dialog duplikat konfirmasi')
+  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-edit-data-peserta-v168', 'changelog v168 teratas')
+  assert.ok(CHANGELOG[0].items.join(' ').includes('Menu Admin dan Owner lebih ringkas'), 'changelog menu ringkas')
+  assert.equal(WEBAPP_REVISION, 2026122801)
 })

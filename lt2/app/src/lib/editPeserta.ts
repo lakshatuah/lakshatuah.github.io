@@ -1,0 +1,187 @@
+/**
+ * Edit Data Peserta staf (2026-12-28) — kontrak yang sama dengan APK:
+ * action `staffEditRegistration` + `listRegistrationEdits` di backend.
+ * Admin mengedit data biasa; paket/status bayar berubah hanya Owner
+ * (ditegakkan server). Kiriman yang gagal jaringan TIDAK hilang:
+ * payload antre di localStorage dengan editId yang sama (idempotensi
+ * server), bisa dikirim ulang dari form yang sama.
+ */
+import { gas, GasError } from './gas'
+import type { Registration } from '../types'
+
+export interface RegistrationEditChange {
+  field: string
+  label: string
+  oldValue: string | number
+  newValue: string | number
+}
+
+export interface RegistrationEditResult {
+  ok: true
+  registration: Record<string, unknown>
+  changes: RegistrationEditChange[]
+  warnings: string[]
+  duplicateWarning?: boolean
+  duplicate?: boolean
+  message?: string
+}
+
+export interface RegistrationEditHistoryItem {
+  id: string
+  registrationId: string
+  actorEmail: string
+  actorRole: string
+  createdAt: string
+  changes: RegistrationEditChange[]
+  warnings?: string[]
+}
+
+export interface DuplicateCandidate {
+  id: string
+  participantNumber: number | string
+  childFullName: string
+  category: string
+}
+
+export interface StaffEditPayload {
+  registrationId: string
+  editId: string
+  expectedVersion: number
+  childFullName: string
+  birthDate?: string
+  manualAgeYears?: number
+  manualAgeMonths?: number
+  ageMode: 'DOB' | 'MANUAL'
+  domicile: string
+  instagramHandle: string
+  whatsappNumber: string
+  packageId?: string
+  paymentStatus?: string
+  confirmDuplicate?: boolean
+}
+
+/** Id edit unik per percobaan simpan (kunci idempotensi server). */
+export const newEditId = (): string =>
+  `edit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+export const staffEditRegistration = (payload: StaffEditPayload): Promise<RegistrationEditResult> =>
+  gas<RegistrationEditResult>('staffEditRegistration', { ...payload }, { withSession: true })
+
+export const listRegistrationEdits = async (registrationId: string): Promise<RegistrationEditHistoryItem[]> => {
+  const res = await gas<{ items: RegistrationEditHistoryItem[] }>(
+    'listRegistrationEdits', { registrationId }, { withSession: true },
+  )
+  return Array.isArray(res.items) ? res.items : []
+}
+
+/** Duplikat dari penolakan DUPLICATE_WARNING (tanpa WA sensitif). */
+export const duplicatesOfError = (e: unknown): DuplicateCandidate[] => {
+  if (!(e instanceof GasError) || e.code !== 'DUPLICATE_WARNING') return []
+  const raw = e.data?.duplicates
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((d) => {
+    if (!d || typeof d !== 'object') return []
+    const o = d as Record<string, unknown>
+    return [{
+      id: String(o.id ?? ''),
+      participantNumber: (o.participantNumber ?? '') as number | string,
+      childFullName: String(o.childFullName ?? ''),
+      category: String(o.category ?? ''),
+    }]
+  })
+}
+
+export const isVersionConflict = (e: unknown): boolean =>
+  e instanceof GasError && e.code === 'VERSION_CONFLICT'
+
+/** Gagal jaringan/timeout (bukan penolakan server berkode): layak antre. */
+export const isNetworkFailure = (e: unknown): boolean =>
+  e instanceof GasError && !e.code
+  && /tidak bisa menghubungi|tidak merespons|bukan JSON/i.test(e.message)
+
+// --- Antrean edit offline (localStorage, pola antrean arsip) ---
+const QUEUE_KEY = 'laksha-edit-peserta-antrean-v1'
+
+export interface QueuedEdit {
+  payload: StaffEditPayload
+  childFullName: string
+  queuedAt: string
+  lastError: string
+}
+
+export const readEditQueue = (): QueuedEdit[] => {
+  try {
+    const raw = localStorage.getItem(QUEUE_KEY)
+    const parsed = raw ? JSON.parse(raw) as unknown : []
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is QueuedEdit => !!x && typeof x === 'object'
+        && !!(x as QueuedEdit).payload?.registrationId && !!(x as QueuedEdit).payload?.editId)
+      : []
+  } catch {
+    return []
+  }
+}
+
+const writeEditQueue = (items: QueuedEdit[]): void => {
+  try {
+    if (items.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(items.slice(-20)))
+    else localStorage.removeItem(QUEUE_KEY)
+  } catch { /* penyimpanan penuh — form tetap menampilkan isian */ }
+}
+
+/** Simpan/ganti antrean satu peserta (editId sama = kiriman yang sama). */
+export const queueEdit = (payload: StaffEditPayload, lastError: string): QueuedEdit[] => {
+  const rest = readEditQueue().filter((x) => x.payload.registrationId !== payload.registrationId)
+  const next = [...rest, {
+    payload, childFullName: payload.childFullName,
+    queuedAt: new Date().toISOString(), lastError,
+  }]
+  writeEditQueue(next)
+  return next
+}
+
+export const queuedEditFor = (registrationId: string): QueuedEdit | undefined =>
+  readEditQueue().find((x) => x.payload.registrationId === registrationId)
+
+export const clearQueuedEdit = (registrationId: string, editId?: string): void => {
+  writeEditQueue(readEditQueue().filter((x) =>
+    x.payload.registrationId !== registrationId
+    || (editId !== undefined && x.payload.editId !== editId)))
+}
+
+/** Mode usia awal form dari data peserta tersimpan. */
+export const initialAgeMode = (reg: Pick<Registration, 'birthDate'>): 'DOB' | 'MANUAL' =>
+  (reg.birthDate || '').trim() ? 'DOB' : 'MANUAL'
+
+/** Validasi ringan form sebelum kirim (server tetap penentu akhir). */
+export const validateEditForm = (v: {
+  childFullName: string
+  domicile: string
+  instagramHandle: string
+  whatsappNumber: string
+  ageMode: 'DOB' | 'MANUAL'
+  birthDate: string
+  manualAgeYears: string
+  manualAgeMonths: string
+  hasStoredAge: boolean
+}): string => {
+  if (!v.childFullName.trim()) return 'Nama anak wajib diisi.'
+  if (v.childFullName.trim().length > 100) return 'Nama anak terlalu panjang (maks. 100 karakter).'
+  if (!v.domicile.trim()) return 'Domisili wajib diisi.'
+  const ig = v.instagramHandle.trim()
+  if (ig && !/^@?[A-Za-z0-9._]{1,30}$/.test(ig)) return 'Instagram tidak valid. Isi username saja, misalnya @nama_ortu.'
+  const waDigits = v.whatsappNumber.replace(/\D/g, '')
+  if (waDigits && !/^(62|0)8\d{7,12}$/.test(waDigits)) {
+    return 'Nomor WhatsApp tidak valid. Gunakan nomor Indonesia yang diawali 08 atau +62.'
+  }
+  if (v.ageMode === 'DOB' && !v.birthDate.trim()) return 'Tanggal lahir wajib diisi pada mode tanggal lahir.'
+  if (v.ageMode === 'MANUAL') {
+    const y = v.manualAgeYears.trim()
+    const m = v.manualAgeMonths.trim()
+    if (!y && !m) {
+      return v.hasStoredAge ? 'Usia manual wajib diisi (tahun dan bulan), atau pakai mode tanggal lahir.' : ''
+    }
+    if (m && Number(m) >= 12) return 'Bulan maksimal 11, tambahkan ke tahun'
+  }
+  return ''
+}

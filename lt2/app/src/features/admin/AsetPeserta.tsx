@@ -14,6 +14,7 @@ import { PhotoImg } from '../../components/PhotoImg'
 import { GeneratedResults } from '../../components/GeneratedResults'
 import { GeneratedThumb } from '../../components/GeneratedThumb'
 import { PhotoPreview, type PhotoPreviewItem } from '../../components/PhotoPreview'
+import { EditPesertaModal } from '../../components/EditPeserta'
 // Editor Craft + Fabric lama hanya dimuat saat Edit benar-benar dibuka
 // (chunk editor tidak ikut parse saat daftar Aset tampil di HP RAM 4 GB).
 import { EditorLoading } from '../../components/EditorLoading'
@@ -98,7 +99,7 @@ const extOf = (dataUrl: string): string => {
  * ke Instagram / mengisi caption otomatis.
  */
 export function AsetPeserta() {
-  const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, forceRegenerateParticipantFrame, cancelGenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement } = useStore()
+  const { state, setActiveEvent, markPosted, retryAutoGenerateParticipantFrame, forceRegenerateParticipantFrame, cancelGenerateParticipantFrame, saveGeneratedDesign, removeGeneratedDesign, updateEngagement, gasRefresh } = useStore()
   const toast = useToast()
   const eventId = state.activeEventId ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[0]?.id ?? 0
   const setEventId = setActiveEvent
@@ -116,6 +117,7 @@ export function AsetPeserta() {
   const [listMenuOpen, setListMenuOpen] = useState(false)
   const [folderMenuOpen, setFolderMenuOpen] = useState(false)
   const [forceRegenOpen, setForceRegenOpen] = useState(false)
+  const [editDataOpen, setEditDataOpen] = useState(false)
   const [showEngagement, setShowEngagement] = useState(false)
   const [showOrphans, setShowOrphans] = useState(false)
   const [page, setPage] = useState(1)
@@ -696,6 +698,9 @@ export function AsetPeserta() {
                   <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); const res = retryAutoGenerateParticipantFrame(reg.id); toast(res.message, res.ok ? 'success' : 'error') }}>
                     <RefreshCw size={15} /> Generate frame yang belum ada
                   </button>
+                  <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); setEditDataOpen(true) }}>
+                    <Pencil size={15} /> Edit data peserta
+                  </button>
                   <button type="button" role="menuitem" className={menuItemClass} onClick={() => { setFolderMenuOpen(false); setForceRegenOpen(true) }}>
                     <RefreshCw size={15} /> Generate ulang paksa
                   </button>
@@ -723,6 +728,8 @@ export function AsetPeserta() {
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-brand-700 px-2.5 py-1 text-[11px] font-bold text-white">{participantLabelOf(reg) || '#000'}</span>
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">{categoryLabel(reg.category)}</span>
                 <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${folder.posted ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{folder.posted ? 'Sudah posting' : 'Belum posting'}</span>
+                {reg.frameNeedsRegenerate && <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">Frame perlu generate ulang</span>}
+                {reg.isWinner && <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200">Pemenang · snapshot beku</span>}
               </p>
             </div>
           </div>
@@ -770,7 +777,7 @@ export function AsetPeserta() {
                   : <><Sparkles size={19} /> Generate frame</>}
               </button>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button type="button" disabled={folder.posted} onClick={async () => { const res = await markPosted(reg.id); toast(res.ok ? `${res.message} Frame dibuat otomatis bila belum ada.` : res.message, res.ok ? 'success' : 'error') }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-brand-700 bg-white px-3 text-sm font-bold text-brand-700 disabled:border-emerald-200 disabled:bg-emerald-50 disabled:text-emerald-700">
                 {folder.posted ? <><Check size={17} /> Sudah Diposting</> : 'Tandai Diposting'}
               </button>
@@ -784,6 +791,9 @@ export function AsetPeserta() {
                 else setEditingDesign(firstDesign ?? participantFrameEditDesign(reg, 1))
               }} className="app-press flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
                 <Pencil size={17} /> Edit
+              </button>
+              <button type="button" onClick={() => setEditDataOpen(true)} className="app-press flex min-h-14 items-center justify-center gap-1.5 rounded-2xl border-2 border-brand-100 bg-brand-50 px-2 text-sm font-bold text-brand-800">
+                <Pencil size={16} /> Edit data
               </button>
             </div>
           </div>
@@ -1073,6 +1083,16 @@ export function AsetPeserta() {
             </div>
           </Modal>
         )}
+        <EditPesertaModal
+          open={editDataOpen}
+          reg={reg}
+          event={getEvent(state.events, reg.eventId)}
+          role={state.currentRole === 'OWNER' ? 'OWNER' : 'ADMIN'}
+          onClose={() => setEditDataOpen(false)}
+          onSaved={(res) => { toast(res.message ?? 'Data peserta tersimpan.'); void gasRefresh() }}
+          onReload={() => void gasRefresh()}
+          onRegenerate={() => setForceRegenOpen(true)}
+        />
         <ConfirmDialog
           open={forceRegenOpen}
           onClose={() => setForceRegenOpen(false)}

@@ -160,8 +160,8 @@ export function RoleSwitch({ current, sessionRole, onNavigate, compact = false, 
           )
         })}
       </div>
-      {sessionRole === 'OWNER' && (
-        <p className={`px-1 ${compact ? 'pt-1' : 'pt-1.5'} text-[10px] leading-relaxed text-slate-500`}>Sebagai Owner kamu bisa bekerja di semua ruang, termasuk Ruang Admin.</p>
+      {sessionRole === 'OWNER' && !compact && (
+        <p className="px-1 pt-1.5 text-[10px] leading-relaxed text-slate-500">Sebagai Owner kamu bisa bekerja di semua ruang, termasuk Ruang Admin.</p>
       )}
     </div>
   )
@@ -202,6 +202,32 @@ const shortLabel: Record<string, string> = {
   'Ekspor & Cadangan': 'Ekspor',
   'Laporan Uji': 'Uji',
   'Akun & Audit': 'Akun',
+  'Pengaturan Notifikasi': 'Notifikasi',
+  Tentang: 'Tentang',
+}
+
+/** Label tile menu 2 kolom (sheet Lainnya + sidebar Admin/Owner):
+ *  lebih lengkap dari label bilah bawah karena kolomnya lebar —
+ *  pendek, jelas, dan tidak pernah terpotong (boleh membungkus
+ *  dua baris). Label yang tidak ada di sini tampil apa adanya. */
+const menuLabel: Record<string, string> = {
+  Dashboard: 'Dashboard',
+  'Wizard Setup': 'Wizard Setup',
+  'Verifikasi Pendaftar': 'Verifikasi',
+  'Pengiriman Hadiah': 'Pengiriman',
+  'Manajemen Event': 'Event',
+  'Paket Pendaftaran': 'Paket',
+  'Metode Pembayaran': 'Pembayaran',
+  'Template Designer': 'Template',
+  'Panel Penjurian': 'Penjurian',
+  'Pengaturan Notifikasi': 'Notifikasi',
+  'Aset & Generate': 'Aset',
+  'Publikasi SOP': 'Publikasi',
+  'Galeri Peserta': 'Galeri',
+  'Pemenang & Sertifikat': 'Pemenang',
+  'Kebijakan Privasi': 'Privasi',
+  'Syarat & Ketentuan': 'Syarat',
+  'Cek Status': 'Cek Status',
 }
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -304,28 +330,32 @@ export function Layout({ children }: { children: ReactNode }) {
   // dan sheet "Lainnya" sama-sama memakainya, jadi "Pindah ruang" selalu
   // muncul tepat sekali di area sesi — tidak lagi sebagai kartu tersendiri
   // di atas sheet.
+  // Footer sesi STATIS (2026-12-28): selalu terlihat di bawah area menu
+  // yang scroll — identitas, versi, peran, Pindah ruang, dan Keluar
+  // tidak ikut tergulir dan tidak menutupi menu terakhir (menu scroll
+  // di area flex-1 min-h-0 di atasnya, footer shrink-0 di layout).
   const renderSessionBlock = (withSwitch: boolean, compact = false) => (
-    <div className={`border-t border-[var(--line)] ${compact ? 'px-3 py-2' : 'p-3'}`}>
-      {/* Versi hanya untuk staf yang masuk (penanda diagnostik) —
-          publik tidak perlu melihat "Versi vXXX" di menu Lainnya
-          (review live 2026-12-25). */}
-      {session && <p className="px-2 pb-1 text-[11px] font-semibold text-[var(--dim)]">Versi {APP_VERSION}</p>}
+    <div className={`shrink-0 border-t border-[var(--line)] bg-white ${compact ? 'px-3 py-2' : 'p-3'}`}>
       {session ? (
         <>
-          <p className="px-2 text-[11px] font-semibold text-[var(--dim)]">Masuk sebagai</p>
-          <p className="break-words px-2 pt-0.5 text-sm font-semibold leading-snug text-slate-800">{session.name}</p>
-          {/* Email panjang (mis. innekeputridwianggraini@gmail.com) tampil
-              utuh di barisnya sendiri dengan break-all; peran di baris
-              berikutnya — dulu email + " · Owner" sebaris sehingga "·"
-              menggantung di ujung baris dan "Owner" terlempar sendiri. */}
-          <p className="break-all px-2 pt-0.5 text-[11px] leading-snug text-slate-500">{session.email}</p>
-          <p className="px-2 pt-0.5 text-[11px] font-semibold text-slate-600">{session.role === 'OWNER' ? 'Owner' : 'Admin'}</p>
+          <div className="flex items-baseline justify-between gap-2 px-1">
+            <p className="text-[11px] font-semibold text-[var(--dim)]">Masuk sebagai</p>
+            {/* Versi hanya untuk staf yang masuk (penanda diagnostik) —
+                publik tidak perlu melihat "Versi vXXX" di menu Lainnya
+                (review live 2026-12-25). Versi + peran sebaris supaya
+                footer ringkas. */}
+            <p className="shrink-0 text-[11px] font-semibold text-[var(--dim)]">Versi {APP_VERSION} · {session.role === 'OWNER' ? 'Owner' : 'Admin'}</p>
+          </div>
+          <p className="break-words px-1 pt-0.5 text-sm font-semibold leading-snug text-slate-800">{session.name}</p>
+          {/* Email panjang tampil utuh dengan break-all di barisnya
+              sendiri — tidak pernah terpotong. */}
+          <p className="break-all px-1 pt-0.5 text-[11px] leading-snug text-slate-500">{session.email}</p>
           {withSwitch && (
-            <div className={compact ? 'mt-2' : 'mt-2.5'}>
-              <RoleSwitch current={role} sessionRole={session.role} compact={compact} attentionTotals={attentionTotals} onNavigate={() => { setMobileOpen(false); setSheetOpen(false) }} />
+            <div className={compact ? 'mt-1.5' : 'mt-2'}>
+              <RoleSwitch current={role} sessionRole={session.role} compact attentionTotals={attentionTotals} onNavigate={() => { setMobileOpen(false); setSheetOpen(false) }} />
             </div>
           )}
-          <button onClick={doSignOut} className={`${compact ? 'mt-1.5' : 'mt-2'} flex w-full items-center justify-center gap-1 rounded-lg bg-[var(--surface-alt)] px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-rose-50 hover:text-rose-600`}>
+          <button onClick={doSignOut} className="mt-1.5 flex min-h-10 w-full items-center justify-center gap-1 rounded-lg bg-[var(--surface-alt)] px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-rose-50 hover:text-rose-600">
             <LogOut size={12} /> Keluar
           </button>
         </>
@@ -389,10 +419,10 @@ export function Layout({ children }: { children: ReactNode }) {
       <a href="#main" className="absolute left-0 top-0 h-px w-px overflow-hidden whitespace-nowrap [clip-path:inset(50%)] focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:h-auto focus:w-auto focus:rounded-lg focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:[clip-path:none]">Lewati navigasi</a>
       {mobileOpen && <div className="animate-fade fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setMobileOpen(false)} />}
       <aside className={`fixed z-40 flex h-full w-[260px] flex-col border-r border-[var(--line)] bg-white text-slate-600 shadow-[16px_0_40px_-24px_rgba(101,45,63,0.35)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none print:hidden ${mobileOpen ? 'translate-x-0' : '-translate-x-full max-lg:hidden'}`}>
-        <div className="flex items-center justify-between px-5 py-5">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl flex h-11 w-11 items-center justify-center bg-brand-700 text-white">
-              <Camera size={20} strokeWidth={2.4} />
+        <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-3">
+          <div className="flex items-center gap-2.5">
+            <div className="rounded-xl flex h-9 w-9 items-center justify-center bg-brand-700 text-white">
+              <Camera size={18} strokeWidth={2.4} />
             </div>
             <div>
               <p className="font-display text-sm font-bold leading-tight text-slate-900">Laksha Tuah</p>
@@ -402,33 +432,64 @@ export function Layout({ children }: { children: ReactNode }) {
           <button className="app-press flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-brand-50 hover:text-brand-700 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Tutup menu"><X size={18} /></button>
         </div>
 
-        <div className="mx-4 mb-4 rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-3">
-          <p className="text-[11px] font-medium text-[var(--dim)]">Sedang dikelola</p>
-          <p className="mt-1 text-sm font-semibold leading-snug text-slate-900">{openEvent?.title ?? '-'}</p>
-          <div className="mt-2 flex items-center gap-2">
-            <Badge tone={role === 'OWNER' ? 'amber' : role === 'ADMIN' ? 'blue' : 'green'}>
-              {role === 'OWNER' && <Crown size={11} />}{roleLabel[role]}
-            </Badge>
-            <span className="text-[11px] text-slate-500">{openEvent ? publicEventStatusLabel(openEvent) : ''}</span>
+        {/* Header event ringkas: satu kartu pendek, judul membungkus
+            (tidak terpotong), badge peran + status sebaris. */}
+        <div className="mx-3 mb-2 shrink-0 rounded-xl border border-[var(--line)] bg-[var(--canvas)] px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-medium text-[var(--dim)]">Sedang dikelola</p>
+            <span className="flex shrink-0 items-center gap-1.5">
+              <Badge tone={role === 'OWNER' ? 'amber' : role === 'ADMIN' ? 'blue' : 'green'}>
+                {role === 'OWNER' && <Crown size={11} />}{roleLabel[role]}
+              </Badge>
+              <span className="text-[11px] text-slate-500">{openEvent ? publicEventStatusLabel(openEvent) : ''}</span>
+            </span>
           </div>
+          <p className="mt-0.5 break-words text-[13px] font-semibold leading-snug text-slate-900">{openEvent?.title ?? '-'}</p>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3">
-          <p className="px-3 pb-2 pt-1 text-[11px] font-semibold text-[var(--dim)]">Menu {roleLabel[role]}</p>
+        {/* Area menu scroll sendiri (flex-1 min-h-0): footer sesi di
+            bawahnya statis dan menu terakhir tidak pernah tertutup.
+            Admin/Owner: grup rapat 2 kolom ikon+label (pola sama
+            dengan sheet Lainnya); Publik tetap daftar 1 kolom. */}
+        <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3" aria-label={`Menu ${roleLabel[role]}`}>
+          <p className="px-1 pb-1 pt-1 text-[11px] font-semibold text-[var(--dim)]">Menu {roleLabel[role]}</p>
           {navGroups(nav).map((group) => (
-            <div key={group.label ?? 'utama'} className="space-y-1">
-              {group.label && <p className="px-3 pb-1 pt-3 text-[11px] font-semibold text-[var(--dim)]">{group.label}</p>}
-              {group.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  onClick={() => setMobileOpen(false)}
-                  className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 ${isActive ? 'bg-brand-50 font-semibold text-brand-700 shadow-[inset_0_0_0_1px_var(--color-brand-100)]' : 'text-slate-600 hover:bg-brand-50/60 hover:text-slate-900'}`}
-                >
-                  {item.icon}<span className="flex-1">{item.label}</span>
-                  <NavBadge count={attentionCount(item.to)} />
-                </NavLink>
-              ))}
+            <div key={group.label ?? 'utama'}>
+              {group.label && <p className="px-1 pb-1 pt-2.5 text-[11px] font-semibold text-[var(--dim)]">{group.label}</p>}
+              {role === 'PUBLIC' ? (
+                <div className="space-y-1">
+                  {group.items.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMobileOpen(false)}
+                      className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-200 ${isActive ? 'bg-brand-50 font-semibold text-brand-700 shadow-[inset_0_0_0_1px_var(--color-brand-100)]' : 'text-slate-600 hover:bg-brand-50/60 hover:text-slate-900'}`}
+                    >
+                      {item.icon}<span className="flex-1">{item.label}</span>
+                      <NavBadge count={attentionCount(item.to)} />
+                    </NavLink>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {group.items.map((item, idx) => {
+                    const isActive = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+                    const spanLast = group.items.length % 2 === 1 && idx === group.items.length - 1
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        onClick={() => setMobileOpen(false)}
+                        className={`app-press relative flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors duration-200 ${spanLast ? 'col-span-2' : ''} ${isActive ? 'border-brand-200 bg-brand-50 font-semibold text-brand-700' : 'border-[var(--line)] bg-white text-slate-600 hover:border-brand-200 hover:text-slate-900'}`}
+                      >
+                        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg [&_svg]:h-[16px] [&_svg]:w-[16px] ${isActive ? 'bg-brand-700 text-white' : 'bg-brand-50 text-brand-600'}`}>{item.icon}</span>
+                        <span className="min-w-0 flex-1 break-words text-xs font-semibold leading-tight">{menuLabel[item.label] ?? item.label}</span>
+                        <NavBadge count={attentionCount(item.to)} className="absolute right-1 top-1" />
+                      </NavLink>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           ))}
         </nav>
@@ -595,32 +656,40 @@ export function Layout({ children }: { children: ReactNode }) {
       {sheetOpen && (
         <div className="fixed inset-0 z-40 lg:hidden print:hidden" role="dialog" aria-modal="true" aria-label="Menu lainnya">
           <div className="animate-fade absolute inset-0 bg-brand-900/50" onClick={() => setSheetOpen(false)} />
-          <div className="animate-sheet absolute inset-x-0 bottom-0 max-h-[100dvh] overflow-y-auto rounded-t-3xl bg-white px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] pt-1.5">
-            <div className="mx-auto h-1 w-10 rounded-full bg-slate-200" aria-hidden="true" />
-            <div className="mt-1 flex items-center justify-between">
-              <p className="font-display text-sm font-bold text-slate-900">Menu {roleLabel[role]}</p>
-              <button onClick={() => setSheetOpen(false)} aria-label="Tutup menu lainnya" className="app-press flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-brand-50 hover:text-brand-700"><X size={16} /></button>
+          <div className="animate-sheet absolute inset-x-0 bottom-0 flex max-h-[92dvh] flex-col rounded-t-3xl bg-white pt-1.5">
+            <div className="mx-auto h-1 w-10 shrink-0 rounded-full bg-slate-200" aria-hidden="true" />
+            <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-1">
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold leading-tight text-slate-900">Menu {roleLabel[role]}</p>
+                <p className="break-words text-[11px] leading-tight text-slate-500">
+                  {openEvent ? `Event Ke-${openEvent.eventNumber} · ${openEvent.theme} · ${publicEventStatusLabel(openEvent)}` : 'Belum ada event'}
+                </p>
+              </div>
+              <button onClick={() => setSheetOpen(false)} aria-label="Tutup menu lainnya" className="app-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-brand-50 hover:text-brand-700"><X size={16} /></button>
             </div>
+            {/* Area menu scroll sendiri; footer sesi statis di bawahnya
+                selalu terlihat dan tidak menutupi menu terakhir. */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-2">
             {navGroups(overflowNav).map((group) => (
               <div key={group.label ?? 'utama'}>
-                {group.label && <p className="px-1 pb-1 pt-2 text-[10px] font-semibold text-[var(--dim)]">{group.label}</p>}
-                {/* Rapat tanpa slot kosong (user 2026-12-12: jangan ompong):
-                    tile flex basis seperempat baris + grow, jadi baris
-                    terakhir grup yang tidak penuh (1/2/3 menu) melebar
-                    mengisi seluruh lebar — tidak ada celah kosong. */}
-                <div className={`${group.label ? '' : 'mt-1.5'} flex flex-wrap gap-1`}>
-              {group.items.map((item) => {
+                {group.label && <p className="px-1 pb-1 pt-2.5 text-[11px] font-semibold text-[var(--dim)]">{group.label}</p>}
+                {/* Grup rapat 2 kolom ikon+label pendek jelas; label
+                    membungkus, tidak terpotong. Tile terakhir grup
+                    ganjil melebar penuh — tidak ada slot ompong. */}
+                <div className={`${group.label ? '' : 'mt-1'} grid grid-cols-2 gap-1.5`}>
+              {group.items.map((item, idx) => {
                 const isActive = location.pathname.startsWith(item.to)
                 const badgeCount = attentionCount(item.to)
+                const spanLast = group.items.length % 2 === 1 && idx === group.items.length - 1
                 return (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     onClick={() => setSheetOpen(false)}
-                    className={`app-press relative flex min-w-0 grow basis-[calc(25%-3px)] flex-col items-center gap-0.5 rounded-xl border px-1 py-1.5 text-center transition-all duration-200 ${isActive ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-[var(--line)] bg-white text-slate-600 hover:border-brand-200'}`}
+                    className={`app-press relative flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors duration-200 ${spanLast ? 'col-span-2' : ''} ${isActive ? 'border-brand-200 bg-brand-50 text-brand-700' : 'border-[var(--line)] bg-white text-slate-600 hover:border-brand-200'}`}
                   >
-                    <span className={`rounded-lg flex h-7 w-7 items-center justify-center transition-colors duration-200 [&_svg]:h-[16px] [&_svg]:w-[16px] ${isActive ? 'bg-brand-700 text-white' : 'bg-brand-50 text-brand-600'}`}>{item.icon}</span>
-                    <span className="max-w-full truncate text-[10px] font-semibold leading-tight">{shortLabel[item.label] ?? item.label}</span>
+                    <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg [&_svg]:h-[16px] [&_svg]:w-[16px] ${isActive ? 'bg-brand-700 text-white' : 'bg-brand-50 text-brand-600'}`}>{item.icon}</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-semibold leading-tight">{menuLabel[item.label] ?? item.label}</span>
                     <NavBadge count={badgeCount} className="absolute right-1 top-1" />
                   </NavLink>
                 )
@@ -628,7 +697,8 @@ export function Layout({ children }: { children: ReactNode }) {
                 </div>
               </div>
             ))}
-            <div className="mt-2">
+            </div>
+            <div className="shrink-0 pb-[env(safe-area-inset-bottom,0px)]">
               {renderSessionBlock(true, true)}
             </div>
           </div>

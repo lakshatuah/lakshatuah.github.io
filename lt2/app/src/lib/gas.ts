@@ -62,10 +62,14 @@ export const isGasEnabled = (): boolean => getGasConfig().url.length > 0
 export class GasError extends Error {
   /** Kode penolakan server bila ada (mis. SPECIAL_OFFER_UNAVAILABLE). */
   code?: string
-  constructor(message: string, code?: string) {
+  /** Payload penolakan server utuh (mis. duplicates pada
+   *  DUPLICATE_WARNING Edit Data Peserta) untuk dialog konfirmasi. */
+  data?: Record<string, unknown>
+  constructor(message: string, code?: string, data?: Record<string, unknown>) {
     super(message)
     this.name = 'GasError'
     this.code = code
+    this.data = data
   }
 }
 
@@ -91,6 +95,7 @@ export const unwrapGasResponse = <T>(json: unknown): T => {
         ? r.error
         : 'Backend mengembalikan respons yang tidak dikenal.',
       typeof r.code === 'string' ? r.code : undefined,
+      (json ?? {}) as Record<string, unknown>,
     )
   }
   return json as T

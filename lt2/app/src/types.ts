@@ -561,6 +561,15 @@ export interface Registration {
   packagePromoDiscountAmount?: number
   goldenTicketCode?: string
   expectedPackagePromoPrice?: number
+  /* Edit Data Peserta staf (2026-12-28): versi edit server untuk
+     konflik, tanda frame perlu generate ulang, penanda pemenang
+     (snapshot beku), dan id paket server untuk payload edit. */
+  editVersion?: number
+  frameNeedsRegenerate?: boolean
+  lastEditedAt?: string
+  lastEditedBy?: string
+  isWinner?: boolean
+  gasPackageId?: string
 }
 
 export type AwardGroup = 'MAIN_CATEGORY' | 'GIVEAWAY_LUCKY' | 'GOLDEN_TICKET' | 'VOUCHER_EXTRA'

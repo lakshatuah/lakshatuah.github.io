@@ -27,10 +27,23 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122710
-export const WEBAPP_VERSION_LABEL = 'Webapp 27 Des 2026'
+export const WEBAPP_REVISION = 2026122801
+export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-edit-data-peserta-v168",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Edit data peserta untuk Admin dan Owner",
+    "items": [
+      "Admin dan Owner kini bisa mengedit data peserta dari folder peserta di Aset dan dari Verifikasi: nama, tanggal lahir atau usia manual tahun+bulan, domisili, Instagram, dan WhatsApp. Kategori dihitung ulang server dari usia dan kategori yang dibuka event; nomor peserta, label FREE Golden, dan snapshot pemenang tidak berubah.",
+      "Paket dan status bayar hanya bisa diubah Owner (Admin melihatnya terkunci beserta alasannya; server menolak perubahan Admin). Ganti paket menghitung ulang harga efektif server termasuk promo yang sedang hidup, kupon lama dipertahankan sebagai potongan nominal dibatasi harga baru tanpa mengonsumsi kupon lagi, dan keuangan terkoreksi pada baris peserta yang sama. Paket/status Golden FREE tidak bisa diubah, foto melebihi kuota paket baru hanya diperingatkan, tidak dihapus.",
+      "Setiap edit tercatat riwayatnya (siapa, kapan, field lama menjadi baru, WhatsApp ter-mask). Edit nama/usia/domisili/kategori/paket menandai frame perlu generate ulang sampai generate/arsip berikutnya berhasil, arsip lama tidak ditimpa. Data yang berubah di server, kemungkinan duplikat nama+WA/IG, dan kiriman ulang edit yang sama ditangani aman tanpa dobel; edit yang gagal jaringan tersimpan di perangkat dan bisa dikirim ulang.",
+      "Menu Admin dan Owner lebih ringkas dan tidak lagi memenuhi selayar: header event ringkas, grup menu rapat dua kolom ikon+label yang tidak terpotong dengan badge perhatian tetap, area menu bisa digulir, dan bagian Masuk sebagai di bawah selalu terlihat statis (identitas, versi, peran, Pindah ruang, Keluar) tanpa menutupi menu terakhir. Tidak ada menu yang dihilangkan dan urutan grup tetap sama."
+    ]
+  },
   {
     "id": "webapp-2026-12-27-tempel-share-peserta-v167",
     "date": "2026-12-27",

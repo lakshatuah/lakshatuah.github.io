@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowDownWideNarrow, ArrowUpCircle, Check, Eye, Heart, MessageCircle, RefreshCw, Search, Send, TicketX, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpCircle, Check, Eye, Heart, MessageCircle, Pencil, RefreshCw, Search, Send, TicketX, Trash2, Undo2, X } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Lightbox, Modal, SectionTitle, Select, Tabs } from '../../components/ui'
 import { useToast } from '../../components/ui'
@@ -13,6 +13,7 @@ import { summarizeBatchVerify, type BatchVerifySummary } from '../../lib/batchVe
 import type { Category, PackageUpgrade, Registration } from '../../types'
 import { categoryOptionsLabel, categorySourceLabel, hasManualAge, isGolden, manualAgeTextOf, participantLabelOf, paymentStatusLabel, renderActiveText, tokenValuesForRegistration } from '../../lib/limaFitur'
 import { gas, resizeImageToJpeg, uploadPhotoToGas } from '../../lib/gas'
+import { EditPesertaModal } from '../../components/EditPeserta'
 
 const STATUS_TABS = [
   { id: 'PENDING_VERIFY', label: 'Menunggu' },
@@ -245,6 +246,7 @@ export function Verifikasi() {
   const eventId = state.activeEventId ?? state.events.find((e) => e.status === 'OPEN')?.id ?? state.events[0]?.id ?? 0
   const setEventId = setActiveEvent
   const [detail, setDetail] = useState<Registration | null>(null)
+  const [editTarget, setEditTarget] = useState<Registration | null>(null)
   const [reason, setReason] = useState('')
   const [likes, setLikes] = useState(0)
   const [comments, setComments] = useState(0)
@@ -678,7 +680,14 @@ export function Verifikasi() {
                 <strong>Kemungkinan duplikat:</strong> {detailDupes.map((d) => `${d.childFullName} (${participantLabelOf(d) || 'belum bernomor'} · ${SOP_STATUS_LABELS[d.status] ?? d.status})`).join(', ')} sudah terdaftar di event ini dengan nama dan Instagram yang sama. Periksa sebelum menyetujui.
               </div>
             )}
+            {(detail.frameNeedsRegenerate || detail.isWinner) && (
+              <p className="flex flex-wrap gap-1.5 text-[11px] font-bold">
+                {detail.frameNeedsRegenerate && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800 ring-1 ring-amber-200">Frame perlu generate ulang (di menu Aset)</span>}
+                {detail.isWinner && <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800 ring-1 ring-amber-200">Pemenang · snapshot beku</span>}
+              </p>
+            )}
             <div className="flex flex-wrap items-end gap-2 rounded-xl border border-[var(--line)] p-2.5 sm:p-3">
+              <Button size="sm" onClick={() => setEditTarget(detail)}><Pencil size={13} /> Edit data</Button>
               <Select label="Pindah kategori (Admin)" value={detail.category} disabled={busyId === detail.id} onChange={(e) => void setCategory(detail, e.target.value as Category)} className="w-44" aria-label="Pindah kategori peserta">
                 {(event?.enabledCategories?.length ? event.enabledCategories : (['BABY','KIDS'] as Category[])).map((c) => <option key={c} value={c}>{c}</option>)}
               </Select>
@@ -828,6 +837,15 @@ export function Verifikasi() {
         }}
       />
 
+      <EditPesertaModal
+        open={!!editTarget}
+        reg={editTarget}
+        event={event}
+        role={state.currentRole === 'OWNER' ? 'OWNER' : 'ADMIN'}
+        onClose={() => setEditTarget(null)}
+        onSaved={(res) => { toast(res.message ?? 'Data peserta tersimpan.'); setDetail(null); void gasRefresh() }}
+        onReload={() => void gasRefresh()}
+      />
       {/* MA-17: konfirmasi Approve — tampilkan nama + nomor + paket. */}
       <ConfirmDialog
         open={!!approveTarget}
