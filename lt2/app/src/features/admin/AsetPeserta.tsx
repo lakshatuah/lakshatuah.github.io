@@ -1087,6 +1087,8 @@ export function AsetPeserta() {
           open={editDataOpen}
           reg={reg}
           event={getEvent(state.events, reg.eventId)}
+          specialOffers={state.specialOffers}
+          registrations={state.registrations}
           role={state.currentRole === 'OWNER' ? 'OWNER' : 'ADMIN'}
           onClose={() => setEditDataOpen(false)}
           onSaved={(res) => { toast(res.message ?? 'Data peserta tersimpan.'); void gasRefresh() }}

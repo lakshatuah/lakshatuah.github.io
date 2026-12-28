@@ -566,7 +566,7 @@ export function Verifikasi() {
             <div key={`${tab}-${query}-${sortNewest}`} className="space-y-2 lg:hidden">
               {visibleRegs.map((r) => {
                 const pkg = event?.packages.find((p) => p.id === r.packageId)
-                const couponCodes = registrationCoupons(r).map((e) => e.code
+                const couponCodes = registrationCoupons(r).filter((e) => e.status !== 'RELEASED').map((e) => e.code
                   || state.coupons.find((c) => c.id === e.couponId)?.couponCode
                   || (state.eventCoupons ?? []).find((c) => c.id === e.couponId)?.code || '').filter(Boolean)
                 // Auto-generate: penanda frame otomatis untuk baris ini.
@@ -607,7 +607,7 @@ export function Verifikasi() {
                 <tbody className="divide-y divide-slate-100">
                   {visibleRegs.map((r) => {
                     const pkg = event?.packages.find((p) => p.id === r.packageId)
-                    const couponCodes = registrationCoupons(r).map((e) => e.code
+                    const couponCodes = registrationCoupons(r).filter((e) => e.status !== 'RELEASED').map((e) => e.code
                       || state.coupons.find((c) => c.id === e.couponId)?.couponCode
                       || (state.eventCoupons ?? []).find((c) => c.id === e.couponId)?.code || '').filter(Boolean)
                     const frameJob = state.autoGenerateJobs?.[frameJobKey(r.id)]
@@ -841,6 +841,8 @@ export function Verifikasi() {
         open={!!editTarget}
         reg={editTarget}
         event={event}
+        specialOffers={state.specialOffers}
+        registrations={state.registrations}
         role={state.currentRole === 'OWNER' ? 'OWNER' : 'ADMIN'}
         onClose={() => setEditTarget(null)}
         onSaved={(res) => { toast(res.message ?? 'Data peserta tersimpan.'); setDetail(null); void gasRefresh() }}

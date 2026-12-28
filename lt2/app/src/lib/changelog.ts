@@ -27,10 +27,22 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122807
+export const WEBAPP_REVISION = 2026122808
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-edit-peserta-menyeluruh-v175",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Edit Data Peserta menyeluruh dengan pratinjau koreksi",
+    "items": [
+      "Edit Data Peserta kini berkelompok buka-tutup Data anak, Paket & uang, Foto, Status & nomor, dan Riwayat. Sebelum simpan ada Pratinjau koreksi dari server yang menampilkan perubahan, peringatan, dan keuangan lama menjadi baru tanpa mengubah data apa pun; tombol Simpan koreksi baru menulis sesudah pratinjau diperiksa.",
+      "Owner bisa mengoreksi paket, promo paket atau Special Offer yang sudah berakhir, voucher bertumpuk pasang/lepas, Golden Ticket dua arah, jumlah sudah dibayar dan selisih kurang/lebih, kategori manual, status peserta, serta tukar nomor atau pindah nomor kosong. Admin tetap bisa data anak dan foto (tambah, hapus, ganti, urut, tandai bukti); bagian Owner terkunci beralasan dan server menegakkannya.",
+      "Foto melebihi kuota hanya diperingatkan, bukti bayar di luar kuota, menolak peserta memperingatkan foto/topik/arsip yang terhapus, dan snapshot pemenang tetap beku. Backend v118 dan webapp v175 memakai kontrak koreksi yang sama; aplikasi Android 2.8.36 menyusul dengan kontrak yang sama. Data peserta live tidak diubah oleh rilis ini."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-pusat-teks-ringkas-v174",
     "date": "2026-12-28",

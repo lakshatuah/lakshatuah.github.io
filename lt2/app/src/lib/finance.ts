@@ -413,6 +413,15 @@ export interface FinanceSummary {
    *  atas harga promo, tetapi promoDiscountAmount hanya potongan promo
    *  dan couponCost hanya snapshot kupon — tidak dobel. */
   promoDiscount: number
+  /** Kas benar-benar terkumpul = Σ paidAmount peserta belum ditolak
+   *  (catatan kas; omzet/laba tidak menghitungnya lagi). */
+  collectedAmount: number
+  /** Sisa kurang bayar = Σ selisih positif (server unpaidAmount). */
+  unpaidAmount: number
+  unpaidCount: number
+  /** Lebih bayar = Σ selisih negatif mutlak. */
+  overpaidAmount: number
+  overpaidCount: number
   /** Jumlah cashPrize pemenang — PER BARIS Winner (OM-23). */
   prizes: number
   /** Alias prizes (nama server: cashPrizes). */
@@ -503,6 +512,20 @@ export const paymentMethodLabelOf = (state: AppState, r: Registration): string =
   return 'Tidak tercatat'
 }
 
+/** Uang benar-benar dibayar satu peserta (cermin paidAmountOf_ server):
+ *  kolom paidAmount bila ada; baris lama PAID/PENDING = total penuh,
+ *  UNPAID/FREE/Golden = Rp0. */
+export const paidAmountOfRegistration = (r: Registration): number => {
+  if (r.paidAmount !== undefined && Number.isFinite(r.paidAmount)) {
+    return Math.max(0, Math.floor(r.paidAmount))
+  }
+  return r.paymentStatus === 'PAID' || r.paymentStatus === 'PENDING'
+    ? Math.max(0, r.finalAmount) : 0
+}
+
+export const balanceAmountOfRegistration = (r: Registration): number =>
+  r.finalAmount - paidAmountOfRegistration(r)
+
 /**
  * Laba/rugi per event — SATU-SATUNYA sumber perhitungan keuangan (dipakai
  * Keuangan + Histori + CSV). Definisi TUNGGAL, sama PERSIS dengan server
@@ -561,6 +584,14 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
   }
   const couponCostItems = [...couponCostItemsMap.values()]
   const promoDiscount = counted.reduce((s, r) => s + Math.max(r.promoDiscountAmount ?? 0, r.packagePromoDiscountAmount ?? 0), 0)
+  // Kas koreksi bayar sebagian: terkumpul/sisa/lebih hanya catatan,
+  // tidak masuk omzet/laba lagi (cermin buildFinance_ server).
+  const cashRegs = registrations.filter((r) => r.status !== 'REJECTED')
+  const collectedAmount = cashRegs.reduce((s, r) => s + paidAmountOfRegistration(r), 0)
+  const unpaidAmount = cashRegs.reduce((s, r) => s + Math.max(0, balanceAmountOfRegistration(r)), 0)
+  const unpaidCount = cashRegs.filter((r) => balanceAmountOfRegistration(r) > 0).length
+  const overpaidAmount = cashRegs.reduce((s, r) => s + Math.max(0, -balanceAmountOfRegistration(r)), 0)
+  const overpaidCount = cashRegs.filter((r) => balanceAmountOfRegistration(r) < 0).length
   const netIncome = grossIncome - couponCost - promoDiscount
   const cashPrizes = winners.filter((w) => w.prizeChoice !== 'TROPHY').reduce((s, w) => s + w.cashPrize, 0)
   const totalPrizeValue = cashPrizes + couponCost
@@ -871,7 +902,7 @@ export const buildFinance = (state: AppState, eventId = 0): FinanceSummary => {
 
   return {
     registrations, counted, approved, pending,
-    gross: grossIncome, grossIncome, discount, net, netIncome, couponCost, couponCostItems, promoDiscount,
+    gross: grossIncome, grossIncome, discount, net, netIncome, couponCost, couponCostItems, promoDiscount, collectedAmount, unpaidAmount, unpaidCount, overpaidAmount, overpaidCount,
     prizes: cashPrizes, cashPrizes, totalPrizeValue,
     costItemsTotal, excludedCosts,
     prizeCash: cashPrizes,

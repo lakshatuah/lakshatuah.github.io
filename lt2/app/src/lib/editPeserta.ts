@@ -6,7 +6,7 @@
  * payload antre di localStorage dengan editId yang sama (idempotensi
  * server), bisa dikirim ulang dari form yang sama.
  */
-import { gas, GasError } from './gas'
+import { dataUrlToBase64, gas, GasError, resizeImageToJpeg } from './gas'
 import type { Registration } from '../types'
 
 export interface RegistrationEditChange {
@@ -16,14 +16,38 @@ export interface RegistrationEditChange {
   newValue: string | number
 }
 
+export interface EditFinanceSide {
+  packagePrice: number
+  promoDiscount: number
+  couponDiscount: number
+  finalAmount: number
+  paidAmount: number
+  /** Positif kurang bayar, negatif lebih bayar. */
+  balance: number
+}
+
 export interface RegistrationEditResult {
   ok: true
+  /** true = pratinjau server, belum ada yang disimpan. */
+  preview?: boolean
   registration: Record<string, unknown>
   changes: RegistrationEditChange[]
   warnings: string[]
+  duplicates?: DuplicateCandidate[]
   duplicateWarning?: boolean
   duplicate?: boolean
+  finance?: { old: EditFinanceSide; new: EditFinanceSide }
   message?: string
+}
+
+export type EditPromoMode = 'KEEP' | 'NONE' | 'PACKAGE' | 'SPECIAL'
+export type EditRegistrationStatus = 'PENDING_VERIFY' | 'REGISTERED' | 'PUBLISHED' | 'REJECTED'
+
+export interface EditPhotoOp {
+  type: 'ADD' | 'DELETE' | 'REPLACE' | 'SET_PROOF'
+  photoId?: string
+  newPhotoId?: string
+  isProof?: boolean
 }
 
 export interface RegistrationEditHistoryItem {
@@ -58,6 +82,21 @@ export interface StaffEditPayload {
   packageId?: string
   paymentStatus?: string
   confirmDuplicate?: boolean
+  /* Koreksi menyeluruh (2026-12-28): tidak dikirim = pertahankan.
+   * couponCodes undefined = pertahankan, array = ganti (termasuk []). */
+  previewOnly?: boolean
+  entryType?: 'REGULAR' | 'GOLDEN'
+  goldenTicketCode?: string
+  promoMode?: EditPromoMode
+  specialOfferId?: string
+  couponCodes?: string[]
+  paidAmount?: number
+  categoryOverride?: '' | 'BABY' | 'KIDS' | 'OPEN'
+  registrationStatus?: EditRegistrationStatus
+  photoOps?: EditPhotoOp[]
+  photoOrder?: string[]
+  swapWithRegistrationId?: string
+  targetParticipantNumber?: number
 }
 
 /** Id edit unik per percobaan simpan (kunci idempotensi server). */
@@ -152,6 +191,49 @@ export const clearQueuedEdit = (registrationId: string, editId?: string): void =
 /** Mode usia awal form dari data peserta tersimpan. */
 export const initialAgeMode = (reg: Pick<Registration, 'birthDate'>): 'DOB' | 'MANUAL' =>
   (reg.birthDate || '').trim() ? 'DOB' : 'MANUAL'
+
+/** Mode promo awal form dari snapshot peserta tersimpan. */
+export const initialPromoMode = (
+  reg: Pick<Registration, 'specialOfferId' | 'packagePromoPrice'>,
+): EditPromoMode => (reg.specialOfferId ? 'SPECIAL'
+  : reg.packagePromoPrice !== null && reg.packagePromoPrice !== undefined ? 'PACKAGE' : 'NONE')
+
+/** Kode voucher aktif peserta (yang dilepas tidak ikut chips). */
+export const activeCouponCodesOf = (reg: Pick<Registration, 'coupons' | 'couponCodes'>): string[] => {
+  if (reg.coupons?.length) {
+    return reg.coupons.filter((e) => e.status !== 'RELEASED').map((e) => e.code).filter(Boolean)
+  }
+  return [...(reg.couponCodes ?? [])]
+}
+
+/** Uang sudah dibayar awal form (cermin paidAmountOf_ server). */
+export const initialPaidAmount = (
+  reg: Pick<Registration, 'paidAmount' | 'paymentStatus' | 'finalAmount'>,
+): number => (reg.paidAmount !== undefined && Number.isFinite(reg.paidAmount)
+  ? Math.max(0, Math.floor(reg.paidAmount))
+  : reg.paymentStatus === 'PAID' || reg.paymentStatus === 'PENDING'
+    ? Math.max(0, reg.finalAmount) : 0)
+
+/**
+ * Unggah foto koreksi: masuk topik peserta sendiri di Telegram tetapi
+ * barisnya belum terikat sampai koreksi disimpan (photoOps ADD/REPLACE)
+ * — pratinjau/batal tidak menempelkan foto ke peserta.
+ */
+export const uploadEditPhoto = async (
+  file: Blob,
+  opts: { registrationId: string; childName: string; isProof: boolean },
+): Promise<string> => {
+  const resized = await resizeImageToJpeg(file)
+  const res = await gas<{ photoId: string }>('uploadPhoto', {
+    base64: dataUrlToBase64(resized),
+    caption: opts.isProof ? `Bukti bayar ${opts.childName}` : `Foto koreksi ${opts.childName}`,
+    draftId: `edit-${opts.registrationId}-${Date.now().toString(36)}`,
+    childName: opts.childName,
+    isPaymentProof: opts.isProof,
+    editRegistrationId: opts.registrationId,
+  }, { withSession: true })
+  return res.photoId
+}
 
 /** Validasi ringan form sebelum kirim (server tetap penentu akhir). */
 export const validateEditForm = (v: {

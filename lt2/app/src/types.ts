@@ -440,6 +440,8 @@ export interface ContestEvent {
 export interface RegistrationPhoto {
   id: string
   photoIndex: number
+  /** Bukti bayar (di luar kuota foto lomba; server isProof). */
+  isProof?: boolean
   rawPhotoUrl: string
   framedPhotoUrl?: string
   /** Server: hasil ber-frame foto ini sudah dibuat (bukan tebakan lokal). */
@@ -565,6 +567,14 @@ export interface Registration {
      konflik, tanda frame perlu generate ulang, penanda pemenang
      (snapshot beku), dan id paket server untuk payload edit. */
   editVersion?: number
+  /** Koreksi menyeluruh: uang benar-benar dibayar + selisih
+   *  (positif kurang, negatif lebih), bukti terpisah, kategori manual. */
+  paidAmount?: number
+  balanceAmount?: number
+  proofPhotos?: RegistrationPhoto[]
+  categoryOverride?: Category | ''
+  registrationStatus?: RegistrationStatus
+  goldenTicketId?: string
   frameNeedsRegenerate?: boolean
   lastEditedAt?: string
   lastEditedBy?: string
@@ -885,6 +895,8 @@ export interface SpecialOffer {
   /** Frekuensi bar lengket pilihan Owner; promo lama = 'daily'. */
   barFrequency?: SpecialOfferFrequency
   isActive: boolean
+  /** Sedang berlaku untuk pendaftar baru (server live). */
+  live?: boolean
 }
 
 /** Tanda penjurian bertahap satu foto (tersimpan server, tabel

@@ -649,6 +649,7 @@ export const mapGasStaffUserToLocal = (row: GasRow): StaffUser => ({
 export const mapGasPhotoToLocal = (row: GasRow): RegistrationPhoto => ({
   id: toStr(row.id),
   photoIndex: toNum(row.photoIndex, 1),
+  isProof: row.isProof === undefined ? undefined : toBool(row.isProof),
   rawPhotoUrl: '',
   frameReady: row.frameReady === undefined ? undefined : toBool(row.frameReady),
   isShortlisted: toBool(row.isShortlisted),
@@ -714,7 +715,8 @@ export const mapGasRegistrationToLocal = (
   couponId: undefined,
   eventCouponId: optStr(row.couponId) ?? null,
   coupons: mapGasCouponsToLocal(row),
-  couponCodes: mapGasCouponsToLocal(row).map((e) => e.code).filter(Boolean),
+  couponCodes: mapGasCouponsToLocal(row).filter((e) => e.status !== 'RELEASED')
+    .map((e) => e.code).filter(Boolean),
   eventCouponIds: mapGasCouponsToLocal(row).map((e) => e.couponId).filter((x): x is string => !!x),
   couponDiscountAmount: toNum(row.couponDiscountAmount),
   specialOfferId: optStr(row.specialOfferId),
@@ -761,6 +763,20 @@ export const mapGasRegistrationToLocal = (
   packagePromoPrice: row.packagePromoPrice === '' || row.packagePromoPrice === null || row.packagePromoPrice === undefined ? null : toNum(row.packagePromoPrice),
   packagePromoDiscountAmount: toNum(row.packagePromoDiscountAmount),
   editVersion: toNum(row.editVersion),
+  paidAmount: row.paidAmount === undefined || row.paidAmount === null || row.paidAmount === ''
+    ? undefined : toNum(row.paidAmount),
+  balanceAmount: row.balanceAmount === undefined || row.balanceAmount === null || row.balanceAmount === ''
+    ? undefined : toNum(row.balanceAmount),
+  proofPhotos: Array.isArray(row.proofPhotos)
+    ? (row.proofPhotos as GasRow[]).map(mapGasPhotoToLocal) : undefined,
+  categoryOverride: (['BABY', 'KIDS', 'OPEN'].includes(toStr(row.categoryOverride))
+    ? toStr(row.categoryOverride) : '') as Registration['categoryOverride'],
+  registrationStatus: castOr(
+    row.registrationStatus ?? row.status,
+    ['PENDING_VERIFY', 'REGISTERED', 'PUBLISHED', 'JUDGED', 'FULFILLED', 'REJECTED'] as const,
+    'PENDING_VERIFY',
+  ),
+  goldenTicketId: optStr(row.goldenTicketId),
   frameNeedsRegenerate: row.frameNeedsRegenerate === undefined ? undefined : toBool(row.frameNeedsRegenerate),
   lastEditedAt: optStr(row.lastEditedAt),
   lastEditedBy: optStr(row.lastEditedBy),
@@ -803,6 +819,7 @@ export const mapGasSpecialOfferToLocal = (
   popupFrequency: parseSpecialOfferFrequency(toStr(row.popupFrequency)),
   barFrequency: parseSpecialOfferFrequency(toStr(row.barFrequency)),
   isActive: toBool(row.isActive),
+  live: row.live === undefined ? undefined : toBool(row.live),
 })
 
 /** Item Galeri publik → Registration tampilan (tanpa data privat). */
