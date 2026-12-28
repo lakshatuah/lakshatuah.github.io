@@ -500,14 +500,14 @@ export interface Registration {
   frameReady?: boolean
   /** Id arsip frame resmi untuk sampul kartu Galeri per peserta
    *  (listGallery/bootstrap; konten lewat getPhoto). Kosong = belum ada
-   *  frame terarsip, sampul memakai foto pertama. */
+   *  frame terarsip; sampul placeholder, BUKAN foto mentah. */
   coverFrameArchiveId?: string
   /** Thumbnail kecil sampul frame untuk kartu Galeri (listGallery
-   *  coverThumbPhotoId; JPEG ~480px). Kosong = fallback coverPhotoId,
-   *  lalu arsip frame penuh, lalu foto pertama. */
+   *  coverThumbPhotoId; JPEG ~480px). Kosong = fallback arsip frame
+   *  penuh (coverFrameArchiveId), lalu placeholder. */
   coverThumbPhotoId?: string
-  /** Foto sampul penuh cadangan Galeri (listGallery coverPhotoId). */
-  coverPhotoId?: string
+  /** Status sampul resmi dari server: THUMB/FRAME/MISSING. */
+  coverStatus?: 'THUMB' | 'FRAME' | 'MISSING'
   /** Server: e-sertifikat peserta sudah tersedia untuk diunduh tamu. */
   certificateReady?: boolean
   /** Resi piala Anti Zonk dari server (bukan catatan lokal perangkat). */

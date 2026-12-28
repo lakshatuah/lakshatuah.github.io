@@ -1,5 +1,40 @@
 import type { Category, ContestEvent, Coupon, EventPackage, EventTemplate, HomeConfig, Prize, Registration, RegistrationCoupon, TemplateType, TrophyType, Winner } from '../types'
 
+
+/**
+ * Data lama bisa menyimpan info ikut di childFullName multi-baris
+ * ("Nama\nUsia: 4 Bulan\nDomisili: …\nIG: …" — Alyssa 2026-12-27).
+ * Nama tampil HANYA baris non-label pertama; baris label
+ * Usia/Domisili/IG/WA/Paket dibuang, baris info usia/domisili/ig
+ * menjadi cadangan token frame. Satu parser untuk frame, Galeri
+ * publik, dan permukaan nama lain — tinggal di utils (ringan) supaya
+ * halaman publik tidak menarik mesin generate; assetGenerator
+ * me-re-export nama yang sama. Murni, diuji.
+ */
+export interface ChildNameInfo {
+  nama: string
+  usia: string
+  domisili: string
+  ig: string
+}
+export const parseChildNameInfo = (childFullName: string): ChildNameInfo => {
+  const lines = String(childFullName ?? '').split(/\r\n|\r|\n/)
+    .map((l) => l.trim().replace(/\s+/g, ' ')).filter(Boolean)
+  const info: ChildNameInfo = { nama: '', usia: '', domisili: '', ig: '' }
+  for (const line of lines) {
+    const m = /^(usia|domisili|ig|instagram|wa|whatsapp|paket)\s*:\s*(.+)$/i.exec(line)
+    if (m) {
+      const key = m[1].toLowerCase()
+      if (key === 'usia' && !info.usia) info.usia = m[2].trim()
+      else if (key === 'domisili' && !info.domisili) info.domisili = m[2].trim()
+      else if ((key === 'ig' || key === 'instagram') && !info.ig) info.ig = m[2].trim()
+      continue
+    }
+    if (!info.nama) info.nama = line.replace(/^nama( anak)?\s*:\s*/i, '').trim()
+  }
+  return info
+}
+
 export const uid = (prefix = 'id') => `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`
 
 export const rupiah = (value: number) =>

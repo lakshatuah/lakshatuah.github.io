@@ -15,7 +15,9 @@ import { isBannerType } from './protoEngine/bannerDesign'
 import type { AwardArtworkLoader, BannerArtworkLoader, GridArtworkLoader, PosterArtworkLoader } from './protoEngine/render'
 import { bundledAssetKeyForFile, defaultMappingForLayers, designEngine, designForTemplate, designLabelFor, disabledTokensForDesign, isBundledAssetKey, loadSiteMasterBytes, masterBytesCacheKey } from '../assets/masterPsd'
 import { defaultLayout, dims } from '../data/seed'
-import { FRAME_FEE_LABEL, getEvent, isApprovedStatus, padNumber } from './utils'
+import { FRAME_FEE_LABEL, getEvent, isApprovedStatus, padNumber, parseChildNameInfo } from './utils'
+
+export { parseChildNameInfo, type ChildNameInfo } from './utils'
 import { frameCategoryTextOf, hasManualAge, isManualCategory, manualAgeTextOf, participantLabelOf } from './limaFitur'
 
 /**
@@ -97,35 +99,6 @@ export const TEMPLATE_LABELS: Record<TemplateType, string> = {
   ANTI_ZONK_POSTER: 'Poster Anti Zonk',
   GIVEAWAY_POSTER: 'Poster Giveaway',
   CLOSE_BANNER: 'Banner Penutup',
-}
-
-/**
- * Data lama bisa menyimpan info ikut di childFullName multi-baris
- * ("Nama\nUsia: 4 Bulan\nDomisili: …\nIG: …" — Alyssa 2026-12-27).
- * Token nama HANYA baris pertama; baris info menjadi cadangan token
- * usia/domisili/ig. Tanpa ini seluruh blok info tergambar di layer
- * nama_anak (font besar) menimpa baris usia/domisili dan domisili
- * tampil dua kali. Murni, diuji.
- */
-export interface ChildNameInfo {
-  nama: string
-  usia: string
-  domisili: string
-  ig: string
-}
-export const parseChildNameInfo = (childFullName: string): ChildNameInfo => {
-  const lines = String(childFullName ?? '').split(/\r\n|\r|\n/)
-    .map((l) => l.trim()).filter(Boolean)
-  const info: ChildNameInfo = { nama: lines[0] ?? '', usia: '', domisili: '', ig: '' }
-  for (const line of lines.slice(1)) {
-    const m = /^(usia|domisili|ig|instagram)\s*:\s*(.+)$/i.exec(line)
-    if (!m) continue
-    const key = m[1].toLowerCase()
-    if (key === 'usia' && !info.usia) info.usia = m[2].trim()
-    else if (key === 'domisili' && !info.domisili) info.domisili = m[2].trim()
-    else if ((key === 'ig' || key === 'instagram') && !info.ig) info.ig = m[2].trim()
-  }
-  return info
 }
 
 export const valuesOf = (reg: Registration, state: AppState, title: string): Record<string, string> => {

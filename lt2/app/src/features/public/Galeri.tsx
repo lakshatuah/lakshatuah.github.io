@@ -4,7 +4,7 @@ import { GalleryVerticalEnd, Search } from 'lucide-react'
 import { useStore } from '../../store/store'
 import { Card, EmptyState, Input, Lightbox, SectionTitle, Select, Tabs } from '../../components/ui'
 import { PhotoImg } from '../../components/PhotoImg'
-import { categoryLabel, enabledCategoriesOf, isApprovedStatus, isTestEventTitle, padNumber } from '../../lib/utils'
+import { categoryLabel, enabledCategoriesOf, isApprovedStatus, isTestEventTitle, padNumber, parseChildNameInfo } from '../../lib/utils'
 import { fetchPhotoDataUrl, resolvePhotoUrls } from '../../lib/gasPhoto'
 import { resolveArtwork } from '../../lib/assetStore'
 import { OfflineBanner } from './OfflineBanner'
@@ -25,7 +25,7 @@ interface GalleryParticipant {
   createdAt: string
   coverFrameArchiveId: string
   coverThumbPhotoId: string
-  coverPhotoId: string
+  coverStatus: 'THUMB' | 'FRAME' | 'MISSING' | ''
   photos: { id: string; photoIndex: number; url: string }[]
 }
 
@@ -38,14 +38,23 @@ const newestFirst = (a: GalleryParticipant, b: GalleryParticipant): number => {
   return b.id < a.id ? -1 : b.id > a.id ? 1 : 0
 }
 
+const displayNameOf = (p: Pick<GalleryParticipant, 'childFullName'>): string =>
+  parseChildNameInfo(p.childFullName).nama || 'Peserta'
+
 /**
  * Galeri publik per peserta (2026-12-26): satu kartu untuk tiap peserta
  * yang sudah diposting panitia (PUBLISHED ke atas — aturan publish yang
  * sama seperti listGallery server, tidak dilonggarkan). Sampul kartu =
- * foto ber-frame resmi bila tersedia (arsip frame server, atau hasil
- * generate frame di perangkat ini), selain itu foto pertama peserta.
- * Ketuk kartu membuka semua foto peserta itu di Lightbox (geser +
- * cubit zoom 1–5x + penanda x/y). Tab menghitung peserta, bukan foto.
+ * frame resmi saja: thumbnail sampul, lalu arsip frame penuh server,
+ * lalu hasil generate frame di perangkat ini. Tanpa ketiganya kartu
+ * menampilkan placeholder "Frame sedang disiapkan" — BUKAN foto
+ * mentah (Hafeeza/Ashila Event Ke-5: frame ada, thumbnail belum ada,
+ * klien yang hanya membaca thumbnail jatuh ke foto mentah). Nama
+ * tampil hanya nama (parseChildNameInfo; baris Usia/Domisili/IG ikut
+ * di data lama tidak tampil). Ketuk kartu tetap membuka semua foto
+ * peserta itu di Lightbox (geser + cubit zoom 1–5x + penanda x/y).
+ * Tab menghitung peserta, bukan foto. Kartu sebaris sama tinggi:
+ * cover aspect sama, nama maks 2 baris dengan tinggi 2 baris dipesan.
  */
 export function Galeri() {
   const { state, gasEnabled } = useStore()
@@ -99,13 +108,14 @@ export function Galeri() {
     setLbImages(null)
     setLightboxIdx(0)
     const label = participant.participantLabel || padNumber(participant.participantNumber ?? 0)
-    if (participant.photos.length === 0 && (participant.coverFrameArchiveId || participant.coverPhotoId || participant.coverThumbPhotoId)) {
-      const url = await fetchPhotoDataUrl(participant.coverFrameArchiveId || participant.coverPhotoId || participant.coverThumbPhotoId)
-      if (url) setLbImages([{ src: url, alt: participant.childFullName, caption: `${participant.childFullName} · Peserta ${label}` }])
+    const nama = displayNameOf(participant)
+    if (participant.photos.length === 0 && (participant.coverFrameArchiveId || participant.coverThumbPhotoId)) {
+      const url = await fetchPhotoDataUrl(participant.coverFrameArchiveId || participant.coverThumbPhotoId)
+      if (url) setLbImages([{ src: url, alt: nama, caption: `${nama} · Peserta ${label}` }])
       return
     }
     const resolved = await resolvePhotoUrls(participant.photos.map((p) => ({ id: p.id, photoIndex: p.photoIndex, rawPhotoUrl: p.url, isShortlisted: false })))
-    setLbImages(resolved.map((p) => ({ src: p.rawPhotoUrl, alt: participant.childFullName, caption: `${participant.childFullName} · Peserta ${label} · Foto ke-${p.photoIndex}` })))
+    setLbImages(resolved.map((p) => ({ src: p.rawPhotoUrl, alt: nama, caption: `${nama} · Peserta ${label} · Foto ke-${p.photoIndex}` })))
   }
 
   const galleryRegs = useMemo<GalleryParticipant[]>(() => {
@@ -122,7 +132,7 @@ export function Galeri() {
         createdAt: r.createdAt ?? '',
         coverFrameArchiveId: r.coverFrameArchiveId ?? '',
         coverThumbPhotoId: r.coverThumbPhotoId ?? '',
-        coverPhotoId: r.coverPhotoId ?? '',
+        coverStatus: r.coverStatus ?? ('' as const),
         photos: [...r.photos].sort((x, y) => x.photoIndex - y.photoIndex).map((p) => ({ id: p.id, photoIndex: p.photoIndex, url: p.rawPhotoUrl })),
       }))
       .sort(newestFirst)
@@ -157,7 +167,7 @@ export function Galeri() {
     const q = query.trim().toLowerCase().replace(/^#/, '')
     return galleryRegs
       .filter((r) => category === 'ALL' || r.category === category)
-      .filter((r) => !q || r.childFullName.toLowerCase().includes(q) || r.participantLabel.toLowerCase().includes(q) || (typeof r.participantNumber === 'number' && (String(r.participantNumber) === q || padNumber(r.participantNumber) === q)))
+      .filter((r) => !q || displayNameOf(r).toLowerCase().includes(q) || r.participantLabel.toLowerCase().includes(q) || (typeof r.participantNumber === 'number' && (String(r.participantNumber) === q || padNumber(r.participantNumber) === q)))
   }, [galleryRegs, category, query])
 
   const counts = useMemo(() => ({
@@ -197,7 +207,7 @@ export function Galeri() {
         />
         <div className="relative mb-3">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Cari nama anak, nomor, atau FREE…" aria-label="Cari peserta galeri" />
+          <Input className="pl-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1) }} placeholder="Cari nama / nomor / FREE…" aria-label="Cari peserta galeri" />
         </div>
         {fetching && galleryRegs.length === 0 && <p role="status" className="mb-2 text-xs text-slate-500">Memuat galeri event ini dari server…</p>}
         {showFetchError && <p role="alert" className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{fetchError} <button type="button" className="font-bold underline" onClick={() => setFetched((prev) => { const n = { ...prev }; delete n[eventId]; return n })}>Coba lagi</button></p>}
@@ -208,37 +218,39 @@ export function Galeri() {
           <div key={`${category}-${query}-${safePage}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
             {pageParticipants.map((participant) => {
               const label = participant.participantLabel || padNumber(participant.participantNumber ?? 0)
-              const coverPhoto = participant.photos[0]
+              const nama = displayNameOf(participant)
               const localFrameUrl = localFrameUrls[participant.id]
               return (
                 <button
                   key={participant.id}
                   type="button"
-                  disabled={participant.photos.length === 0 && !participant.coverFrameArchiveId && !participant.coverThumbPhotoId && !participant.coverPhotoId && !localFrameUrl}
+                  disabled={participant.photos.length === 0 && !participant.coverFrameArchiveId && !participant.coverThumbPhotoId && !localFrameUrl}
                   onClick={() => void openParticipant(participant)}
-                  aria-label={`Lihat foto ${participant.childFullName} peserta ${label}`}
-                  className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-left transition-colors duration-200 hover:border-brand-200 disabled:cursor-default"
+                  aria-label={`Lihat foto ${nama} peserta ${label}`}
+                  className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-left transition-colors duration-200 hover:border-brand-200 disabled:cursor-default"
                 >
-                  <span className="block aspect-square overflow-hidden bg-[var(--surface-alt)]">
+                  <span className="block aspect-square w-full shrink-0 overflow-hidden bg-[var(--surface-alt)]">
                     {participant.coverThumbPhotoId ? (
                       // Thumbnail kecil sampul frame (~480px) — kartu tetap
                       // tampil, unduhan jauh lebih ringan dari frame penuh.
-                      <PhotoImg photoId={participant.coverThumbPhotoId} alt={participant.childFullName} className="h-full w-full object-contain" />
-                    ) : participant.coverPhotoId ? (
-                      <PhotoImg photoId={participant.coverPhotoId} alt={participant.childFullName} className="h-full w-full object-contain" />
+                      <PhotoImg photoId={participant.coverThumbPhotoId} alt={nama} className="h-full w-full object-contain" />
                     ) : participant.coverFrameArchiveId ? (
-                      <PhotoImg photoId={participant.coverFrameArchiveId} alt={participant.childFullName} className="h-full w-full object-contain" />
+                      // Frame penuh arsip server (thumbnail belum ada —
+                      // Hafeeza/Ashila): tetap frame resmi, bukan mentah.
+                      <PhotoImg photoId={participant.coverFrameArchiveId} alt={nama} className="h-full w-full object-contain" />
                     ) : localFrameUrl ? (
-                      <img src={localFrameUrl} alt={participant.childFullName} className="h-full w-full object-contain" />
-                    ) : coverPhoto ? (
-                      <PhotoImg photoId={coverPhoto.id} src={coverPhoto.url} alt={participant.childFullName} className="h-full w-full object-contain" />
+                      <img src={localFrameUrl} alt={nama} className="h-full w-full object-contain" />
                     ) : (
-                      <span className="flex h-full w-full items-center justify-center px-2 text-center text-[11px] font-semibold text-slate-400">Belum ada foto</span>
+                      <span className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-slate-400">
+                        <GalleryVerticalEnd size={20} aria-hidden />
+                        <span className="text-[11px] font-semibold leading-snug">Frame sedang disiapkan</span>
+                        {participant.photos.length > 0 && <span className="text-[10px] leading-snug">Ketuk untuk lihat foto</span>}
+                      </span>
                     )}
                   </span>
                   <span className="block px-2 py-1.5">
-                    <span className="block break-words text-xs font-semibold leading-snug text-slate-800">{participant.childFullName}</span>
-                    <span className="block text-[10px] text-[var(--dim)]">Peserta {label} · {categoryLabel(participant.category)}</span>
+                    <span className="line-clamp-2 block min-h-[33px] break-words text-xs font-semibold leading-snug text-slate-800">{nama}</span>
+                    <span className="block truncate whitespace-nowrap text-[10px] leading-snug text-[var(--dim)]">Peserta {label} · {categoryLabel(participant.category)}</span>
                   </span>
                 </button>
               )
@@ -256,7 +268,7 @@ export function Galeri() {
       </Card>
 
       <Lightbox
-        images={lbImages ?? (lbParticipant ? lbParticipant.photos.map((p) => ({ src: p.url, alt: lbParticipant.childFullName, caption: `${lbParticipant.childFullName} · Peserta ${lbParticipant.participantLabel || padNumber(lbParticipant.participantNumber ?? 0)} · Foto ke-${p.photoIndex}` })) : [])}
+        images={lbImages ?? (lbParticipant ? lbParticipant.photos.map((p) => ({ src: p.url, alt: displayNameOf(lbParticipant), caption: `${displayNameOf(lbParticipant)} · Peserta ${lbParticipant.participantLabel || padNumber(lbParticipant.participantNumber ?? 0)} · Foto ke-${p.photoIndex}` })) : [])}
         index={lightboxIdx}
         onClose={() => { setLightboxIdx(null); setLbImages(null); setLbParticipant(null) }}
         onIndex={setLightboxIdx}

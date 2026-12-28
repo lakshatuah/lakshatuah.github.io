@@ -27,10 +27,20 @@ export interface ChangelogEntry {
 }
 
 /** Revisi webapp saat ini — naikkan setiap deploy webapp yang terlihat pengguna. */
-export const WEBAPP_REVISION = 2026122803
+export const WEBAPP_REVISION = 2026122804
 export const WEBAPP_VERSION_LABEL = 'Webapp 28 Des 2026'
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    "id": "webapp-2026-12-28-galeri-peserta-rapi-v171",
+    "date": "2026-12-28",
+    "scope": "webapp",
+    "version": "Webapp 28 Des 2026",
+    "title": "Galeri Peserta lebih rapi",
+    "items": [
+      "Nama peserta di galeri hanya menampilkan nama, sampul kartu memakai frame resmi atau tanda frame sedang disiapkan, dan tinggi kartu seragam. Aplikasi Android 2.8.32 memakai tampilan yang sama. Data peserta dan harga tidak berubah."
+    ]
+  },
   {
     "id": "webapp-2026-12-28-footer-menu-lega-v170",
     "date": "2026-12-28",

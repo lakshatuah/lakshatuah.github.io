@@ -140,8 +140,7 @@ export function RoleSwitch({ current, sessionRole, onNavigate, onActiveTap, comp
   return (
     <div>
       <p className={`px-1 ${compact ? 'pb-1.5' : 'pb-2'} text-xs font-semibold text-[var(--dim)]`}>Pindah ruang</p>
-      {/* Kolom mengikuti jumlah opsi: Admin hanya 2 ruang, grid-cols-3
-          tetap menyisakan slot ketiga kosong (ompong). */}
+      {/* Selalu 3 opsi berjajar; Owner untuk Admin terkunci beralasan. */}
       <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--surface-alt)] p-1.5" role="tablist" aria-label="Pindah ruang">
         {options.map((o) => {
           const active = current === o.role
@@ -509,11 +508,11 @@ export function Layout({ children }: { children: ReactNode }) {
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--line)] bg-white/95 px-3 sm:px-4 md:px-7 print:hidden">
           {role === 'PUBLIC' ? (
             <>
-              <Link to="/public/beranda" className="app-press flex items-center gap-2.5 rounded-xl" aria-label="Ke Beranda Laksha Tuah Photo Contest">
-                <span className="rounded-xl flex h-10 w-10 items-center justify-center bg-brand-700 text-white"><Camera size={18} strokeWidth={2.3} /></span>
+              <Link to="/public/beranda" className="app-press flex shrink-0 items-center gap-2.5 rounded-xl" aria-label="Ke Beranda Laksha Tuah Photo Contest">
+                <span className="rounded-xl flex h-10 w-10 shrink-0 items-center justify-center bg-brand-700 text-white"><Camera size={18} strokeWidth={2.3} /></span>
                 <span className="leading-tight">
-                  <span className="block font-display text-sm font-bold text-slate-900">Laksha Tuah</span>
-                  <span className="block text-[11px] font-medium text-[var(--dim)]">Photo Contest</span>
+                  <span className="block whitespace-nowrap font-display text-sm font-bold text-slate-900">Laksha Tuah</span>
+                  <span className="block whitespace-nowrap text-[11px] font-medium text-[var(--dim)]">Photo Contest</span>
                 </span>
               </Link>
               <div className="flex items-center gap-2">

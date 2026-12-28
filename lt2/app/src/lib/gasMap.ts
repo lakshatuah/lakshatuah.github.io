@@ -842,7 +842,7 @@ export const mapGasGalleryItemToLocal = (
   createdAt: toStr(item.createdAt),
   coverFrameArchiveId: optStr(item.coverFrameArchiveId),
   coverThumbPhotoId: optStr(item.coverThumbPhotoId),
-  coverPhotoId: optStr(item.coverPhotoId),
+  coverStatus: (['THUMB', 'FRAME', 'MISSING'].includes(toStr(item.coverStatus)) ? toStr(item.coverStatus) : undefined) as Registration['coverStatus'],
   photos: ((item.photos as GasRow[] | undefined) ?? []).map(mapGasPhotoToLocal),
 })
 

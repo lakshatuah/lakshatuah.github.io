@@ -5894,7 +5894,12 @@ test('Galeri per peserta: satu kartu per peserta, tab menghitung peserta, terbar
   assert.ok(/Semua<span[^>]*>2<\/span>/.test(html), 'hitung Semua harus 2 peserta')
   assert.ok(/Baby<span[^>]*>1<\/span>/.test(html), 'hitung Baby harus 1 peserta')
   assert.ok(/Kids<span[^>]*>1<\/span>/.test(html), 'hitung Kids harus 1 peserta')
-  assert.ok(html.includes('Cari nama anak, nomor, atau FREE'), 'kolom cari tidak ada')
+  assert.ok(html.includes('Cari nama / nomor / FREE'), 'kolom cari pendek tidak ada')
+  // Galeri rapi v171: tanpa frame/thumbnail sampul placeholder (bukan
+  // foto mentah), nama maks 2 baris tinggi dipesan, kartu sama tinggi.
+  assert.ok(html.includes('Frame sedang disiapkan'), 'placeholder frame tidak ada')
+  assert.ok(html.includes('line-clamp-2') && html.includes('min-h-[33px]'), 'nama 2 baris tinggi dipesan tidak ada')
+  assert.ok(html.includes('aspect-square'), 'cover aspect sama tidak ada')
   assert.equal(html.includes('Terpopuler'), false, 'sortir Terpopuler tidak ada')
   assert.equal(html.includes('Sertifikat'), false, 'tombol Sertifikat tidak ada di galeri')
   assert.equal(html.includes('Wallpaper'), false, 'tombol Wallpaper tidak ada di galeri')
@@ -6947,9 +6952,11 @@ test('Layout: menu Admin/Owner ringkas 2 kolom + footer sesi statis (2026-12-28)
   assert.deepEqual(navGroups(NAV.OWNER).map((g) => g.label),
     [null, 'Event & Penjualan', 'Konten & Teks', 'Desain', 'Penjurian', 'Uang & Data', 'Sistem'],
     'urutan grup Owner tidak berubah')
-  // Pemindah ruang Admin hanya 2 opsi: kolom mengikuti jumlah opsi,
-  // bukan grid-cols-3 tetap yang menyisakan slot ketiga kosong.
-  assert.ok(src.includes("options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'"), 'kolom RoleSwitch harus mengikuti jumlah opsi')
+  // Pemindah ruang selalu 3 opsi berjajar (v170): Owner untuk Admin
+  // tampil tidak bisa dipilih dengan alasan, bukan slot kosong.
+  assert.ok(src.includes('grid grid-cols-3 gap-1.5'), 'RoleSwitch 3 kolom berjajar')
+  assert.ok(src.includes("disabled: sessionRole !== 'OWNER'"), 'Owner terkunci untuk Admin')
+  assert.ok(src.includes('Ruang Owner khusus akun Owner'), 'alasan Owner terkunci tampil')
 })
 
 console.log('\n=== 12. KONTROL OWNER (agen owner, 2026-12-03) ===')
@@ -9005,7 +9012,7 @@ test('measureLayerTextInkBands mengembalikan null di harness stub (fallback jalu
 
 test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v169'), 'CACHE sw.js belum naik ke v169')
+  assert.ok(sw.includes('laksha-tuah-v171'), 'CACHE sw.js belum naik ke v171')
   assert.ok(sw.includes('/templates/') && sw.includes('.psd'), 'sw.js tidak punya cabang khusus PSD')
   assert.ok(sw.includes("caches.match(event.request)"), 'fallback cache offline untuk PSD hilang')
   // Font editor juga SWR (nama file tidak ber-hash, CACHE naik tiap deploy).
@@ -9024,7 +9031,7 @@ test('sw.js master PSD + font stale-while-revalidate, cache dibuang tiap deploy'
 
 test('auto-update: reload sekali per update, tunda saat sibuk, banner', async () => {
   const { APP_VERSION, decideUpdateAction, isBusyFromDom, setUpdateBusy } = await import('../src/lib/appUpdate')
-  assert.equal(APP_VERSION, 'v169')
+  assert.equal(APP_VERSION, 'v171')
   const now = 1_000_000
   assert.equal(decideUpdateAction({ hadController: false, busy: false, lastReloadAt: null, now }), 'none', 'install pertama tidak reload')
   assert.equal(decideUpdateAction({ hadController: true, busy: false, lastReloadAt: null, now }), 'reload')
@@ -11782,7 +11789,7 @@ test('percepat-2: prefetch chunk berat hanya staf, bukan hemat-data/koneksi lamb
 
 test('percepat-2: sw.js artwork resmi cache-first, master upload PSD berversi, versi naik', () => {
   const sw = readSrc('public/sw.js')
-  assert.ok(sw.includes('laksha-tuah-v169'), 'CACHE sw.js belum naik ke v169')
+  assert.ok(sw.includes('laksha-tuah-v171'), 'CACHE sw.js belum naik ke v171')
   assert.ok(sw.includes("'/templates/resmi/'"), 'sw.js tidak punya cabang artwork resmi')
   assert.equal(sw.includes('/templates/proto/'), false, 'cabang artwork proto lama harus dibuang')
   // Cabang resmi harus cache-first: caches.match sebelum fetch di cabang itu.
@@ -13511,7 +13518,7 @@ test('lima fitur v91: FREE, promo paket, pusat teks, kategori manual, keuangan U
   assert.deepEqual(packagePromoOf(pkg), { promoLive: true, normalPrice: 20000, effectivePrice: 15000, promoPrice: 15000, promoRemainingQuota: 2, promoStartsAt: '', promoEndsAt: '', promoQuota: 0 })
   assert.equal(EVENT_TEXT_KEYS.length, 14)
   assert.equal(renderEventText('Halo {nama} {nomor}\n{usia}\nKode {kode}', { nama: 'Ashila', nomor: 'FREE', usia: '', kode: 'GT-ABCD-2345' }), 'Halo Ashila FREE\nKode GT-ABCD-2345')
-  assert.equal(WEBAPP_REVISION, 2026122802)
+  assert.equal(WEBAPP_REVISION, 2026122804)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('Golden Ticket')))
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
   const state = createSeedState()
@@ -13862,13 +13869,18 @@ test('audit v157: FAQ preset backend tampil, TEST/duplikat tidak', () => {
   assert.equal(shown[0].question, 'Preset?')
 })
 
-test('audit v157: galeri mapper membawa coverThumbPhotoId + fallback coverPhotoId', () => {
+test('galeri mapper: coverThumb/coverFrame/coverStatus, tanpa sampul mentah (v171)', () => {
   const reg = mapGasGalleryItemToLocal(
-    { id: 'r1', childFullName: 'A', category: 'BABY', coverThumbPhotoId: 'thumb1', coverPhotoId: 'cover1', coverFrameArchiveId: 'frame1', photos: [] },
+    { id: 'r1', childFullName: 'A', category: 'BABY', coverThumbPhotoId: 'thumb1', coverFrameArchiveId: 'frame1', coverStatus: 'THUMB', photos: [] },
     new Map(), 5)
   assert.equal(reg.coverThumbPhotoId, 'thumb1')
-  assert.equal(reg.coverPhotoId, 'cover1')
   assert.equal(reg.coverFrameArchiveId, 'frame1')
+  assert.equal(reg.coverStatus, 'THUMB')
+  assert.equal('coverPhotoId' in reg, false, 'foto mentah tidak dipetakan sebagai sampul')
+  const frameOnly = mapGasGalleryItemToLocal(
+    { id: 'r2', childFullName: 'B', category: 'BABY', coverThumbPhotoId: '', coverFrameArchiveId: 'frame2', coverStatus: 'FRAME', photos: [] },
+    new Map(), 5)
+  assert.equal(frameOnly.coverStatus, 'FRAME', 'frame tanpa thumbnail tetap FRAME')
 })
 
 test('audit v157: thumbnail frame lebar 480 dan batas <120KB', () => {
@@ -13941,8 +13953,8 @@ test('audit v157: hint tanggal terbaca + menu Owner verifikasi/pengiriman + 404 
   const index = readFileSync('index.html', 'utf8')
   assert.ok(index.includes('CANDID') && index.includes('20 Januari 2027'))
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v169'))
-  assert.equal(WEBAPP_REVISION, 2026122802)
+  assert.ok(sw.includes('laksha-tuah-v171'))
+  assert.equal(WEBAPP_REVISION, 2026122804)
 })
 
 // --- Arsip hasil generate lintas device (webapp v158) -------------------
@@ -14035,12 +14047,14 @@ test('arsip lintas device: status peserta/foto tersimpan-menunggu-gagal', () => 
   assert.equal(photoSyncStatus(done[0], []).label, 'Tersimpan di server')
   assert.equal(participantSyncStatus(done, []).label, 'Tersimpan di server')
   const sw = readFileSync('public/sw.js', 'utf8')
-  assert.ok(sw.includes('laksha-tuah-v169'))
-  assert.equal(WEBAPP_REVISION, 2026122802)
+  assert.ok(sw.includes('laksha-tuah-v171'))
+  assert.equal(WEBAPP_REVISION, 2026122804)
   assert.ok(CHANGELOG.some((e) => e.items.join(' ').includes('tersimpan di server')))
 })
 
 test('frame Alyssa: nama multi-baris dipisah, domisili tidak dobel, antrean sisa bukan menunggu', async () => {
+  assert.equal(parseChildNameInfo('Alyssa Felicia\nWA: 0812\nPaket: Reguler').nama, 'Alyssa Felicia', 'baris WA/Paket dibuang dari nama')
+  assert.equal(parseChildNameInfo('Usia: 4 Bulan\nNama: Alyssa Felicia').nama, 'Alyssa Felicia', 'nama baris non-label pertama')
   const info = parseChildNameInfo('Alyssa Felicia Brilianata\nUsia: 4 Bulan\nDomisili: Pringsewu Lampung\nIG: alyssafeliciabrilianata')
   assert.deepEqual(info, {
     nama: 'Alyssa Felicia Brilianata', usia: '4 Bulan',
@@ -14191,11 +14205,13 @@ test('edit peserta: pemetaan editVersion/frame/isWinner + antrean offline idempo
   assert.ok(form.includes('snapshot pemenang'), 'tanda pemenang snapshot beku')
   assert.ok(form.includes('Riwayat edit'), 'riwayat edit tampil')
   assert.ok(form.includes('confirmDuplicate'), 'dialog duplikat konfirmasi')
-  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-menu-footer-aman-v169', 'changelog v169 teratas')
-  assert.ok(CHANGELOG[0].items.join(' ').includes('Keluar dari akun?'), 'changelog konfirmasi keluar')
+  assert.ok(CHANGELOG[0].id === 'webapp-2026-12-28-galeri-peserta-rapi-v171', 'changelog v171 teratas')
+  assert.ok(CHANGELOG[0].title === 'Galeri Peserta lebih rapi', 'changelog galeri rapi')
+  assert.ok(CHANGELOG[0].items.join(' ').includes('frame sedang disiapkan'), 'changelog placeholder frame')
+  assert.ok(CHANGELOG[2].items.join(' ').includes('Keluar dari akun?'), 'changelog konfirmasi keluar tetap ada')
   const layout = readSrc('src/components/Layout.tsx')
   assert.ok(layout.includes('keepMenuOpenRef.current = true'), 'switch ruang tidak menutup sheet')
   assert.ok(layout.includes('Keluar dari akun?') && layout.includes('setLogoutConfirm(true)'), 'keluar wajib konfirmasi')
   assert.ok(!layout.includes('> Keluar\n          </button>'), 'tidak ada tombol Keluar besar di footer')
-  assert.equal(WEBAPP_REVISION, 2026122802)
+  assert.equal(WEBAPP_REVISION, 2026122804)
 })
